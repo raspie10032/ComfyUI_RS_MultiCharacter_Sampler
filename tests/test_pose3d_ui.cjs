@@ -8,7 +8,7 @@ class Element{
 let extension,uploadCalls=0,queueCalls=0,historyCalls=0,removedListeners=0,queued,history,preview;
 const listeners=new Map(),windowListeners=new Map();
 const sandbox={Blob,FormData,URL,URLSearchParams,AbortController,DOMException,Uint8Array,crypto:{randomUUID},
- location:{origin:'http://localhost:8188'},chineseLocale:()=>false,chineseText:t=>t,
+ location:{origin:'http://localhost:8188'},
  app:{registerExtension:e=>extension=e,extensionManager:{setting:{get:()=> 'en'}}},
  api:{addEventListener:(type,fn)=>listeners.set(type,fn),removeEventListener:()=>{removedListeners++;listeners.clear();},
  async queuePrompt(n,p){queueCalls++;assert.equal(n,-1);assert.deepEqual(Object.values(p.output).map(x=>x.class_type),['LoadImage','RSImageToPose3D']);queued=p;return {prompt_id:'my-import'};},
@@ -23,13 +23,47 @@ const sandbox={Blob,FormData,URL,URLSearchParams,AbortController,DOMException,Ui
  setTimeout:()=>1,clearTimeout(){},
 };
 vm.createContext(sandbox);
-let source=fs.readFileSync('web/pose3d.js','utf8').replace(/^import[^\n]*\n/gm,'').replaceAll('export function','function').replaceAll('import.meta.url',"'http://localhost:8188/extensions/rs/pose3d.js'");
+let source=require('./ui_source.cjs')('web/pose3d.js').replace(/^import[^\n]*\n/gm,'').replaceAll('export function','function').replaceAll('import.meta.url',"'http://localhost:8188/extensions/rs/pose3d.js'");
 vm.runInContext(source,sandbox);
+for(const [setting, browser, expected] of [['ZH_hant_HK','en','zh-TW'],['zh-Hans-TW','en','zh'],['ja_JP','en','ja'],['  KO_KR  ','en','ko'],[undefined,'ko-KR','ko'],[undefined,'zh-MO','zh-TW'],['','ja_JP','ja'],['en','ko-KR','en'],['de','ko','en']]){
+ sandbox.app.extensionManager.setting.get=()=>setting;sandbox.navigator={language:browser};
+ assert.equal(vm.runInContext('locale()',sandbox),expected);
+}
+sandbox.app.extensionManager.setting.get=()=> 'en';
+
+// Verify 3D editor iframe locale resolution matches canonical Chinese/ko/ja rules and navigator fallback.
+const editorSrc=fs.readFileSync('web/pose3d/editor.mjs','utf8');
+const resolveMatch=editorSrc.match(/function resolveLocale\([\s\S]*?\n\}/);
+assert.ok(resolveMatch,'editor.mjs must define resolveLocale');
+const editorSandbox={navigator:{language:'en'}};
+vm.runInNewContext(resolveMatch[0],editorSandbox);
+for(const [incoming, browser, expected] of [['ZH_hant_HK','en','zh-TW'],['zh-MO','en','zh-TW'],['zh-Hans-TW','en','zh'],['KO_KR','en','ko'],['JA_JP','en','ja'],['','ko_KR','ko'],[undefined,'zh-HK','zh-TW'],['fr','ja_JP','en']]){
+ editorSandbox.navigator={language:browser};
+ assert.equal(editorSandbox.resolveLocale(incoming),expected);
+}
+const editorBundle=fs.readFileSync('web/pose3d/editor.bundle.mjs','utf8');
+assert.match(editorBundle,/hant\|tw\|hk\|mo/);
+assert.match(editorBundle,/includes\(["']hans["']\)/);
+
 class Node{
  constructor(){this.widgets=[{name:'scene_json',value:JSON.stringify({version:2,people:[{id:1}],camera:{original:true}})}];this.inputs=[];this.graph={change:()=>this.changed=true,setDirtyCanvas(){}};}
  addWidget(type,name,value,callback){const w={type,name,value,callback};this.widgets.push(w);return w;}
  addDOMWidget(name,type,element){const w={name,type,element};this.widgets.push(w);return w;}
 }
+// The host imports and stores scene IDs verbatim; only rendered labels vary.
+sandbox.app.extensionManager.setting.get=()=> 'zh-Hant';
+assert.equal(vm.runInContext("notice('title')",sandbox),'RS 3D 姿勢遮罩');
+for (const [loc, expectedFailed, expectedType] of [
+ ['ko_KR', '이미지 → 3D 변환에 실패했습니다.', '20MB 이하의 PNG'],
+ ['JA_JP', '画像 → 3D の変換に失敗しました。', '20 MB 以下の PNG'],
+ ['zh-Hans-TW', '图像转 3D 失败。', '20 MB 的 PNG'],
+ ['zh-MO', '影像轉 3D 失敗。', '20 MB 的 PNG'],
+]) {
+ sandbox.app.extensionManager.setting.get=()=>loc;
+ assert.equal(vm.runInContext('errorText({})',sandbox),expectedFailed);
+ assert.ok(vm.runInContext("notice('imageType')",sandbox).includes(expectedType));
+}
+sandbox.app.extensionManager.setting.get=()=> 'en';
 const file=new Blob(['test image'],{type:'image/png'}),imported={version:2,people:[{id:1,joints:{head:[1,2,3]}}],width:380,height:280,camera:{source:true}};
 function goodHistory(){const id=Object.keys(queued.output).find(x=>x.startsWith('rs_pose_estimate_'));return {'my-import':{outputs:{[id]:{rs_pose_image:[{pose:{joints:{}},scene:imported}]}},status:{completed:true}}};}
 async function run(){
@@ -37,7 +71,7 @@ async function run(){
  const node=new Node();node.onNodeCreated();assert(node.widgets.some(w=>w.name==='pose3d_import'&&w.serialize===false));
  history=goodHistory;await sandbox.importImage(node,file);
  assert.equal(node.changed,true);assert.deepEqual(JSON.parse(node.widgets[0].value),imported);assert.equal(sandbox.document.body.children.length,1);assert.equal(removedListeners,1);
- const modal=sandbox.document.body.children[0];const frame=modal.children[0].children[0];assert.equal(frame.tag,'iframe');
+ const modal=sandbox.document.body.children[0];const frame=modal.children[0].children[0];assert.equal(frame.tag,'iframe');assert.equal(new URL(frame.src).searchParams.get('lang'),'en');
  const posts=[];frame.contentWindow={postMessage:message=>posts.push(message)};
  const receive=windowListeners.get('message'),token=frame.src.split('#')[1];
  const event=data=>({source:frame.contentWindow,origin:'http://localhost:8188',data:{...data,token}});

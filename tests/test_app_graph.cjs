@@ -1,6 +1,6 @@
 const fs = require('fs'), vm = require('vm'), assert = require('node:assert/strict');
 const presets = JSON.parse(fs.readFileSync('web/model_presets.json'));
-const messages = fs.readFileSync('web/app_messages.js', 'utf8').replaceAll('export ', '');
+const messages = require('./ui_source.cjs')('web/app_messages.js').replace(/^import .*$/gm,'').replaceAll('export ', '');
 const source = messages + '\n' + fs.readFileSync('web/app_graph.js','utf8').replace(/^import .*$/gm, '').replaceAll('export ','') + '\nthis.subject={Workspace,widget,setValue,ancestorPrompt,executionNodes};';
 const context = {structuredClone}; vm.createContext(context); vm.runInContext(source,context);
 const {Workspace,widget,setValue,ancestorPrompt,executionNodes} = context.subject;

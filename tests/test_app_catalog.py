@@ -3,8 +3,11 @@ import importlib.util
 import json
 from pathlib import Path
 import struct
+import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('rs_test_app_catalog', Path(__file__).resolve().parents[1]/'app_catalog.py')
 catalog = importlib.util.module_from_spec(spec)
@@ -51,6 +54,38 @@ class AppCatalogTests(unittest.TestCase):
             self.assertEqual(cap['pose'], 'scene_adapter')
             self.assertFalse(cap['pose_reference'])
             self.assertFalse(cap['pose_progressive'])
+
+    def test_inventory_keeps_legacy_errors_and_adds_codes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            def write_model(name, header):
+                data = json.dumps(header).encode()
+                (root / name).write_bytes(struct.pack('<Q', len(data)) + data)
+            write_model('model.safetensors', {'txtfusion.projector.weight': {}})
+            write_model('분리型.safetensors', {
+                'input_blocks.0.0.weight': {}, 'input_blocks.1.attn2.to_k.weight': {'shape': [320, 768]},
+            })
+            (root / 'broken.safetensors').write_bytes(b'bad')
+            names = sorted(p.name for p in root.iterdir())
+            folders = SimpleNamespace(
+                get_filename_list=lambda folder: names if folder == 'diffusion_models' else [],
+                get_full_path_or_raise=lambda folder, name: str(root / name),
+            )
+            with patch.dict(sys.modules, {'folder_paths': folders}):
+                result = catalog.installed_models()
+        krea, sd15 = result['models']
+        self.assertEqual(result['schema'], 1)
+        for message, detail in zip(krea['missing'], krea['missing_details'], strict=True):
+            self.assertIn(detail['params']['name'], message)
+        self.assertEqual([d['code'] for d in krea['missing_details']], ['modelTextEncoder', 'modelVae'])
+        self.assertEqual(sd15['missing_details'], [{'code': 'modelSplitLoader'}])
+        self.assertIsInstance(sd15['missing'][0], str)
+        self.assertEqual(sd15['capabilities']['note_code'], 'modelSd15Compatibility')
+        self.assertIn('SD1.5', sd15['capabilities']['note'])
+        unavailable, = result['unavailable']
+        self.assertIn('ValueError', unavailable['reason'])
+        self.assertEqual(unavailable['reason_params'], {'kind': 'ValueError'})
+        self.assertEqual(unavailable['reason_code'], 'modelInvalidHeader')
 
 
 if __name__ == '__main__':

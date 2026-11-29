@@ -14,7 +14,7 @@
 5. Click **RS Workspace** at the **bottom right**. Frontends exposing extension menu commands also offer **Edit → RS Model Workspace (Experimental)**.
 6. Select your installed model, enter character prompts, edit placement and click **Generate**. Required loaders and supported feature paths follow the selected model.
 
-No separate app or server is required. Base models, encoders and VAEs are installed separately. In the development version, the workspace shell follows the ComfyUI language setting: Korean displays Korean, and other locales display English. Embedded node editors retain their own supported languages. Releases through 1.1.17 have Korean workspace labels, listed below.
+No separate app or server is required. Base models, encoders and VAEs are installed separately. In the development version, set the ComfyUI language to English, Korean, Japanese, Simplified Chinese or Traditional Chinese to use the workspace and mask editor in that language. Other locales use English. Releases through 1.1.17 have Korean workspace labels, listed below.
 
 If the button is missing, check the installed version, restart the server, hard-refresh, then check that `RS.MultiCharacter.Workspace` is enabled in ComfyUI extension settings. Keep only one installation of this extension. If opening reports an inventory HTTP error, use your working ComfyUI URL and check that any reverse proxy forwards the app API paths. On older frontends requesting an empty tab, first save your current work and open a blank workflow tab.
 

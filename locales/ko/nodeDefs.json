@@ -170,6 +170,84 @@
       "flux_guidance": {
         "name": "FLUX 가이던스",
         "tooltip": "FLUX.1 Dev·FLUX.2 Dev의 내장 가이던스입니다. CFG와 별개입니다. Schnell·Klein·FLUX 3에는 적용되지 않습니다. FLUX 3 Base는 CFG를 사용합니다."
+      },
+      "model": {
+        "name": "모델"
+      },
+      "clip": {
+        "name": "CLIP"
+      },
+      "vae": {
+        "name": "VAE"
+      },
+      "character_pipe": {
+        "name": "캐릭터 파이프"
+      },
+      "prompt": {
+        "name": "공통 긍정 프롬프트"
+      },
+      "negative_prompt": {
+        "name": "공통 부정 프롬프트"
+      },
+      "width": {
+        "name": "너비"
+      },
+      "height": {
+        "name": "높이"
+      },
+      "seed": {
+        "name": "시드"
+      },
+      "steps": {
+        "name": "스텝"
+      },
+      "cfg": {
+        "name": "CFG"
+      },
+      "sampler_name": {
+        "name": "샘플러"
+      },
+      "scheduler": {
+        "name": "스케줄러"
+      },
+      "autosave": {
+        "name": "자동 저장"
+      },
+      "save_format": {
+        "name": "저장 형식"
+      },
+      "webp_quality": {
+        "name": "WebP 품질"
+      },
+      "prompt_syntax": {
+        "name": "프롬프트 문법"
+      },
+      "use_image_settings": {
+        "name": "이미지의 생성 설정 복원"
+      },
+      "region_feather": {
+        "name": "영역 경계 흐림"
+      },
+      "initial_common_prior": {
+        "name": "공통 프롬프트 초기 강도"
+      },
+      "common_after_step3_boost": {
+        "name": "3스텝 후 공통 프롬프트 강도 증가량"
+      },
+      "initial_character_gain": {
+        "name": "캐릭터 프롬프트 초기 강도"
+      },
+      "initial_spatial_separation": {
+        "name": "영역 분리 초기 강도"
+      },
+      "boundary_hold_steps": {
+        "name": "영역 경계 유지 스텝 수"
+      },
+      "boundary_decrement": {
+        "name": "스텝당 영역 분리 강도 감소량"
+      },
+      "korean_text_pack": {
+        "name": "한글 텍스트 팩"
       }
     }
   },
@@ -903,6 +981,9 @@
       },
       "character10_height": {
         "name": "10 상자 높이"
+      },
+      "mask_transforms": {
+        "name": "마스크 이동·크기 조절"
       }
     },
     "outputs": {
@@ -1141,6 +1222,84 @@
       "start_scale": {
         "name": "시작 배율",
         "tooltip": "큰 해상도를 더 빠르게 샘플링하는 대신 디테일을 일부 희생합니다. 낮은 시작 배율은 디테일 손실·구도 변화가 커질 수 있어 품질을 보장하지 못합니다. 기존 멀티캐릭터 프롬프트·마스크·텍스트·LoRA를 사용합니다. 1.0은 일반 생성입니다."
+      },
+      "model": {
+        "name": "모델"
+      },
+      "clip": {
+        "name": "CLIP"
+      },
+      "vae": {
+        "name": "VAE"
+      },
+      "character_pipe": {
+        "name": "캐릭터 파이프"
+      },
+      "prompt": {
+        "name": "공통 긍정 프롬프트"
+      },
+      "negative_prompt": {
+        "name": "공통 부정 프롬프트"
+      },
+      "width": {
+        "name": "너비"
+      },
+      "height": {
+        "name": "높이"
+      },
+      "seed": {
+        "name": "시드"
+      },
+      "steps": {
+        "name": "스텝"
+      },
+      "cfg": {
+        "name": "CFG"
+      },
+      "sampler_name": {
+        "name": "샘플러"
+      },
+      "scheduler": {
+        "name": "스케줄러"
+      },
+      "autosave": {
+        "name": "자동 저장"
+      },
+      "save_format": {
+        "name": "저장 형식"
+      },
+      "webp_quality": {
+        "name": "WebP 품질"
+      },
+      "prompt_syntax": {
+        "name": "프롬프트 문법"
+      },
+      "use_image_settings": {
+        "name": "이미지의 생성 설정 복원"
+      },
+      "region_feather": {
+        "name": "영역 경계 흐림"
+      },
+      "initial_common_prior": {
+        "name": "공통 프롬프트 초기 강도"
+      },
+      "common_after_step3_boost": {
+        "name": "3스텝 후 공통 프롬프트 강도 증가량"
+      },
+      "initial_character_gain": {
+        "name": "캐릭터 프롬프트 초기 강도"
+      },
+      "initial_spatial_separation": {
+        "name": "영역 분리 초기 강도"
+      },
+      "boundary_hold_steps": {
+        "name": "영역 경계 유지 스텝 수"
+      },
+      "boundary_decrement": {
+        "name": "스텝당 영역 분리 강도 감소량"
+      },
+      "korean_text_pack": {
+        "name": "한글 텍스트 팩"
       }
     }
   },

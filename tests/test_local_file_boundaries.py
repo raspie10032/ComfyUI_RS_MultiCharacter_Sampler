@@ -138,9 +138,12 @@ class WildcardRouteErrors(unittest.IsolatedAsyncioTestCase):
         app.add_routes(routes)
         with patch.object(wildcards, 'inventory', side_effect=PermissionError('private filesystem location')):
             async with TestClient(TestServer(app)) as client:
-                for response in (
-                    await client.get('/rs_mc/app/wildcards'),
-                    await client.post('/rs_mc/app/wildcards/resolve', json={'texts': {'a': '__x__'}, 'seed': 1}),
+                for code, response in (
+                    ('wildcardListFailed', await client.get('/rs_mc/app/wildcards')),
+                    ('wildcardReadFailed', await client.post('/rs_mc/app/wildcards/resolve', json={'texts': {'a': '__x__'}, 'seed': 1})),
                 ):
                     self.assertEqual(response.status, 400)
-                    self.assertNotIn('private filesystem location', (await response.json())['error'])
+                    payload = await response.json()
+                    self.assertEqual(payload['error_code'], code)
+                    self.assertEqual(payload['error_params'], {})
+                    self.assertNotIn('private filesystem location', payload['error'])

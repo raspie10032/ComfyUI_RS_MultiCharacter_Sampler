@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {workspaceText} from './app_messages.js';
+import {workspaceText, WorkspaceError} from './app_messages.js';
+import {modelCapabilityNote, wildcardErrorMessage} from './app_diagnostics.js';
 import {app} from '../../scripts/app.js';
 import {api} from '../../scripts/api.js';
 import {Workspace, widget, setValue, ancestorPrompt, executionNodes} from './app_graph.js';
@@ -21,7 +22,12 @@ function button(text, parent, callback) {
     const b = el('button', text, parent); b.type = 'button';
     b.onclick = () => Promise.resolve().then(callback).catch(report); return b;
 }
-function report(error) { if (error?.stack) console.error('RS Workspace:', error); if (overlay) overlay.querySelector('.rs-app-status').textContent = error?.message ?? String(error); }
+function report(error) {
+    if (error?.stack) console.error('RS Workspace:', error);
+    const message = error instanceof WorkspaceError ? t(error.key, error.values) : error?.message ?? String(error);
+    if (overlay) overlay.querySelector('.rs-app-status').textContent = message;
+    else app.extensionManager?.toast?.add({severity: 'error', summary: 'RS Workspace', detail: message, life: 10000});
+}
 function change(node, name, value) {
     app.graph.beforeChange?.();
     try { setValue(node, name, value); app.graph.change?.(); }
@@ -48,11 +54,24 @@ function mountEditor(node, name, parent) {
 function choices(w) { const values = w.options?.values; return typeof values === 'function' ? values() : values; }
 function field(node, name, parent, label) {
     const w = widget(node, name); if (!w || w.serialize === false || w.type === 'button') return;
-    const row = el('label', null, parent, 'rs-app-field'); el('span', label ?? name.replaceAll('_', ' '), row);
+    const slot = node.inputs?.find(input => input.widget?.name === name || input.name === name);
+    const fieldLabel = label ?? [w.label, slot?.label, slot?.localized_name].find(text => text && text !== name)
+        ?? name.replaceAll('_', ' ');
+    const row = el('label', null, parent, 'rs-app-field'); el('span', fieldLabel, row);
     const options = choices(w); let input;
     if (Array.isArray(options)) {
         input = el('select', null, row);
-        for (const value of options) { const option = el('option', String(value), input); option.value = String(value); }
+        let optionLabels;
+        if (node.type === 'RSMultiCharacterPrompt' && /^character\d+_kind$/.test(name)) {
+            optionLabels = {character: 'kindCharacter', text: 'kindText'};
+        } else if (node.type === 'RSMultiCharacterLoRA' && name === 'lora_application_mode') {
+            optionLabels = {normal: 'loraNormal', precision: 'loraPrecision'};
+        }
+        for (const value of options) {
+            const caption = optionLabels && Object.hasOwn(optionLabels, value) ? t(optionLabels[value]) : String(value);
+            const option = el('option', caption, input);
+            option.value = String(value);
+        }
         input.value = String(w.value);
     } else if (typeof w.value === 'boolean') {
         input = el('input', null, row); input.type = 'checkbox'; input.checked = w.value;
@@ -115,9 +134,9 @@ function modelNotice(parent) {
     if (!cap) return;
     const pose = cap.pose === 'lllite' ? 'Anima LLLite' : cap.pose === 'scene_adapter' ? t('familyAdapter', {family: cap.family}) : t('regionGuidance');
     const reference = cap.reference ? (cap.reference_method === 'frame' ? 'Anima Reference Frame' : t('modelReference')) : t('noReference');
-    el('p', t('modelSummary', {family: cap.family, pose, layout: cap.layout, reference}), parent, 'rs-app-hint');
-    if (cap.note) el('p', cap.note, parent);
-    el('div', null, parent, 'rs-app-issues');
+    const layoutKey = {regional: 'layoutRegional', moss_native: 'layoutMoss'}[cap.layout];
+    el('p', t('modelSummary', {family: cap.family, pose, layout: layoutKey ? t(layoutKey) : cap.layout, reference}), parent, 'rs-app-hint');
+    if (cap.note) el('p', modelCapabilityNote(cap, t), parent);
 }
 function refreshValidation() {
     const issues = workspace.issues(t);
@@ -151,6 +170,7 @@ function render() {
     select.value = workspace.state.modelId;
     select.onchange = () => { try { const m = models.find(m => m.id === select.value); if (m) { workspace.select(m); render(); } } catch (error) { report(error); } };
     modelNotice(model);
+    el('div', null, model, 'rs-app-issues');
     const controls = section(t('controls'), side);
     const controlLabels = {
         pose: 'pose', masks: 'drawMasks', camera: 'camera', interaction: 'interaction',
@@ -226,7 +246,7 @@ function referenceImage(image, label, box) {
             const file = upload.files?.[0]; if (!file) return;
             const body = new FormData(); body.append('image', file); body.append('type', 'input'); body.append('subfolder', 'RS_Workspace');
             const response = await api.fetchApi('/upload/image', {method:'POST', body});
-            if (!response.ok) throw Error(`Image upload: HTTP ${response.status}`);
+            if (!response.ok) throw Error(t('uploadError', {status: response.status}));
             const result = await response.json(), name = [result.subfolder, result.name].filter(Boolean).join('/');
             const w = widget(image,'image'); if (Array.isArray(w.options?.values) && !w.options.values.includes(name)) w.options.values.push(name);
             change(image,'image',name); render();
@@ -267,7 +287,10 @@ function characters(parent) {
 }
 async function loadWildcards() {
     const response = await api.fetchApi('/rs_mc/app/wildcards');
-    if (!response.ok) throw Error(t('inventoryError', {status: response.status}));
+    if (!response.ok) {
+        const failure = await response.json().catch(() => null);
+        throw Error(wildcardErrorMessage(failure, t, t('inventoryError', {status: response.status})));
+    }
     wildcardFiles = (await response.json()).files; setWildcardNames(wildcardFiles);
 }
 function wildcards(parent) {
@@ -329,7 +352,7 @@ async function generate() {
         const full = await expandedPrompt(workspace, expansion, () => app.graphToPrompt());
         const output = ancestorPrompt(full.output, workspace.node('save').id);
         const queued = await api.queuePrompt(0, {output, workflow:full.workflow});
-        if (!queued.prompt_id) throw Error(queued.error?.message ?? 'Prompt rejected');
+        if (!queued.prompt_id) throw Error(queued.error?.message ?? t('promptRejected'));
         activePrompt = queued.prompt_id; runningWorkspace = workspace; workspace.state.lastPrompt = activePrompt; report(t('queued', {id: activePrompt}));
         for (const node of nodes) for (const control of node.widgets ?? []) control.afterQueued?.({isPartialExecution:true});
         workspace.graph.change?.();
@@ -339,7 +362,7 @@ async function openWorkspace() {
     if (overlay) return;
     if (busy) throw Error(t('waitToReopen'));
     const response = await api.fetchApi('/rs_mc/app/models');
-    if (!response.ok) throw Error(`Model inventory: HTTP ${response.status}. Restart ComfyUI after installing this extension.`);
+    if (!response.ok) throw Error(t('catalogError', {status: response.status}));
     models = (await response.json()).models;
     const presets = await (await fetch(new URL('./model_presets.json',import.meta.url))).json();
     // A workspace owns a dedicated graph tab. Let the frontend retain the
@@ -353,7 +376,7 @@ async function openWorkspace() {
     if (saved) { workspace.model = saved; restoreTemplates(workspace); workspace.route(); }
     wildcardPreview=null;
     try { await loadWildcards(); } catch(error) { wildcardFiles=[]; console.warn('RS Workspace wildcards',error); }
-    overlay = el('div', null, document.body, 'rs-app-workspace'); overlay.setAttribute('role','dialog'); overlay.setAttribute('aria-label','RS Model Workspace');
+    overlay = el('div', null, document.body, 'rs-app-workspace'); overlay.setAttribute('role','dialog'); overlay.setAttribute('aria-label', t('title'));
     const header = el('header', null, overlay); el('strong',t('title'),header);
     button(t('generate'),header,generate).dataset.action = 'generate';
     button(t('saveWorkflow'),header,async () => {
@@ -365,7 +388,7 @@ async function openWorkspace() {
     el('div',null,overlay,'rs-app-content'); el('p',t('welcome'),overlay,'rs-app-status'); render();
 }
 app.registerExtension({name:'RS.MultiCharacter.Workspace',
-    commands:[{id:'rs-model-workspace',label:'RS Model Workspace (Experimental)',function:() => openWorkspace().catch(error => app.extensionManager.toast.add({severity:'error',summary:'RS Workspace',detail:error.message,life:10000}))}],
+    commands:[{id:'rs-model-workspace',label:() => t('menuTitle'),function:() => openWorkspace().catch(report)}],
     menuCommands:[{path:['Edit'],commands:['rs-model-workspace']}],
     setup() {
         const link = el('link'); link.rel='stylesheet';link.href=new URL('./app_workspace.css',import.meta.url).href;document.head.append(link);

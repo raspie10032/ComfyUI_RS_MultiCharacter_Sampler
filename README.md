@@ -24,7 +24,7 @@ For the five-character workflow, use a ComfyUI build with native Anima LLLite su
 4. Choose an installed model on the left. The app selects that model's loaders, starting settings and supported feature routes. Enter character prompts, adjust placement, then click **생성** (Generate).
 5. Click **노드 그래프** (Node graph) to return to the editable workflow. Opening the app from an ordinary workflow creates a separate tab and keeps your existing work.
 
-The development version of RS Workspace follows the ComfyUI language setting. Its menus and instructions are available in English and Korean. See the [English guide](docs/app-workspace.md). See the [complete Korean walkthrough](docs/app-workspace.ko.md) for wildcards, masks, 3D poses, camera, references, LoRAs, face detailing and saving. Missing files or unsupported feature combinations are shown before generation. Base models are installed separately.
+The development version of RS Workspace follows the ComfyUI language setting. Menus, mask tools and workspace messages are available in English, Korean, Japanese, Simplified Chinese and Traditional Chinese. See the [English guide](docs/app-workspace.md). See the [complete Korean walkthrough](docs/app-workspace.ko.md) for wildcards, masks, 3D poses, camera, references, LoRAs, face detailing and saving. Missing files or unsupported feature combinations are shown before generation. Base models are installed separately.
 
 **Prompt autocomplete:** a lightweight offline fallback is included. Enabled Custom Scripts AutoCompleter, Autocomplete-Plus and Autocomplete++ take priority in the original node textareas, including the app. See [autocomplete details](docs/app-workspace.md#prompt-autocomplete).
 

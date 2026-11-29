@@ -5,15 +5,26 @@ import {TransformControls} from 'three/examples/jsm/controls/TransformControls.j
 import {JOINTS,defaultScene,mannequin as legacyMannequin,skeleton as legacySkeleton,rotation,mv,sub,mm} from './model.mjs';
 import {initRig,rigControls,defaultRigScene,defaultPerson,preset,rigMannequin,rigSkeleton} from './mhr.mjs';
 import {applyImagePose} from './image_scene.mjs';
-async function startEditor(){
-try {
-    const response=await fetch(new URL('./mhr-body.json.gz',import.meta.url));
-    if(!response.ok)throw Error(`MHR asset HTTP ${response.status}`);
-    initRig(await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json());
-} catch(error) {
-    document.getElementById('status').textContent='Cannot load rigged body: '+error.message;
-    throw error;
+const startupFailures = {
+    en: 'Cannot start the 3D editor.', ko: '3D 편집기를 열 수 없습니다.',
+    ja: '3D エディターを開けません。', zh: '无法打开 3D 编辑器。', 'zh-TW': '無法開啟 3D 編輯器。',
+};
+function resolveLocale(value) {
+    const trimmed = typeof value === 'string' ? value.trim() : value;
+    const raw = trimmed || globalThis.navigator?.language || 'en';
+    const normalized = String(raw).trim().replaceAll('_', '-').toLowerCase();
+    if (/^zh(?:-|$)/.test(normalized)) {
+        if (normalized.split('-').includes('hans')) return 'zh';
+        return /(?:^|-)(?:hant|tw|hk|mo)(?:-|$)/.test(normalized) ? 'zh-TW' : 'zh';
+    }
+    return /^ko(?:-|$)/.test(normalized) ? 'ko' : /^ja(?:-|$)/.test(normalized) ? 'ja' : 'en';
 }
+const requested = new URLSearchParams(location.search).get('lang');
+const initialLocale = resolveLocale(requested);
+async function startEditor(){
+const bodyResponse=await fetch(new URL('./mhr-body.json.gz',import.meta.url));
+if(!bodyResponse.ok)throw Error(`MHR (HTTP ${bodyResponse.status})`);
+initRig(await new Response(bodyResponse.body.pipeThrough(new DecompressionStream('gzip'))).json());
 const skeleton=p=>state.version===2?rigSkeleton(p):legacySkeleton(p);
 const mannequin=p=>state.version===2?rigMannequin(p):legacyMannequin(p);
 const jointNames=()=>state.version===2?(rigSkeleton(person()).visible.length?rigSkeleton(person()).visible:['head']):Object.keys(JOINTS);
@@ -25,12 +36,52 @@ const messages={
  zh:{intro:'使用3D人体生成角色区域遮罩。仅引导构图，不保证精确姿势。',character:'角色',add:'添加',copy:'复制',remove:'删除',number:'提示词编号',joint:'关节',rotate:'旋转关节',move:'移动人物',height:'身高倍率',width:'身体宽度',preset:'姿势',setPose:'应用姿势',resetPerson:'重置所选人物',camera:'相机 / 画布',front:'正面',side:'侧面',back:'背面',masks:'管道遮罩',clipping:'只裁剪画布之外的遮罩。完全遮挡时可见遮罩可能为空。人物交换左右位置也保持编号。',undo:'撤销',redo:'重做',save:'保存场景',load:'加载场景',apply:'应用到节点',help:'拖动空白：旋转相机 · 右键拖动：平移 · 滚轮：缩放 · 选择关节后拖动旋转环。使用当前相机生成遮罩。',full:'完整轮廓（保留重叠）',visible:'可见轮廓（排除遮挡）',applied:'已应用到节点。',ready:'编辑后应用到节点。'},
  'zh-TW':{intro:'使用3D人體產生角色區域遮罩。僅引導構圖，不保證精確姿勢。',character:'角色',add:'新增',copy:'複製',remove:'刪除',number:'提示詞編號',joint:'關節',rotate:'旋轉關節',move:'移動人物',height:'身高倍率',width:'身體寬度',preset:'姿勢',setPose:'套用姿勢',resetPerson:'重設所選人物',camera:'相機 / 畫布',front:'正面',side:'側面',back:'背面',masks:'管線遮罩',clipping:'只裁剪畫布外的遮罩。完全遮擋時可見遮罩可能為空。人物交換左右位置也保持編號。',undo:'復原',redo:'重做',save:'儲存場景',load:'載入場景',apply:'套用到節點',help:'拖動空白：旋轉相機 · 右鍵拖動：平移 · 滾輪：縮放 · 選取關節後拖動旋轉環。使用目前相機產生遮罩。',full:'完整輪廓（保留重疊）',visible:'可見輪廓（排除遮擋）',applied:'已套用到節點。',ready:'編輯後套用到節點。'},
 };
-let state=defaultRigScene(),selected=1,joint='left_elbow',mode='rotate',locale='en',history=[],future=[],rebuilding=false,dragging=false,initialized=false;
+let state=defaultRigScene(),selected=1,joint='left_elbow',mode='rotate',locale=initialLocale,history=[],future=[],rebuilding=false,dragging=false,initialized=false;
 let previewTimer,previewRequest=0;
 const person=()=>state.people.find(p=>p.id===selected),token=location.hash.slice(1);
 const tell=(type,extra={})=>{if(parent!==window)parent.postMessage({type,token,...extra},location.origin);};
 const status=s=>{$('status').textContent=s;};
 const text=(key,fallback)=>messages[locale]?.[key]??fallback;
+// Render display names separately from the joint and preset IDs stored in a scene.
+const controlLabels = {
+    editorTitle: ['RS 3D 포즈 마스크', 'RS 3Dポーズマスク', 'RS 3D 姿势蒙版', 'RS 3D 姿勢遮罩'],
+    standing: ['서기', '立つ', '站立', '站立'],
+    wave: ['손 흔들기', '手を振る', '挥手', '揮手'],
+    seated: ['앉기', '座る', '坐下', '坐下'],
+    reach: ['앞으로 팔 뻗기', '前に手を伸ばす', '向前伸手', '向前伸手'],
+    outline: ['포즈 이미지 윤곽선', 'ポーズ画像の輪郭線', '姿势图轮廓线', '姿勢圖輪廓線'],
+    poseSample: ['로컬 포즈 선택', 'ローカルポーズを選択', '选择本地姿势', '選取本機姿勢'],
+    projectedMasks: ['화면에 투영된 캐릭터 마스크', '投影したキャラクターマスク', '投影的角色蒙版', '投影的角色遮罩'],
+    availableSlot: ['1~10 사이에서 아직 쓰지 않은 인물 번호를 고르세요.', '1～10 の未使用の人物番号を選んでください。', '请选择 1 到 10 之间未使用的人物编号。', '請選取 1 到 10 之間尚未使用的人物編號。'],
+    canvasRange: ['가로와 세로를 각각 64~2048픽셀로 지정하세요.', '幅と高さはそれぞれ 64～2048 ピクセルで指定してください。', '宽度和高度均须为 64 至 2048 像素。', '寬度和高度都須為 64 至 2048 像素。'],
+    imageType: ['20MB 이하의 PNG, JPEG 또는 WebP 이미지를 선택하세요.', '20 MB 以下の PNG、JPEG、WebP 画像を選んでください。', '请选择不超过 20 MB 的 PNG、JPEG 或 WebP 图像。', '請選擇不超過 20 MB 的 PNG、JPEG 或 WebP 影像。'],
+    newScene: ['이미지를 3D로 변환하려면 새 MHR 장면을 만드세요.', '画像を 3D にするには、新しい MHR シーンを作成してください。', '要从图像生成 3D 姿势，请新建 MHR 场景。', '若要從影像產生 3D 姿勢，請建立新的 MHR 場景。'],
+    sceneSize: ['100KB 이하의 장면 파일을 선택하세요.', '100 KB 以下のシーンファイルを選んでください。', '请选择不超过 100 KB 的场景文件。', '請選擇不超過 100 KB 的場景檔案。'],
+    libraryError: ['로컬 포즈 목록을 읽을 수 없습니다.', 'ローカルポーズ一覧を読み込めません。', '无法读取本地姿势库。', '無法讀取本機姿勢庫。'],
+    invalidScene: ['3D 장면이 올바르지 않습니다.', '3D シーンが無効です。', '3D 场景无效。', '3D 場景無效。'],
+    poseCount: ['로컬 포즈 {count}개', 'ローカルポーズ {count} 件', '本地姿势：{count} 个', '本機姿勢：{count} 個'],
+    emptyLibrary: ['로컬 포즈가 없습니다. ComfyUI/models/rs_pose3d에 library.json을 추가하세요.', 'ローカルポーズがありません。ComfyUI/models/rs_pose3d に library.json を追加してください。', '没有本地姿势。请在 ComfyUI/models/rs_pose3d 下添加 library.json。', '沒有本機姿勢。請在 ComfyUI/models/rs_pose3d 下新增 library.json。'],
+    pelvis: ['골반', '骨盤', '骨盆', '骨盆'], chest: ['가슴', '胸', '胸部', '胸部'],
+    neck: ['목', '首', '颈部', '頸部'], head: ['머리', '頭', '头部', '頭部'],
+    clavicle: ['쇄골', '鎖骨', '锁骨', '鎖骨'], shoulder: ['어깨', '肩', '肩部', '肩部'],
+    elbow: ['팔꿈치', '肘', '肘部', '肘部'], wrist: ['손목', '手首', '手腕', '手腕'],
+    hip: ['고관절', '股関節', '髋关节', '髖關節'], knee: ['무릎', '膝', '膝部', '膝部'],
+    ankle: ['발목', '足首', '脚踝', '腳踝'], toes: ['발가락', '足の指', '脚趾', '腳趾'],
+    thumb: ['엄지', '親指', '拇指', '拇指'], index: ['검지', '人差し指', '食指', '食指'],
+    middle: ['중지', '中指', '中指', '中指'], ring: ['약지', '薬指', '无名指', '無名指'],
+    pinky: ['새끼손가락', '小指', '小指', '小指'],
+    left: ['왼쪽 ', '左', '左', '左'], right: ['오른쪽 ', '右', '右', '右'],
+};
+for (const [key, labels] of Object.entries(controlLabels)) {
+    ['ko', 'ja', 'zh', 'zh-TW'].forEach((lang, index) => { messages[lang][key] = labels[index]; });
+}
+function jointLabel(id) {
+    const match = /^(?:(left|right)_)?([a-z]+)(\d*)$/.exec(id);
+    if (!match) return id.replaceAll('_', ' ');
+    const [, side, part, digit] = match;
+    const prefix = side ? text(side, side + ' ') : '';
+    return prefix + text(part, part) + (digit ? ' ' + digit : '');
+}
 const libraryText={
     ko:{library:'로컬 포즈 라이브러리',randomPerson:'선택 인물 랜덤',randomAll:'각 인물 랜덤',refreshLibrary:'라이브러리 새로고침',imagePose:'이미지 → 3D 포즈',imagePoseHelp:'한 명이 나온 이미지나 크롭을 사용하세요. 원본 화면 안의 몸만 출력하며, 화면 밖 신체는 제외합니다. 깊이와 가려진 관절은 추정값입니다. 최초 사용 시 SAM 3D Body(2.83GB)를 받습니다.'},
     ja:{library:'ローカルポーズ集',randomPerson:'選択人物をランダム',randomAll:'各人物をランダム',refreshLibrary:'一覧を更新',imagePose:'画像 → 3Dポーズ',imagePoseHelp:'1人の画像または切り抜きを使用。元画像の画面内だけを出力し、画面外の身体は除外します。奥行きと隠れた関節は推定値です。初回にSAM 3D Body（2.83GB）を取得します。'},
@@ -67,9 +118,9 @@ function libraryControls(){
 async function loadLibrary(){
     try{
         const response=await fetch(new URL('../../../rs_mc/pose3d/library',location.href).pathname);
-        const data=await response.json();if(!response.ok)throw Error(data.error??'Cannot read local pose library.');
+        const data=await response.json();if(!response.ok)throw Error(data.error??text('libraryError','Cannot read local pose library.'));
         library=data.poses;lastPose.clear();$('library-pose').replaceChildren(...library.map((p,i)=>new Option(p.name,String(i))));
-        $('library-status').textContent=(library.length?`${library.length} ${text('library','local poses')}`:text('emptyLibrary','No local poses. Add library.json under ComfyUI/models/rs_pose3d.'))+(data.warnings?.length?'\n'+data.warnings.join('\n'):'');
+        $('library-status').textContent=(library.length?text('poseCount','Local poses: {count}').replace('{count}', library.length):text('emptyLibrary','No local poses. Add library.json under ComfyUI/models/rs_pose3d.'))+(data.warnings?.length?'\n'+data.warnings.join('\n'):'');
     }catch(error){library=[];$('library-status').textContent=error.message;}
     libraryControls();
 }
@@ -141,7 +192,7 @@ function controls(){
     libraryControls();$('image-pose').disabled=state.version!==2||!!imageRequest;
     const p=person();
     if(!jointNames().includes(joint))joint=jointNames()[0];
-    $('joint').replaceChildren(...jointNames().map(n=>new Option(n.replaceAll('_',' '),n)));
+    $('joint').replaceChildren(...jointNames().map(n=>new Option(jointLabel(n),n)));
     $('outline').checked=state.outline??false;$('outline').disabled=state.version!==2;
     $('person').replaceChildren(...state.people.map(p=>new Option(String(p.id),String(p.id))));$('person').value=String(selected);
     $('number').value=selected;$('joint').value=joint;
@@ -185,7 +236,7 @@ renderer.domElement.addEventListener('pointerup',e=>{
     const hit=raycaster.intersectObjects(handles.children)[0]??raycaster.intersectObjects(bodies.children)[0];
     if(hit){selected=hit.object.userData.id;joint=hit.object.userData.joint;refresh();}
 });
-$('joint').replaceChildren(...Object.keys(JOINTS).map(n=>new Option(n.replaceAll('_',' '),n)));
+$('joint').replaceChildren(...Object.keys(JOINTS).map(n=>new Option(jointLabel(n),n)));
 for(let i=0;i<3;i++){
     const label=document.createElement('label');label.innerHTML=`<span>${'XYZ'[i]}</span><input id="angle${i}" type="range" min="-180" max="180" step="1"><output id="angle-value${i}"></output>`;$('angles').append(label);
     $('angle'+i).oninput=()=>{const p=person();p.joints[joint]??=[0,0,0];p.joints[joint][i]=Number($('angle'+i).value);build();controls();};
@@ -194,7 +245,7 @@ for(let i=0;i<3;i++){
 $('person').onchange=()=>{selected=Number($('person').value);refresh();};
 $('joint').onchange=()=>{joint=$('joint').value;mode='rotate';refresh();};
 $('number').onchange=()=>{
-    const n=Number($('number').value);if(!Number.isInteger(n)||n<1||n>10||state.people.some(p=>p.id===n&&p!==person())){status('Choose an unused character number 1–10.');controls();return;}
+    const n=Number($('number').value);if(!Number.isInteger(n)||n<1||n>10||state.people.some(p=>p.id===n&&p!==person())){status(text('availableSlot','Choose an unused character number 1–10.'));controls();return;}
     mutate(()=>{person().id=n;selected=n;state.people.sort((a,b)=>a.id-b.id);});
 };
 function addPerson(copy){
@@ -229,7 +280,7 @@ for(const [id,offset] of [['front',[0,.25,4.1]],['side',[4.1,.25,0]],['back',[0,
 });
 $('fov').oninput=()=>{state.camera.fov=Number($('fov').value);camera.fov=state.camera.fov;camera.updateProjectionMatrix();controls();render();};$('fov').onchange=saveHistory;
 for(const key of ['width','height'])$(key).onchange=()=>{
-    const v=Number($(key).value);if(!Number.isInteger(v)||v<64||v>2048){status('Use 64–2048 pixels per side.');controls();return;}mutate(()=>{state[key]=v;});
+    const v=Number($(key).value);if(!Number.isInteger(v)||v<64||v>2048){status(text('canvasRange','Use 64–2048 pixels per side.'));controls();return;}mutate(()=>{state[key]=v;});
 };
 $('outline').onchange=()=>mutate(()=>{state.outline=$('outline').checked;});
 $('mask-mode').onchange=()=>mutate(()=>{state.mask_mode=$('mask-mode').value;});
@@ -241,8 +292,8 @@ $('random-all').onclick=()=>{if(state.version===2&&library.length)mutate(()=>{fo
 $('image-pose').onclick=()=>$('pose-image-file').click();
 function requestImage(file){
     if(!file||imageRequest)return;
-    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>20*1024*1024){status('Choose a PNG/JPEG/WebP under 20 MB.');return;}
-    if(state.version!==2){status('Image → 3D needs a new MHR scene.');return;}
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>20*1024*1024){status(text('imageType','Choose a PNG/JPEG/WebP under 20 MB.'));return;}
+    if(state.version!==2){status(text('newScene','Image → 3D needs a new MHR scene.'));return;}
     imageRequest={id:crypto.randomUUID(),person:selected,before:JSON.stringify(state)};controls();
     status(text('imageRunning','Image → 3D: queued in ComfyUI. First use may download 2.83 GB.'));
     tell('rs-pose3d-image-request',{requestId:imageRequest.id,file});
@@ -261,7 +312,7 @@ $('save').onclick=()=>{
 $('load').onclick=()=>$('file').click();
 async function validate(raw){
     const response=await fetch(new URL('../../../rs_mc/pose3d/preview',location.href).pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(raw)});
-    const data=await response.json();if(!response.ok)throw Error(data.error??'Invalid 3D scene.');return data;
+    const data=await response.json();if(!response.ok)throw Error(data.error??text('invalidScene','Invalid 3D scene.'));return data;
 }
 function schedulePreview(){
     clearTimeout(previewTimer);const request=++previewRequest;
@@ -280,21 +331,32 @@ function schedulePreview(){
 }
 $('file').onchange=async()=>{
     const file=$('file').files[0];if(!file)return;
-    try{if(file.size>100000)throw Error('Scene must be under 100 KB.');const raw=JSON.parse(await file.text());const data=await validate(raw);state=data.scene;selected=state.people[0].id;setCamera();refresh();saveHistory();status(text('ready','Edit the scene, then Apply.'));}catch(e){status(e.message);}finally{$('file').value='';}
+    try{if(file.size>100000)throw Error(text('sceneSize','Scene must be under 100 KB.'));const raw=JSON.parse(await file.text());const data=await validate(raw);state=data.scene;selected=state.people[0].id;setCamera();refresh();saveHistory();status(text('ready','Edit the scene, then Apply.'));}catch(e){status(e.message);}finally{$('file').value='';}
 };
 $('apply').onclick=async()=>{
     $('apply').disabled=true;
     try{readCamera();const data=await validate(state);tell('rs-pose3d-apply',{scene:state,preview:data});status(text('applied','Scene applied to node.'));}
     catch(e){status(e.message);}finally{$('apply').disabled=false;}
 };
+function applyLocale(){
+    document.documentElement.lang=locale;
+    for(const el of document.querySelectorAll('[data-i18n]'))el.textContent=text(el.dataset.i18n,el.dataset.i18nEn??=el.textContent);
+    for(const el of document.querySelectorAll('[data-i18n-aria]'))el.setAttribute('aria-label',text(el.dataset.i18nAria,el.dataset.i18nAriaEn??=el.getAttribute('aria-label')));
+    for(const el of document.querySelectorAll('[data-i18n-title]'))el.title=text(el.dataset.i18nTitle,el.dataset.i18nTitleEn??=el.title);
+    for(const [value,key] of [['full','full'],['visible','visible']]){
+        const opt=$('mask-mode').querySelector(`[value="${value}"]`);
+        opt.textContent=text(key,opt.dataset.i18nEn??=opt.textContent);
+    }
+}
 window.addEventListener('message',async event=>{
     if(event.source!==parent||event.origin!==location.origin||event.data?.token!==token)return;
     if(event.data.type==='rs-pose3d-init'&&!initialized){
-        initialized=true;history=[];future=[];state=structuredClone(event.data.scene);selected=state.people[0].id;locale=/^zh[-_](TW|HK|Hant)/i.test(event.data.locale??'')?'zh-TW':(event.data.locale??'en').split(/[-_]/)[0];
-        document.documentElement.lang=locale;
-        for(const el of document.querySelectorAll('[data-i18n]'))el.textContent=text(el.dataset.i18n,el.textContent);
-        for(const [value,key] of [['full','full'],['visible','visible']])$('mask-mode').querySelector(`[value="${value}"]`).textContent=text(key,$('mask-mode').querySelector(`[value="${value}"]`).textContent);
+        initialized=true;history=[];future=[];state=structuredClone(event.data.scene);selected=state.people[0].id;
+        const incoming=typeof event.data.locale==='string'?event.data.locale.trim():event.data.locale;
+        locale=resolveLocale(incoming||requested);
+        applyLocale();
         setCamera();refresh();saveHistory();status(text('ready','Edit the scene, then Apply.'));
+        loadLibrary();
     }else if(event.data.type==='rs-pose3d-error')status(event.data.error);
     else if(event.data.requestId===imageRequest?.id&&event.data.type==='rs-pose3d-image-progress')status(event.data.message);
     else if(event.data.requestId===imageRequest?.id&&event.data.type==='rs-pose3d-image-result'){
@@ -310,8 +372,9 @@ window.addEventListener('message',async event=>{
     }else if(event.data.requestId===imageRequest?.id&&event.data.type==='rs-pose3d-image-error'){imageRequest=null;controls();status(event.data.error);}
 });
 window.addEventListener('pagehide',()=>{gizmo.dispose();orbit.dispose();disposeMeshes(bodies);disposeMeshes(handles);sphereGeometry.dispose();renderer.dispose();});
-setCamera();refresh();saveHistory();tell('rs-pose3d-ready');loadLibrary();
+setCamera();refresh();saveHistory();tell('rs-pose3d-ready');
+if (parent === window) { applyLocale(); loadLibrary(); }
 }
 startEditor().catch(error=>{
-    document.getElementById('status').textContent='Cannot start 3D editor / 3D 편집기 시작 실패: '+error.message;
+    document.getElementById('status').textContent=startupFailures[initialLocale]+' '+error.message;
 });

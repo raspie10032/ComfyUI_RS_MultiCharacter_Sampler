@@ -290,6 +290,9 @@
       "boundary_decrement": {
         "name": "边界衰减量",
         "tooltip": "每个衰减阶段减少的分离强度，越大释放越快。"
+      },
+      "korean_text_pack": {
+        "name": "韩文文本包"
       }
     },
     "outputs": {
@@ -1951,6 +1954,9 @@
       "start_scale": {
         "name": "起始比例",
         "tooltip": "以部分细节换取大尺寸图像的采样速度。起始比例越低，细节损失或构图变化可能越大，无法保证质量。保留现有多角色功能。1.0使用普通采样。"
+      },
+      "korean_text_pack": {
+        "name": "韩文文本包"
       }
     },
     "outputs": {

@@ -170,6 +170,84 @@
       "flux_guidance": {
         "name": "FLUXガイダンス",
         "tooltip": "FLUX.1 Dev・FLUX.2 Devの内蔵ガイダンスです。CFGとは別です。Schnell・Klein・FLUX 3には適用されません。FLUX 3 BaseはCFGを使用します。"
+      },
+      "model": {
+        "name": "モデル"
+      },
+      "clip": {
+        "name": "CLIP"
+      },
+      "vae": {
+        "name": "VAE"
+      },
+      "character_pipe": {
+        "name": "キャラクターパイプ"
+      },
+      "prompt": {
+        "name": "共通ポジティブプロンプト"
+      },
+      "negative_prompt": {
+        "name": "共通ネガティブプロンプト"
+      },
+      "width": {
+        "name": "幅"
+      },
+      "height": {
+        "name": "高さ"
+      },
+      "seed": {
+        "name": "シード"
+      },
+      "steps": {
+        "name": "ステップ"
+      },
+      "cfg": {
+        "name": "CFG"
+      },
+      "sampler_name": {
+        "name": "サンプラー"
+      },
+      "scheduler": {
+        "name": "スケジューラー"
+      },
+      "autosave": {
+        "name": "自動保存"
+      },
+      "save_format": {
+        "name": "保存形式"
+      },
+      "webp_quality": {
+        "name": "WebP品質"
+      },
+      "prompt_syntax": {
+        "name": "プロンプト構文"
+      },
+      "use_image_settings": {
+        "name": "画像の生成設定を復元"
+      },
+      "region_feather": {
+        "name": "領域境界のぼかし"
+      },
+      "initial_common_prior": {
+        "name": "共通プロンプトの初期強度"
+      },
+      "common_after_step3_boost": {
+        "name": "3ステップ後の共通プロンプト強度の加算量"
+      },
+      "initial_character_gain": {
+        "name": "キャラクタープロンプトの初期強度"
+      },
+      "initial_spatial_separation": {
+        "name": "領域分離の初期強度"
+      },
+      "boundary_hold_steps": {
+        "name": "領域境界を維持するステップ数"
+      },
+      "boundary_decrement": {
+        "name": "ステップごとの領域分離の減少量"
+      },
+      "korean_text_pack": {
+        "name": "韓国語テキストパック"
       }
     }
   },
@@ -903,6 +981,9 @@
       },
       "character10_height": {
         "name": "10 ボックス高さ"
+      },
+      "mask_transforms": {
+        "name": "マスクの移動・拡縮"
       }
     },
     "outputs": {
@@ -1141,6 +1222,84 @@
       "start_scale": {
         "name": "開始倍率",
         "tooltip": "細部と引き換えに大きな画像をより速く生成します。開始倍率が低いほど細部の損失や構図変化が増える場合があり、品質は保証されません。既存の複数キャラクタープロンプト・マスク・テキスト・LoRAを利用できます。1.0は通常生成。"
+      },
+      "model": {
+        "name": "モデル"
+      },
+      "clip": {
+        "name": "CLIP"
+      },
+      "vae": {
+        "name": "VAE"
+      },
+      "character_pipe": {
+        "name": "キャラクターパイプ"
+      },
+      "prompt": {
+        "name": "共通ポジティブプロンプト"
+      },
+      "negative_prompt": {
+        "name": "共通ネガティブプロンプト"
+      },
+      "width": {
+        "name": "幅"
+      },
+      "height": {
+        "name": "高さ"
+      },
+      "seed": {
+        "name": "シード"
+      },
+      "steps": {
+        "name": "ステップ"
+      },
+      "cfg": {
+        "name": "CFG"
+      },
+      "sampler_name": {
+        "name": "サンプラー"
+      },
+      "scheduler": {
+        "name": "スケジューラー"
+      },
+      "autosave": {
+        "name": "自動保存"
+      },
+      "save_format": {
+        "name": "保存形式"
+      },
+      "webp_quality": {
+        "name": "WebP品質"
+      },
+      "prompt_syntax": {
+        "name": "プロンプト構文"
+      },
+      "use_image_settings": {
+        "name": "画像の生成設定を復元"
+      },
+      "region_feather": {
+        "name": "領域境界のぼかし"
+      },
+      "initial_common_prior": {
+        "name": "共通プロンプトの初期強度"
+      },
+      "common_after_step3_boost": {
+        "name": "3ステップ後の共通プロンプト強度の加算量"
+      },
+      "initial_character_gain": {
+        "name": "キャラクタープロンプトの初期強度"
+      },
+      "initial_spatial_separation": {
+        "name": "領域分離の初期強度"
+      },
+      "boundary_hold_steps": {
+        "name": "領域境界を維持するステップ数"
+      },
+      "boundary_decrement": {
+        "name": "ステップごとの領域分離の減少量"
+      },
+      "korean_text_pack": {
+        "name": "韓国語テキストパック"
       }
     }
   },

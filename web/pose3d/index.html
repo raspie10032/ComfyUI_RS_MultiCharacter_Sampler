@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RS 3D Pose Masks</title>
+<title data-i18n="editorTitle">RS 3D Pose Masks</title>
 <link rel="stylesheet" href="editor.css">
 <main>
   <aside>
-    <h2>RS 3D Pose Masks</h2>
+    <h2 data-i18n="editorTitle">RS 3D Pose Masks</h2>
     <p data-i18n="intro">Arrange mannequins to create character masks. A composition guide, not exact pose enforcement.</p>
     <div id="image-drop">
       <button id="image-pose" data-i18n="imageDrop">Choose image or drop here</button>
@@ -21,11 +21,11 @@
     <label><span data-i18n="bodyType">Body type</span><select id="body-type"><option value="adult" data-i18n="bodyAdult">Adult</option><option value="teen" data-i18n="bodyTeen">Teen</option><option value="child" data-i18n="bodyChild">Child</option></select></label>
     <label><span data-i18n="height">Height</span><input id="scale" type="range" min="0.4" max="1.8" step="0.02"><output id="scale-value"></output></label>
     <label><span data-i18n="width">Body width</span><input id="bulk" type="range" min="0.5" max="1.8" step="0.02"><output id="bulk-value"></output></label>
-    <label><span data-i18n="preset">Pose</span><select id="preset"><option value="standing">Standing</option><option value="wave">Wave</option><option value="seated">Seated</option><option value="reach">Reach forward</option></select><button id="pose" data-i18n="setPose">Set pose</button></label>
+    <label><span data-i18n="preset">Pose</span><select id="preset"><option value="standing" data-i18n="standing">Standing</option><option value="wave" data-i18n="wave">Wave</option><option value="seated" data-i18n="seated">Seated</option><option value="reach" data-i18n="reach">Reach forward</option></select><button id="pose" data-i18n="setPose">Set pose</button></label>
     <button id="reset-person" data-i18n="resetPerson">Reset selected person</button>
     <hr>
     <strong data-i18n="library">Local pose library</strong>
-    <label><select id="library-pose" aria-label="Local pose sample"></select><button id="library-apply" data-i18n="setPose" disabled>Set pose</button></label>
+    <label><select id="library-pose" data-i18n-aria="poseSample" aria-label="Local pose sample"></select><button id="library-apply" data-i18n="setPose" disabled>Set pose</button></label>
     <div class="row"><button id="random-person" data-i18n="randomPerson" disabled>Random selected</button><button id="random-all" data-i18n="randomAll" disabled>Random each person</button></div>
     <button id="library-refresh" data-i18n="refreshLibrary">Refresh library</button>
     <p id="library-status" role="status"></p>
@@ -35,8 +35,8 @@
     <label>FOV<input id="fov" type="range" min="15" max="90" step="1"><output id="fov-value"></output></label>
     <div class="row"><label>W<input id="width" type="number" min="64" max="2048" step="64"></label><label>H<input id="height" type="number" min="64" max="2048" step="64"></label></div>
     <label><span data-i18n="masks">Pipe masks</span><select id="mask-mode"><option value="full">Full silhouettes (overlap)</option><option value="visible">Visible silhouettes (occlusion)</option></select></label>
-    <label><span>Pose image outline / 윤곽선</span><input id="outline" type="checkbox" checked></label>
-    <canvas id="mask-preview" width="180" height="240" title="Projected character masks"></canvas>
+    <label><span data-i18n="outline">Pose image outline</span><input id="outline" type="checkbox" checked></label>
+    <canvas id="mask-preview" width="180" height="240" data-i18n-title="projectedMasks" title="Projected character masks"></canvas>
     <p data-i18n="clipping">Only masks outside the canvas are clipped. Hidden people can have an empty visible mask. Character numbers stay fixed when people cross.</p>
     <div class="row"><button id="undo" data-i18n="undo">Undo</button><button id="redo" data-i18n="redo">Redo</button></div>
     <div class="row"><button id="save" data-i18n="save">Save scene</button><button id="load" data-i18n="load">Load scene</button></div>

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {workspaceText} from './app_messages.js';
+import {workspaceText, WorkspaceError} from './app_messages.js';
+import {modelMissingMessages} from './app_diagnostics.js';
 // The graph is the document. This module only connects existing public nodes.
 export const VERSION = 1;
 // These values cross the workflow JSON boundary. Frontends may wrap otherwise
@@ -19,7 +20,7 @@ export function inputIndex(node, name) { return node.inputs?.findIndex(x => x.na
 export function outputIndex(node, name) { return node.outputs?.findIndex(x => x.name === name) ?? -1; }
 export function connect(from, output, to, input) {
     const a = typeof output === 'number' ? output : outputIndex(from, output), b = inputIndex(to, input);
-    if (a < 0 || b < 0) throw Error(`Missing connection: ${from?.type}.${output} → ${to?.type}.${input}`);
+    if (a < 0 || b < 0) throw new WorkspaceError('missingConnection', {from: `${from?.type}.${output}`, to: `${to?.type}.${input}`});
     from.connect(a, to, b);
 }
 export function disconnect(node, name) {
@@ -29,7 +30,7 @@ export function ancestorPrompt(output, end) {
     const wanted = new Set();
     function visit(id) {
         id = String(id); if (wanted.has(id)) return;
-        const node = output[id]; if (!node) throw Error(`Missing dependency ${id}`);
+        const node = output[id]; if (!node) throw new WorkspaceError('missingDependency', {id});
         wanted.add(id);
         for (const value of Object.values(node.inputs)) if (Array.isArray(value)) visit(value[0]);
     }
@@ -55,7 +56,7 @@ export class Workspace {
         this.graph = graph; this.createNode = createNode; this.presets = presets;
         graph.extra ??= {};
         const old = graph.extra.rs_workspace;
-        if (old && old.version !== VERSION) throw Error('Workspace version is newer than this extension.');
+        if (old && old.version !== VERSION) throw new WorkspaceError('newerVersion');
         this.state = old ?? {version: VERSION, ids: {}, modelId: '', perModel: {},
             pose: false, camera: false, masks: false, interaction: false,
             progressive: false, detail: false, refs: {}};
@@ -64,11 +65,11 @@ export class Workspace {
     node(role, type) {
         const id = this.state.ids[role], node = id == null ? null : this.graph.getNodeById(id);
         if (node) {
-            if (type && node.type !== type) throw Error(`Workspace node ${role} was replaced; restore its original type.`);
+            if (type && node.type !== type) throw new WorkspaceError('replacedNode', {role});
             return node;
         }
         if (!type) return null;
-        const fresh = this.createNode(type); if (!fresh) throw Error(`Install the required node: ${type}`);
+        const fresh = this.createNode(type); if (!fresh) throw new WorkspaceError('requiredNode', {type});
         fresh.title = `RS App · ${role}`;
         fresh.properties ??= {}; fresh.properties.rs_workspace_role = role;
         fresh.pos = [100 + (Object.keys(this.state.ids).length % 6) * 380, 100 + Math.floor(Object.keys(this.state.ids).length / 6) * 620];
@@ -98,7 +99,7 @@ export class Workspace {
         if (!camera) {
             setValue(this.node('camera', 'RSUnifiedCameraControl'), 'camera_mode', 'prompt_only');
         } else if (!['RSCameraControl', 'RSUnifiedCameraControl'].includes(camera.type)) {
-            throw Error('Workspace camera was replaced; restore its original type.');
+            throw new WorkspaceError('replacedNode', {role: 'camera'});
         }
         this.node('interaction', 'RSMultiCharacterInteraction');
         this.node('global_lora', 'LoraLoader'); this.node('save', 'SaveImage');
@@ -134,7 +135,7 @@ export class Workspace {
         this.remember(); this.state.modelId = model.id; this.model = model;
         const saved = this.state.perModel[model.id];
         const preset = this.presets.find(p => p.id === model.preset);
-        if (!preset) throw Error(`Missing model preset: ${model.preset}`);
+        if (!preset) throw new WorkspaceError('missingPreset', {preset: model.preset});
         for (const role of ['sampler', 'progressive']) for (const [key, value] of Object.entries(preset.settings)) setValue(this.node(role), key, value);
         if (this.node('detail')) for (const key of ['steps','cfg','sampler_name','scheduler']) if (key in preset.settings) setValue(this.node('detail'), key, preset.settings[key]);
         if (!saved) {
@@ -161,8 +162,8 @@ export class Workspace {
             .filter(ref => widget(ref, 'enabled')?.value !== false && Number(widget(ref, 'strength')?.value ?? 1) > 0);
     }
     issues(t = workspaceText) {
-        if (!this.model) return ['Choose an installed model.'];
-        const errors = [...this.model.missing], cap = this.model.capabilities;
+        if (!this.model) return [t('chooseInstalled')];
+        const errors = modelMissingMessages(this.model, t), cap = this.model.capabilities;
         if (this.state.masks) {
             try {
                 const drawing = JSON.parse(widget(this.node('masks'), 'drawing').value);
@@ -172,8 +173,8 @@ export class Workspace {
         const methods = this.activeReferences()
             .map(ref => widget(ref, 'anima_method')?.value ?? 'reference_frame');
         const refs = methods.length > 0;
-        if (refs && !cap.reference) errors.push('This checkpoint has no supported image-reference route. FLUX.1 requires Kontext.');
-        if (this.model.profile === 'anima29' && methods.includes('role_kv')) errors.push('Anima 2.9B supports Role Ref KV v2 and v3. Legacy Role K/V uses 2B.');
+        if (refs && !cap.reference) errors.push(t('unsupportedReference'));
+        if (this.model.profile === 'anima29' && methods.includes('role_kv')) errors.push(t('legacyRoleKV'));
         const learnedPose = this.state.pose && widget(this.node('pose'), 'pose_control')?.value !== 'masks_only' && Number(widget(this.node('pose'), 'pose_strength')?.value ?? 1) > 0;
         const animaRefPose = this.model.profile === 'anima' &&
             (methods.every(method => ['snapref', 'snapref_char'].includes(method)) ||
@@ -185,7 +186,7 @@ export class Workspace {
         } else if (cap.pose === 'scene_adapter' && methods.some(method => method !== 'reference_frame')) {
             errors.push(t('referenceMethod', {family: cap.family}));
         }
-        if (learnedPose && cap.pose && this.state.progressive && !cap.pose_progressive) errors.push(`${cap.family}: 3D pose adapter + progressive resolution is not supported together.`);
+        if (learnedPose && cap.pose && this.state.progressive && !cap.pose_progressive) errors.push(t('poseProgressive', {family: cap.family}));
         return errors;
     }
     route() {

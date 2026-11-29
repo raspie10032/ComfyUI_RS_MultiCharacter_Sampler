@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {workspaceText} from './app_messages.js';
+import {wildcardErrorMessage} from './app_diagnostics.js';
 import {widget, setValue, cloneWorkflowData} from './app_graph.js';
 
 export function promptFields(workspace, t = workspaceText) {
@@ -31,8 +32,11 @@ export async function resolvePrompts(workspace, fetchApi, t = workspaceText) {
     const response = await fetchApi('/rs_mc/app/wildcards/resolve', {
         method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({texts:templates, seed}),
     });
+    if (!response.ok) {
+        const failure = await response.json().catch(() => null);
+        throw Error(wildcardErrorMessage(failure, t, t('wildcardHttpError', {status: response.status})));
+    }
     const result = await response.json();
-    if (!response.ok) throw Error(result.error ?? `Wildcard: HTTP ${response.status}`);
     for (const key of Object.keys(templates)) if (typeof result.texts?.[key] !== 'string') throw Error(t('missingWildcardPrompt'));
     return {seed, templates, texts:result.texts};
 }

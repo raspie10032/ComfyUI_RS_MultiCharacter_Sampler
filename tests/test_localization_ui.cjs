@@ -62,3 +62,46 @@ for (const file of ['README.zh-CN.md','README.zh-TW.md']) {
   assert.equal((text.match(/^## /gm)??[]).length, (fs.readFileSync('README.md','utf8').match(/^## /gm)??[]).length);
 }
 console.log(`Chinese: ${Object.keys(base).length} nodes, ${Object.keys(zhMessages).length} messages, locale aliases, placeholders, 18 presets, readable panels and both README links passed`);
+
+const workspaceSource = require('./ui_source.cjs')('web/app_messages.js')
+  .replace(/^import[^\n]*\n/gm, '').replaceAll('export ', '');
+const workspace = vm.runInNewContext(workspaceSource + '\n({messages, workspaceText, uiLocale})');
+const locales = ['en', 'ko', 'ja', 'zh', 'zh-TW'];
+const aliases = ['en-GB', 'ko_KR', 'ja-JP', 'zh-Hans-TW', 'zh_Hant_HK'];
+const placeholders = template => [...template.matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort();
+for (const [key, row] of Object.entries(workspace.messages)) {
+  assert.equal(row.length, locales.length, key);
+  const names = placeholders(row[0]);
+  const values = Object.fromEntries(names.map(name => [name, `한字{${name}}$&.png`]));
+  for (const [index, locale] of locales.entries()) {
+    assert.ok(row[index].trim(), `${locale}: ${key}`);
+    assert.deepEqual(placeholders(row[index]), names, `${locale}: ${key}`);
+    const expected = row[index].replace(/\{(\w+)\}/g, (_, name) => values[name]);
+    assert.equal(workspace.workspaceText(key, values, aliases[index]), expected);
+  }
+}
+for (const [index, alias] of aliases.entries()) assert.equal(workspace.uiLocale(alias), locales[index]);
+assert.equal(workspace.uiLocale('fr-CA'), 'en');
+console.log(`RS Workspace: ${Object.keys(workspace.messages).length} messages in five locales passed placeholder and alias checks.`);
+
+const maskSource = require('./ui_source.cjs')('web/mask_drawing.js')
+  .replace(/^import[^\n]*\n/gm, '').replaceAll('export function', 'function');
+const maskSandbox = { app: { registerExtension() {}, extensionManager: { setting: { get: () => 'en' } } }, api: {}, URLSearchParams };
+vm.runInNewContext(maskSource, maskSandbox);
+for (const [setting, browser, expectedLocale, expectedLabel] of [
+  ['ZH_hant_HK', 'en', 'zh-TW', '開啟參考圖'],
+  ['zh-MO', 'en', 'zh-TW', '開啟參考圖'],
+  ['zh-Hans-TW', 'en', 'zh', '打开参考图'],
+  ['KO_KR', 'en', 'ko', '참조 이미지 열기'],
+  ['JA_JP', 'en', 'ja', '参照画像'],
+  ['', 'zh_HK', 'zh-TW', '開啟參考圖'],
+  [undefined, 'ko_KR', 'ko', '참조 이미지 열기'],
+  ['en', 'ko_KR', 'en', 'Reference image'],
+  ['de', 'ja_JP', 'en', 'Reference image'],
+]) {
+  maskSandbox.app.extensionManager.setting.get = () => setting;
+  maskSandbox.navigator = { language: browser };
+  assert.equal(vm.runInNewContext('lang()', maskSandbox), expectedLocale);
+  assert.equal(vm.runInNewContext("text('Reference image', '참조 이미지 열기', '参照画像')", maskSandbox), expectedLabel);
+}
+console.log('Mask drawing: locale alias normalization and navigator fallback passed.');

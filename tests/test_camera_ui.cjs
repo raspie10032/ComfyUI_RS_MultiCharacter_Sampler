@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict'),cp=require('child_process');
-const source=fs.readFileSync('web/camera_control.js','utf8').replace(/^import[^\n]*\n/gm,'').replaceAll('export function','function')
+const source=require('./ui_source.cjs')('web/camera_control.js').replace(/^import[^\n]*\n/gm,'').replaceAll('export function','function')
  .replaceAll('import.meta.url', "'http://localhost/extensions/sampler/camera_control.js'");
 let locale='en';
 const extensions={};
@@ -15,6 +15,16 @@ const sandbox={app,document:{createElement:element},console,URL,atob:s=>Buffer.f
   return {ok:true,json:async()=>trainedRows};
  }};
 vm.runInNewContext(source,sandbox);
+const cameraLanguage = () => vm.runInNewContext("text('EN','KO','JA','CN','TW')", sandbox);
+for (const [input, expected] of [['ZH_hant_HK','TW'], ['zh-MO','TW'], ['zh-Hans','CN'], ['zh-Hans-TW','CN'], ['KO_KR','KO'], ['  KO_KR  ','KO'], ['JA-jp','JA'], ['JA_JP','JA'], ['fr','EN']]) {
+  locale=input;assert.equal(cameraLanguage(),expected);
+}
+locale=undefined;sandbox.navigator={language:'zh-HK'};assert.equal(cameraLanguage(),'TW');
+locale='';sandbox.navigator={language:'ja_JP'};assert.equal(cameraLanguage(),'JA');
+locale='en';sandbox.navigator={language:'ko-KR'};assert.equal(cameraLanguage(),'EN');
+delete sandbox.navigator;
+locale='en';
+
 // With NAI loaded first, keep its own node untouched but move the common
 // compatibility ID out of the default menu even if NAI owns its definition.
 const sharedGuardSandbox = {...sandbox, app:{...app, registerExtension(e) { this.extensions[e.name] = e; }, extensions:{}}};
@@ -116,6 +126,13 @@ print(json.dumps([nearest_view(**v)[1] for v in json.load(sys.stdin)]))
  assert.equal(atelier.widgets.find(w=>w.name==='azimuth').value,-90);
  atelierToolbar.children.find(w=>w.textContent==='Face right').onclick();
  assert.equal(atelier.widgets.find(w=>w.name==='azimuth').value,90);
+ locale='zh-Hant-TW';atelier.rsCameraEditor.render();
+ assert.ok(atelierToolbar.children.some(w=>w.textContent==='面向左側'));
+ assert.ok(atelierToolbar.children.some(w=>w.textContent==='面向右側'));
+ locale='zh-Hans-TW';atelier.rsCameraEditor.render();
+ assert.ok(atelierToolbar.children.some(w=>w.textContent==='面向左侧'));
+ assert.ok(atelierToolbar.children.some(w=>w.textContent==='面向右侧'));
+ locale='en';atelier.rsCameraEditor.render();
  assert.match(atelierCaption.textContent,/LoRA trained view · 90.0° \/ 0.0°/);
  const preview=atelierCaption.textContent;
  atelierModes.children[1].onclick();
@@ -262,7 +279,7 @@ print(json.dumps([nearest_view(**v)[1] for v in json.load(sys.stdin)]))
  node.onConnectionsChange();assert.match(notice.textContent,/Context syntax/);
  node.inputs=[];sandbox.setCameraValues(node,{distance:.5});
 
- for(const lang of ['en','ko','ja','zh','zh-TW']){locale=lang;editor.render();assert.ok(notice.textContent.length>35);assert.ok(toolbar.children[0].textContent);}
+ for(const [lang, expectedAria] of [['en','Camera character mask layout preview'],['ko','카메라 캐릭터 마스크 배치 미리보기'],['ja','カメラ人物マスク配置プレビュー'],['zh','相机角色蒙版布局预览'],['zh-TW','相機角色遮罩配置預覽']]){locale=lang;editor.render();assert.ok(notice.textContent.length>35);assert.ok(toolbar.children[0].textContent);assert.equal(layoutCanvas.attributes['aria-label'],expectedAria);}
  locale='en';
  drawnText.length=0;sandbox.setCameraValues(node,{azimuth:45,elevation:60});
  assert.ok(drawnText.some(s=>s.includes('Front-right · above')));

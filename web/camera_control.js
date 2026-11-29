@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { app } from "../../scripts/app.js";
+import { uiLocale } from "./i18n.js";
 
 const defaults = {azimuth: 0, elevation: 0, distance: .5, roll: 0, strength: 1.2, enabled: true, layout_sync:"fixed", canvas_aspect:1};
 const ranges = {azimuth: [-180, 180], elevation: [-90, 90], distance: [0, 1], roll: [-45, 45], strength: [0, 5]};
@@ -17,8 +18,10 @@ export function migrateCameraPipe(node) {
         }
     }
 }
-const lang = () => String(app.extensionManager?.setting?.get?.("Comfy.Locale") ?? "en");
-const text = (en, ko, ja, zh, tw = zh) => lang().startsWith("ko") ? ko : lang().startsWith("ja") ? ja : lang().startsWith("zh-TW") ? tw : lang().startsWith("zh") ? zh : en;
+const text = (en, ko, ja, zh, tw = zh) => {
+    const locale = uiLocale(app.extensionManager?.setting?.get?.("Comfy.Locale"));
+    return {en, ko, ja, zh, "zh-TW": tw}[locale];
+};
 const radians = degrees => degrees * (Math.PI / 180);
 const wrapAzimuth = degrees => ((degrees + 180) % 360 + 360) % 360 - 180;
 const cameraSector = azimuth => ((Math.round(azimuth / 45) % 8) + 8) % 8;
@@ -328,8 +331,8 @@ export function addCameraEditor(node, mode = false) {
     const presets = [
         [["Front", "정면", "正面", "正面"], {azimuth:0,elevation:0}],
         ...(atelier || unified ? [
-            [["Face left", "화면 왼쪽", "画面左向き", "面向左侧"], {azimuth:-90,elevation:0}],
-            [["Face right", "화면 오른쪽", "画面右向き", "面向右侧"], {azimuth:90,elevation:0}],
+            [["Face left", "화면 왼쪽", "画面左向き", "面向左侧", "面向左側"], {azimuth:-90,elevation:0}],
+            [["Face right", "화면 오른쪽", "画面右向き", "面向右侧", "面向右側"], {azimuth:90,elevation:0}],
         ] : [[["Side", "측면", "側面", "侧面", "側面"], {azimuth:90,elevation:0}]]),
         [["Back", "후면", "背面", "背面"], {azimuth:180,elevation:0}],
         [["Above", "위에서", "上から", "俯视", "俯視"], {azimuth:0,elevation:60}],
@@ -435,6 +438,7 @@ export function addCameraEditor(node, mode = false) {
         if (isMergedOnly()) return;
         const c = canvas.getContext("2d"), orbit = orbitMode();
         modeGroup.setAttribute("aria-label", text("Camera control mode", "카메라 조작 모드", "カメラ操作モード", "相机操作模式", "相機操作模式"));
+        layoutCanvas.setAttribute("aria-label", text("Camera character mask layout preview", "카메라 캐릭터 마스크 배치 미리보기", "カメラ人物マスク配置プレビュー", "相机角色蒙版布局预览", "相機角色遮罩配置預覽"));
         for (const [b, activeInOrbit, labels] of modeButtons) {
             const active = activeInOrbit === orbit;
             b.textContent = text(...labels);

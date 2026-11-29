@@ -1,21 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {app} from '../../scripts/app.js';
 import {api} from '../../scripts/api.js';
-import {chineseLocale,chineseText} from './i18n.js';
+import {uiLocale, chineseText} from "./i18n.js";
 const states=new WeakMap();
 const widget=node=>node.widgets?.find(w=>w.name==='scene_json');
 const linked=node=>node.inputs?.some(i=>i.name==='scene_json'&&i.link!=null);
 const key=node=>JSON.stringify([widget(node)?.value,node.inputs?.find(i=>i.name==='scene_json')?.link]);
-const locale=()=>app.extensionManager?.setting?.get?.('Comfy.Locale')??'en';
-const label=(en,ko,ja)=>chineseLocale(locale())?chineseText(en,locale()):locale().startsWith('ko')?ko:locale().startsWith('ja')?ja:en;
-const errorText=error=>error?.message??error?.response?.error?.message??'Image → 3D failed.';
+const locale=()=>uiLocale(app.extensionManager?.setting?.get?.('Comfy.Locale'));
+const label=(en,ko,ja)=>{
+    const lang=locale();
+    if(lang==='ko')return ko;
+    if(lang==='ja')return ja;
+    return chineseText(en,lang);
+};
+const poseNotices={
+    title:['RS 3D Pose Masks','RS 3D 포즈 마스크','RS 3Dポーズマスク','RS 3D 姿势蒙版','RS 3D 姿勢遮罩'],
+    imageType:['Choose a PNG/JPEG/WebP under 20 MB.','20MB 이하의 PNG, JPEG 또는 WebP 이미지를 선택하세요.','20 MB 以下の PNG、JPEG、WebP 画像を選んでください。','请选择不超过 20 MB 的 PNG、JPEG 或 WebP 图像。','請選擇不超過 20 MB 的 PNG、JPEG 或 WebP 影像。'],
+    upload:['Image upload failed','이미지 업로드에 실패했습니다','画像をアップロードできませんでした','图像上传失败','影像上傳失敗'],
+    queue:['Image → 3D prompt was not accepted.','이미지 → 3D 요청을 접수하지 못했습니다.','画像 → 3D のリクエストを受け付けられませんでした。','未能提交图像转 3D 的请求。','無法提交影像轉 3D 的請求。'],
+    result:['Cannot read pose result','포즈 결과를 읽을 수 없습니다','ポーズの結果を読み込めません','无法读取姿势结果','無法讀取姿勢結果'],
+    interrupted:['Image → 3D was interrupted.','이미지 → 3D 변환이 중단됐습니다.','画像 → 3D の処理が中断されました。','图像转 3D 已中断。','影像轉 3D 已中斷。'],
+    noPose:['Image → 3D finished without an editable pose.','변환을 마쳤지만 편집할 포즈가 없습니다.','処理は完了しましたが、編集できるポーズがありません。','转换已完成，但没有可编辑的姿势。','轉換已完成，但沒有可編輯的姿勢。'],
+    failed:['Image → 3D failed.','이미지 → 3D 변환에 실패했습니다.','画像 → 3D の変換に失敗しました。','图像转 3D 失败。','影像轉 3D 失敗。'],
+    sceneSize:['Scene must be under 100 KB.','100KB 이하의 장면 파일을 선택하세요.','100 KB 以下のシーンファイルを選んでください。','请选择不超过 100 KB 的场景文件。','請選擇不超過 100 KB 的場景檔案。'],
+    preview:['3D mask preview failed.','3D 마스크 미리보기를 불러올 수 없습니다.','3D マスクをプレビューできません。','无法预览 3D 蒙版。','無法預覽 3D 遮罩。'],
+    sceneJson:['Invalid scene JSON.','장면 JSON 형식을 확인하세요.','シーンの JSON 形式を確認してください。','请检查场景的 JSON 格式。','請檢查場景的 JSON 格式。'],
+};
+const notice=key=>poseNotices[key][{en:0,ko:1,ja:2,zh:3,'zh-TW':4}[locale()]];
+const errorText=error=>error?.message??error?.response?.error?.message??notice('failed');
 async function estimateImagePose(file,requestId,signal,onProgress=()=>{}){
     const types={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'};
-    if(!(file instanceof Blob)||!types[file.type]||file.size>20*1024*1024)throw Error('Choose a PNG/JPEG/WebP under 20 MB.');
+    if(!(file instanceof Blob)||!types[file.type]||file.size>20*1024*1024)throw Error(notice('imageType'));
     onProgress(label('Uploading image…','이미지를 읽는 중…','画像を読み込み中…'));
     const form=new FormData();form.append('image',file,`rs-pose-${requestId}.${types[file.type]}`);form.append('type','input');form.append('subfolder','RS_PoseImports');
     const uploaded=await api.fetchApi('/upload/image',{method:'POST',body:form,signal});
-    if(!uploaded.ok)throw Error(`Image upload failed (HTTP ${uploaded.status}).`);
+    if(!uploaded.ok)throw Error(`${notice('upload')} (HTTP ${uploaded.status}).`);
     const image=await uploaded.json(),load='rs_pose_load_'+requestId,estimate='rs_pose_estimate_'+requestId;
     signal.throwIfAborted();
     const progress=event=>{if(String(event.detail?.node)===estimate)onProgress(event.detail.text);};
@@ -26,17 +45,17 @@ async function estimateImagePose(file,requestId,signal,onProgress=()=>{}){
         [load]:{class_type:'LoadImage',inputs:{image:[image.subfolder,image.name].filter(Boolean).join('/')}},
         [estimate]:{class_type:'RSImageToPose3D',inputs:{image:[load,0],character_number:1,base_scene:''}},
     },workflow:{}});
-    if(!queued.prompt_id)throw Error(queued.error?.message??'Image → 3D prompt was not accepted.');
+    if(!queued.prompt_id)throw Error(queued.error?.message??notice('queue'));
     while(!signal.aborted){
         const response=await api.fetchApi('/history/'+encodeURIComponent(queued.prompt_id),{signal});
-        if(!response.ok)throw Error(`Cannot read pose result (HTTP ${response.status}).`);
+        if(!response.ok)throw Error(`${notice('result')} (HTTP ${response.status}).`);
         const entry=(await response.json())[queued.prompt_id];
         if(entry){
             const output=entry.outputs?.[estimate]?.rs_pose_image?.[0];if(output?.pose&&output?.scene)return output;
             const messages=entry.status?.messages??[];
             const failure=messages.find(([name])=>name==='execution_error'||name==='execution_interrupted');
-            if(failure)throw Error(failure[1].exception_message??'Image → 3D was interrupted.');
-            if(entry.status?.completed)throw Error('Image → 3D finished without an editable pose.');
+            if(failure)throw Error(failure[1].exception_message??notice('interrupted'));
+            if(entry.status?.completed)throw Error(notice('noPose'));
         }
         await new Promise(resolve=>{
             const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',done);resolve();};
@@ -47,7 +66,7 @@ async function estimateImagePose(file,requestId,signal,onProgress=()=>{}){
     }finally{api.removeEventListener('rs_mc_tagger_progress',progress);}
 }
 function saveScene(node,scene){
-    const raw=JSON.stringify(scene);if(raw.length>100000)throw Error('Scene must be under 100 KB.');
+    const raw=JSON.stringify(scene);if(raw.length>100000)throw Error(notice('sceneSize'));
     widget(node).value=raw;widget(node).callback?.(raw);node.graph?.change?.();states.get(node).key=null;schedule(node);
 }
 async function importImage(node,file){
@@ -84,7 +103,7 @@ function schedule(node){
         const controller=new AbortController();s.controller=controller;
         try{
             const response=await api.fetchApi('/rs_mc/pose3d/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:widget(node).value,signal:controller.signal});
-            const data=await response.json();if(!response.ok)throw Error(data.error??'3D mask preview failed.');
+            const data=await response.json();if(!response.ok)throw Error(data.error??notice('preview'));
             if(states.get(node)!==s||key(node)!==snapshot)return;accept(node,data);
         }catch(error){if(controller.signal.aborted||states.get(node)!==s||key(node)!==snapshot)return;s.error=error.message;s.status.textContent=error.message;}
     },180);
@@ -97,12 +116,14 @@ function openEditor(node){
     const s=states.get(node);if(!s)return;
     if(s.importing)return;
     if(linked(node)){s.status.textContent=label('Edit the connected scene at its source.','연결된 장면은 원본 노드에서 수정해 주세요.','接続元でシーンを編集してください。');return;}
-    let scene;try{scene=JSON.parse(widget(node).value);}catch{s.status.textContent='Invalid scene JSON.';return;}
+    let scene;try{scene=JSON.parse(widget(node).value);}catch{s.status.textContent=notice('sceneJson');return;}
     if(s.close){s.frame.focus();return;}
-    const overlay=document.createElement('div');overlay.className='rs-pose3d-modal';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-label','RS 3D Pose Masks');overlay.setAttribute('aria-modal','true');overlay.style.cssText='position:fixed;inset:0;z-index:10000;background:#000b;display:flex;align-items:center;justify-content:center;';
+    const overlay=document.createElement('div');overlay.className='rs-pose3d-modal';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-label',notice('title'));overlay.setAttribute('aria-modal','true');overlay.style.cssText='position:fixed;inset:0;z-index:10000;background:#000b;display:flex;align-items:center;justify-content:center;';
     const panel=document.createElement('div');panel.style.cssText='position:relative;width:96vw;height:92vh;border:1px solid #52657a;background:#161b23;';
     const frame=document.createElement('iframe'),token=crypto.randomUUID();s.frame=frame;
-    frame.src=new URL('./pose3d/index.html#'+token,import.meta.url).href;frame.title='RS 3D Pose Masks';frame.style.cssText='width:100%;height:100%;border:0';
+    const editorUrl=new URL('./pose3d/index.html',import.meta.url);
+    editorUrl.searchParams.set('lang',locale());editorUrl.hash=token;
+    frame.src=editorUrl.href;frame.title=notice('title');frame.style.cssText='width:100%;height:100%;border:0';
     const close=document.createElement('button');close.textContent='×';close.title=label('Close editor','편집기 닫기','エディターを閉じる');close.style.cssText='position:absolute;right:5px;top:5px;z-index:1;font-size:23px;color:white;background:#273648;border:1px solid #60748e;cursor:pointer;';
     const imageController=new AbortController();let imageBusy=false;
     const receive=async event=>{

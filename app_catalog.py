@@ -75,7 +75,8 @@ def capabilities(profile):
                 layout='moss_native' if family == 'MOSS' else 'regional',
                 pose_reference=not (profile == 'anima' or family in ('Krea2', 'MOSS')),
                 pose_progressive=family not in ('Krea2', 'MOSS'),
-                note='SD1.5: compatibility only; quality is not established.' if family == 'SD1.5' else '')
+                note='SD1.5: compatibility only; quality is not established.' if family == 'SD1.5' else '',
+                note_code='modelSd15Compatibility' if family == 'SD1.5' else None)
 
 
 ENCODERS = {
@@ -112,11 +113,12 @@ def installed_models():
                 if profile is None:
                     continue
                 item = dict(id=f'{category}/{name}', name=name, category=category, profile=profile,
-                            preset=PRESETS[profile], capabilities=capabilities(profile), missing=[])
+                            preset=PRESETS[profile], capabilities=capabilities(profile), missing=[], missing_details=[])
                 if category == 'diffusion_models':
                     base = profile.removesuffix('_base')
                     if base not in ENCODERS:
                         item['missing'].append('This split model needs a loader configuration; use its bundled checkpoint.')
+                        item['missing_details'].append({'code': 'modelSplitLoader'})
                     else:
                         encoder, clip_type, vae = ENCODERS[base]
                         def find(files, target):
@@ -124,11 +126,15 @@ def installed_models():
                         item.update(encoder=find(encoders, encoder), clip_type=clip_type, vae=find(vaes, vae))
                         if not item['encoder']:
                             item['missing'].append(f'Text encoder: {encoder}')
+                            item['missing_details'].append({'code': 'modelTextEncoder', 'params': {'name': encoder}})
                         if not item['vae']:
                             item['missing'].append(f'VAE: {vae}')
+                            item['missing_details'].append({'code': 'modelVae', 'params': {'name': vae}})
                 result.append(item)
             except (OSError, ValueError, TypeError, KeyError, IndexError) as error:
-                unavailable.append(dict(name=name, reason=f'{type(error).__name__}: cannot inspect model header'))
+                kind = type(error).__name__
+                unavailable.append(dict(name=name, reason=f'{kind}: cannot inspect model header',
+                                        reason_code='modelInvalidHeader', reason_params={'kind': kind}))
     return dict(models=result, unavailable=unavailable, schema=1)
 
 

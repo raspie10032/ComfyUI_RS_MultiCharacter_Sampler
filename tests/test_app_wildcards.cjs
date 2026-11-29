@@ -1,5 +1,5 @@
 const fs=require('fs'), vm=require('vm'), assert=require('node:assert/strict');
-const messages=fs.readFileSync('web/app_messages.js','utf8').replaceAll('export ','');
+const messages=require('./ui_source.cjs')('web/app_messages.js').replace(/^import .*$/gm,'').replaceAll('export ','');
 const graph=messages+'\n'+fs.readFileSync('web/app_graph.js','utf8').replace(/^import .*$/gm,'').replaceAll('export ','');
 const wildcardSource=fs.readFileSync('web/app_wildcards.js','utf8');
 let context;
@@ -59,5 +59,14 @@ nodes.text1.widgets[0].value='manual graph edit';restoreTemplates(w);assert.equa
 w.state.wildcards=false;await resolvePrompts(w,()=>{throw Error('disabled must skip IO')});
 w.state.wildcards=true;
 await assert.rejects(resolvePrompts(w,async()=>({ok:false,json:async()=>({error:'missing wildcard'})})),/missing wildcard/);
+const name='日本/한글 {name} $&';
+const failure = detail => async()=>({ok:false,status:400,json:async()=>detail});
+for (const [locale, expected] of [['en-US','Could not find'], ['ko_KR','찾을 수 없습니다'], ['ja-JP','見つかりません'], ['zh-CN','通配符'], ['zh-TW','萬用字元']]) {
+ const t=(key, values)=>context.workspaceText(key, values, locale);
+ await assert.rejects(resolvePrompts(w,failure({error:'old text',error_code:'wildcardNotFound',error_params:{name}}),t),
+   error=>error.message.includes(expected)&&error.message.includes(name));
+}
+await assert.rejects(resolvePrompts(w,failure({error:'new server fallback',error_code:'unknownFutureCode'})),/new server fallback/);
+await assert.rejects(resolvePrompts(w,async()=>({ok:false,status:502,json:async()=>{throw new SyntaxError()}})),/HTTP 502/);
 console.log('App wildcards: active character scope, typography exclusion, seeded resolution, serialized provenance, template recovery and failure restoration passed.');
 })().catch(error=>{console.error(error);process.exitCode=1});

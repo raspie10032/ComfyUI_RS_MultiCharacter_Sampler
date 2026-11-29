@@ -4,7 +4,14 @@ import { zhMessages } from "./zh_messages.js";
 export function chineseLocale(value = "en") {
     const locale = String(value).replaceAll("_", "-").toLowerCase();
     if (!/^zh(?:-|$)/.test(locale)) return null;
+    if (locale.split("-").includes("hans")) return "zh";
     return /(?:^|-)(?:hant|tw|hk|mo)(?:-|$)/.test(locale) ? "zh-TW" : "zh";
+}
+
+export function uiLocale(value) {
+    const locale = String(value ?? "").trim() || globalThis.navigator?.language || "en";
+    const language = locale.split(/[-_]/, 1)[0].toLowerCase();
+    return language === "ja" || language === "ko" ? language : chineseLocale(locale) ?? "en";
 }
 
 // Compile variable-bearing display messages once; values remain text only.

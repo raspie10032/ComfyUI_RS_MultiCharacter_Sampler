@@ -56,6 +56,18 @@ class WorkspaceWildcardTests(unittest.TestCase):
             wc.expand({'a':'__ff__'},0,files)
         self.assertIn(wc.expand({'a':'__test/ff__'},0,files)['a'],['character A','character B'])
 
+    def test_structured_errors_preserve_filenames_and_legacy_messages(self):
+        name = '日本/한글 {name} $&'
+        with self.assertRaises(wc.WildcardError) as missing:
+            wc.expand({'a': f'__{name}__'}, 0, self.files)
+        error = missing.exception.payload()
+        self.assertIn(name, error['error'])
+        self.assertEqual(error['error_code'], 'wildcardNotFound')
+        self.assertEqual(error['error_params'], {'name': name})
+        with self.assertRaises(wc.WildcardError) as invalid:
+            wc.expand({'a': None}, 0, self.files)
+        self.assertEqual(invalid.exception.params, {'limit': wc.MAX_PROMPTS})
+
     def test_file_containment_and_invalid_requests(self):
         outside = self.root.parent / (self.root.name + '-outside.txt')
         outside.write_text('outside')
