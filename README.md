@@ -4,7 +4,7 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**Current release [1.1.17 Hangeul](docs/release-1.1.17.md)** adds experimental Korean lettering for Anima 2B. The sampler runs with local models.
+**[1.1.18 Hangeul](docs/release-1.1.18.md)** adds English, Japanese, Simplified Chinese and Traditional Chinese to RS Workspace, alongside Korean. The sampler runs with local models.
 
 ## Download a workflow
 
@@ -18,13 +18,13 @@ For the five-character workflow, use a ComfyUI build with native Anima LLLite su
 
 **Included with 1.1.0 and later. No separate app installation is needed.**
 
-1. Install or update **RS MultiCharacter Sampler** in ComfyUI-Manager. Check that the installed package is **1.1.0 or later**. Git users can run `git pull --ff-only` inside this extension's folder.
+1. Install or update **RS MultiCharacter Sampler** in ComfyUI-Manager. Check that the installed package is **1.1.18 or later** for the translated controls. Git users can run `git pull --ff-only` inside this extension's folder.
 2. **Restart the ComfyUI server**, then reopen its usual browser page and press **Ctrl+Shift+R** (macOS: **Cmd+Shift+R**).
 3. Click **RS Workspace** at the **bottom right** of ComfyUI. You can also use **Edit → RS Model Workspace (Experimental)** where the frontend exposes extension commands.
-4. Choose an installed model on the left. The app selects that model's loaders, starting settings and supported feature routes. Enter character prompts, adjust placement, then click **생성** (Generate).
-5. Click **노드 그래프** (Node graph) to return to the editable workflow. Opening the app from an ordinary workflow creates a separate tab and keeps your existing work.
+4. Choose an installed model on the left. The app selects that model's loaders, starting settings and supported feature routes. Enter character prompts, adjust placement, then click **Generate**.
+5. Click **Node graph** to return to the editable workflow. Opening the app from an ordinary workflow creates a separate tab and keeps your existing work.
 
-The development version of RS Workspace follows the ComfyUI language setting. Menus, mask tools and workspace messages are available in English, Korean, Japanese, Simplified Chinese and Traditional Chinese. See the [English guide](docs/app-workspace.md). See the [complete Korean walkthrough](docs/app-workspace.ko.md) for wildcards, masks, 3D poses, camera, references, LoRAs, face detailing and saving. Missing files or unsupported feature combinations are shown before generation. Base models are installed separately.
+RS Workspace follows the ComfyUI language setting. Menus, mask tools and workspace messages are available in English, Korean, Japanese, Simplified Chinese and Traditional Chinese. See the [English guide](docs/app-workspace.md). See the [complete Korean walkthrough](docs/app-workspace.ko.md) for wildcards, masks, 3D poses, camera, references, LoRAs, face detailing and saving. Missing files or unsupported feature combinations are shown before generation. Base models are installed separately.
 
 **Prompt autocomplete:** a lightweight offline fallback is included. Enabled Custom Scripts AutoCompleter, Autocomplete-Plus and Autocomplete++ take priority in the original node textareas, including the app. See [autocomplete details](docs/app-workspace.md#prompt-autocomplete).
 

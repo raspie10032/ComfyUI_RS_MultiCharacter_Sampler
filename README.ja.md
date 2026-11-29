@@ -4,7 +4,7 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**現在のバージョンは [1.1.17 Hangeul](docs/release-1.1.17.md) です。** ローカルモデルで動作し、RS NovelAI拡張やAPIキーは不要です。
+**現在のバージョンは [1.1.18 Hangeul](docs/release-1.1.18.md) です。** ローカルモデルで動作し、RS NovelAI拡張やAPIキーは不要です。
 
 ## ワークフローのダウンロード
 
@@ -17,13 +17,13 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 **1.1.0以降の本パッケージに同梱。別アプリのインストールは不要です。**
 
-1. ComfyUI-Managerで **RS MultiCharacter Sampler** を **1.1.0以降**に更新します。Git版は拡張フォルダー内で `git pull --ff-only`。
+1. ComfyUI-Managerで **RS MultiCharacter Sampler** を **1.1.18以降**に更新します。Git版は拡張フォルダー内で `git pull --ff-only`。
 2. **ComfyUIサーバーを再起動**し、通常のComfyUIページで **Ctrl+Shift+R**（macOS: **Cmd+Shift+R**）を押します。
 3. **右下の RS Workspace** をクリックします。対応するメニューでは **Edit → RS Model Workspace (Experimental)** からも開けます。
-4. 左側でインストール済みモデルを選ぶと、ローダー・初期設定・機能経路が切り替わります。プロンプトと配置を編集し、**생성**（生成）を押します。
-5. **노드 그래프**（ノードグラフ）で実際のワークフローへ戻ります。通常のワークフローは別タブに保持されます。
+4. 左側でインストール済みモデルを選ぶと、ローダー・初期設定・機能経路が切り替わります。プロンプトと配置を編集し、**生成**を押します。
+5. **ノードグラフ**で実際のワークフローへ戻ります。通常のワークフローは別タブに保持されます。
 
-開発版の RS Workspace は ComfyUI の言語設定に従います。メニュー、マスク編集ツール、操作メッセージは日本語・英語・韓国語・中国語（簡体字・繁体字）に対応しています。[英語ガイド](docs/app-workspace.md) · [韓国語の全機能ガイド](docs/app-workspace.ko.md)。基本モデルは別途必要です。ボタンが見えない場合はバージョン、サーバー再起動、強制再読み込み、拡張の有効化を確認してください。重複インストールは避けてください。
+RS Workspace は ComfyUI の言語設定に従います。メニュー、マスク編集ツール、操作メッセージは日本語・英語・韓国語・中国語（簡体字・繁体字）に対応しています。[英語ガイド](docs/app-workspace.md) · [韓国語の全機能ガイド](docs/app-workspace.ko.md)。基本モデルは別途必要です。ボタンが見えない場合はバージョン、サーバー再起動、強制再読み込み、拡張の有効化を確認してください。重複インストールは避けてください。
 
 ## 主な機能
 

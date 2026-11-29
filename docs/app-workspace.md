@@ -2,7 +2,7 @@
 
 ## Opening and troubleshooting
 
-1. Install or update **RS MultiCharacter Sampler** to **1.1.0 or later** using ComfyUI-Manager. Package ID: `comfyui-rs-multicharacter-sampler`. [Registry listing](https://registry.comfy.org/publishers/raspie10032/nodes/comfyui-rs-multicharacter-sampler).
+1. Install or update **RS MultiCharacter Sampler** to **1.1.18 or later** for the translated controls using ComfyUI-Manager. Package ID: `comfyui-rs-multicharacter-sampler`. [Registry listing](https://registry.comfy.org/publishers/raspie10032/nodes/comfyui-rs-multicharacter-sampler).
 2. For an existing Git installation, run `git pull --ff-only` inside the extension folder. For a first Git install, run the following inside `ComfyUI/custom_nodes`:
 
    ```sh
@@ -14,7 +14,7 @@
 5. Click **RS Workspace** at the **bottom right**. Frontends exposing extension menu commands also offer **Edit → RS Model Workspace (Experimental)**.
 6. Select your installed model, enter character prompts, edit placement and click **Generate**. Required loaders and supported feature paths follow the selected model.
 
-No separate app or server is required. Base models, encoders and VAEs are installed separately. In the development version, set the ComfyUI language to English, Korean, Japanese, Simplified Chinese or Traditional Chinese to use the workspace and mask editor in that language. Other locales use English. Releases through 1.1.17 have Korean workspace labels, listed below.
+No separate app or server is required. Base models, encoders and VAEs are installed separately. From 1.1.18, set the ComfyUI language to English, Korean, Japanese, Simplified Chinese or Traditional Chinese to use the workspace and mask editor in that language. Other locales use English. Releases through 1.1.17 have Korean workspace labels, listed below.
 
 If the button is missing, check the installed version, restart the server, hard-refresh, then check that `RS.MultiCharacter.Workspace` is enabled in ComfyUI extension settings. Keep only one installation of this extension. If opening reports an inventory HTTP error, use your working ComfyUI URL and check that any reverse proxy forwards the app API paths. On older frontends requesting an empty tab, first save your current work and open a blank workflow tab.
 
