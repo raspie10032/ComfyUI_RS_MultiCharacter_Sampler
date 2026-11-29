@@ -1,5 +1,6 @@
 const fs=require('fs'), vm=require('vm'), assert=require('node:assert/strict');
-const graph=fs.readFileSync('web/app_graph.js','utf8').replaceAll('export ','');
+const messages=fs.readFileSync('web/app_messages.js','utf8').replaceAll('export ','');
+const graph=messages+'\n'+fs.readFileSync('web/app_graph.js','utf8').replace(/^import .*$/gm,'').replaceAll('export ','');
 const wildcardSource=fs.readFileSync('web/app_wildcards.js','utf8');
 let context;
 for(const newline of ['\n','\r\n']) {
@@ -13,6 +14,11 @@ let routed=0;
 const w={state:{},sample:()=>nodes.sampler,node:key=>nodes[key],count:()=>3,route:()=>{routed++}};
 (async()=>{
 assert.deepEqual(Array.from(promptFields(w),f=>f.key),['prompt','negative','character1']);
+const korean = (key, values) => context.workspaceText(key, values, 'ko_KR');
+assert.deepEqual(Array.from(promptFields(w), f=>f.label), ['Global prompt','Global negative prompt','Character 1']);
+assert.deepEqual(Array.from(promptFields(w,korean), f=>f.label), ['공통 프롬프트','공통 네거티브','캐릭터 1']);
+assert.equal(context.workspaceText('region', {number:2}, 'fr-FR'), 'Region 2');
+assert.equal(context.workspaceText('upload', {label:'내 파일 {label} $&'}), 'Upload: 내 파일 {label} $&');
 const fetch=async(_url,options)=>{
  const data=JSON.parse(options.body);assert.equal(data.seed,123);assert.equal(data.texts.character1,'__fabe__');
  assert(!Object.hasOwn(data.texts,'character2'));assert(!Object.hasOwn(data.texts,'character3'));

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import {workspaceText} from './app_messages.js';
 // The graph is the document. This module only connects existing public nodes.
 export const VERSION = 1;
 // These values cross the workflow JSON boundary. Frontends may wrap otherwise
@@ -159,14 +160,14 @@ export class Workspace {
             .map(i => this.node(`ref${i}`))
             .filter(ref => widget(ref, 'enabled')?.value !== false && Number(widget(ref, 'strength')?.value ?? 1) > 0);
     }
-    issues() {
+    issues(t = workspaceText) {
         if (!this.model) return ['Choose an installed model.'];
         const errors = [...this.model.missing], cap = this.model.capabilities;
         if (this.state.masks) {
             try {
                 const drawing = JSON.parse(widget(this.node('masks'), 'drawing').value);
-                if (!Object.values(drawing.layers ?? {}).some(layer => layer.strokes?.some(stroke => stroke.tool === 'brush' && stroke.points?.length))) errors.push('마스크 그리기를 켰습니다. 먼저 번호를 선택해 영역을 그리거나 기능을 꺼 주세요.');
-            } catch { errors.push('마스크 드로잉 데이터를 확인해 주세요.'); }
+                if (!Object.values(drawing.layers ?? {}).some(layer => layer.strokes?.some(stroke => stroke.tool === 'brush' && stroke.points?.length))) errors.push(t('emptyMask'));
+            } catch { errors.push(t('invalidMask')); }
         }
         const methods = this.activeReferences()
             .map(ref => widget(ref, 'anima_method')?.value ?? 'reference_frame');
@@ -179,10 +180,10 @@ export class Workspace {
              methods.every(method => method === 'reference_frame_v2'));
         if (learnedPose && cap.pose && refs && !cap.pose_reference && !animaRefPose) {
             errors.push(cap.pose === 'scene_adapter'
-                ? `${cap.family}: 이미지 참조를 유지하려면 3D 포즈의 pose_control을 masks_only로 바꾸세요. 학습형 포즈를 유지하려면 이미지 참조를 끄세요.`
-                : `${cap.family}: 3D 포즈와 함께 쓰려면 모든 활성 참조를 SnapRef 계열 또는 Reference Frame v2로 맞추거나, pose_control을 masks_only로 바꾸세요.`);
+                ? t('keepReference', {family: cap.family})
+                : t('matchReferences', {family: cap.family}));
         } else if (cap.pose === 'scene_adapter' && methods.some(method => method !== 'reference_frame')) {
-            errors.push(`${cap.family}: 각 이미지 참조의 anima_method를 reference_frame으로 설정하세요.`);
+            errors.push(t('referenceMethod', {family: cap.family}));
         }
         if (learnedPose && cap.pose && this.state.progressive && !cap.pose_progressive) errors.push(`${cap.family}: 3D pose adapter + progressive resolution is not supported together.`);
         return errors;

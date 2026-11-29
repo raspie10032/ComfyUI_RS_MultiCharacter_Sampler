@@ -137,6 +137,7 @@ function editor(node) {
         if (serialized.length > 4 * 1024 * 1024) { status.textContent = text("Too many strokes: undo and simplify.", "획이 너무 많습니다. 되돌린 뒤 단순하게 그려 주세요.", "線が多すぎます。元に戻して簡略化してください。"); return; }
         stored.value = lastValue = serialized; stored.callback?.(serialized); cache.delete(node);
         node.setDirtyCanvas(true, true); schedule();
+        root.dispatchEvent(new Event("rs-mask-drawing-change", { bubbles: true }));
     }
     function reference() {
         const descriptor = data.background, key = JSON.stringify(descriptor ?? null);

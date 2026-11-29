@@ -12,9 +12,9 @@
 3. **Restart the ComfyUI server**. Reloading a browser alone does not reload Python routes.
 4. Open your usual ComfyUI URL (the local default is `http://127.0.0.1:8188/`) and hard-refresh with **Ctrl+Shift+R**, or **Cmd+Shift+R** on macOS.
 5. Click **RS Workspace** at the **bottom right**. Frontends exposing extension menu commands also offer **Edit → RS Model Workspace (Experimental)**.
-6. Select your installed model, enter character prompts, edit placement and click **생성** (Generate). Required loaders and supported feature paths follow the selected model.
+6. Select your installed model, enter character prompts, edit placement and click **Generate**. Required loaders and supported feature paths follow the selected model.
 
-No separate app or server is required. Base models, encoders and VAEs are installed separately. The app currently uses Korean labels; the table below maps the main controls.
+No separate app or server is required. Base models, encoders and VAEs are installed separately. In the development version, the workspace shell follows the ComfyUI language setting: Korean displays Korean, and other locales display English. Embedded node editors retain their own supported languages. Releases through 1.1.17 have Korean workspace labels, listed below.
 
 If the button is missing, check the installed version, restart the server, hard-refresh, then check that `RS.MultiCharacter.Workspace` is enabled in ComfyUI extension settings. Keep only one installation of this extension. If opening reports an inventory HTTP error, use your working ComfyUI URL and check that any reverse proxy forwards the app API paths. On older frontends requesting an empty tab, first save your current work and open a blank workflow tab.
 
@@ -22,7 +22,7 @@ If the button is missing, check the installed version, restart the server, hard-
 
 The app creates its
 own workflow tab when opened from a normal user workflow. Existing workflows
-are preserved. Click **노드 그래프** to return to the editable graph.
+are preserved. Click **Node graph** to return to the editable graph.
 
 Select an installed model. The app inspects safetensors headers, selects the
 matching checkpoint or split-model loaders, and connects existing public RS
@@ -33,32 +33,32 @@ For the full Korean walkthrough, see [앱 사용 가이드](app-workspace.ko.md)
 
 ## Controls
 
-| App label | Meaning |
-| --- | --- |
-| 모델 | Installed model and automatic routing |
-| 캐릭터 | Character/text slots, LoRAs and references |
-| 와일드카드 | Wildcard file search, insertion and seeded preview |
-| 배치 / 마스크 | Point/box placement and mask drawing |
-| 3D 포즈 | 3D pose editor and image-to-3D import |
-| 카메라 | View, framing and interaction boundary controls |
-| 생성 / 보정 | Common prompts, sampling and face detail settings |
-| 결과 | Generated results |
-| 생성 | Generate one image request |
-| 워크플로 저장 | Download the editable workflow JSON |
-| 노드 그래프 | Return to the underlying node graph |
+| English | Korean | Purpose |
+| --- | --- | --- |
+| Model | 모델 | Installed model and automatic routing |
+| Characters | 캐릭터 | Character/text slots, LoRAs and references |
+| Wildcards | 와일드카드 | Wildcard file search, insertion and seeded preview |
+| Layout / Masks | 배치 / 마스크 | Point/box placement and mask drawing |
+| 3D Pose | 3D 포즈 | 3D pose editor and image-to-3D import |
+| Camera | 카메라 | View, framing and interaction boundary controls |
+| Generation / Detailing | 생성 / 보정 | Common prompts, sampling and face detail settings |
+| Results | 결과 | Generated results |
+| Generate | 생성 | Generate one image request |
+| Save workflow | 워크플로 저장 | Download the editable workflow JSON |
+| Node graph | 노드 그래프 | Return to the underlying node graph |
 
 
-- **캐릭터:** numbered STRING prompts, character/text choice, per-character
+- **Characters:** numbered STRING prompts, character/text choice, per-character
   LoRA and image references. With Role Ref KV v3, use the optional pose image
   selector in the same slot. Inactive slots remain saved but do not execute.
-- **와일드카드:** search installed TXT files, insert `__name__` into common,
+- **Wildcards:** search installed TXT files, insert `__name__` into common,
   negative or active character prompts, and preview the expansion for the
   current generation seed. `{A|B}`, nested files and wildcard filename matching
   are supported. Text/typography slots stay literal. The app reads the user,
   ComfyUI and installed extensions' wildcard folders without copying them.
-- **배치 / 마스크:** the existing point/box/mask editor and drawing canvas.
+- **Layout / Masks:** the existing point/box/mask editor and drawing canvas.
   Enable drawing and paint a numbered region before generating.
-- **3D 포즈:** the existing image-to-3D/scene editor. Anima 2B uses LLLite;
+- **3D Pose:** the existing image-to-3D/scene editor. Anima 2B uses LLLite;
   Krea2 and MOSS use the scene adapters. Other supported families, including
   Anima 2.9B, use the rendered region masks without a pose adapter. The status
   panel explicitly distinguishes these routes. The editor requires WebGL2.
@@ -66,16 +66,16 @@ For the full Korean walkthrough, see [앱 사용 가이드](app-workspace.ko.md)
   nodes are needed. Select auto or masks_only and strength/start/end in this tab.
   Mask-only uses no adapter downloads. With Anima 2B, choose SnapRef or Reference Frame v2 for
   image references alongside LLLite pose. Krea2/MOSS learned pose requires full resolution.
-- **카메라:** the existing shared camera editor and interaction controls.
-- **생성 / 보정:** common prompts, sampling settings, progressive resolution,
+- **Camera:** the existing shared camera editor and interaction controls.
+- **Generation / Detailing:** common prompts, sampling settings, progressive resolution,
   global LoRA, detection and face detail settings. Multiple characters
   automatically connect the WD tagger required for prompt matching.
-- **결과:** execution previews, saved outputs and error messages.
+- **Results:** execution previews, saved outputs and error messages.
 
 Scene, masks and prompts stay in the workflow. Model-specific sampler, LoRA,
 pose, detector, tagger and detail settings are remembered separately. Generation
 uses the selected output's dependency graph; stale loaders and hidden reference
-slots are excluded. Save with **워크플로 저장** and reopen through ComfyUI's
+slots are excluded. Save with **Save workflow** and reopen through ComfyUI's
 usual workflow loader. App metadata is stored in `extra.rs_workspace`; public
 nodes and widgets remain the execution source of truth.
 

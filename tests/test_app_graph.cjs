@@ -1,6 +1,7 @@
 const fs = require('fs'), vm = require('vm'), assert = require('node:assert/strict');
 const presets = JSON.parse(fs.readFileSync('web/model_presets.json'));
-const source = fs.readFileSync('web/app_graph.js','utf8').replaceAll('export ','') + '\nthis.subject={Workspace,widget,setValue,ancestorPrompt,executionNodes};';
+const messages = fs.readFileSync('web/app_messages.js', 'utf8').replaceAll('export ', '');
+const source = messages + '\n' + fs.readFileSync('web/app_graph.js','utf8').replace(/^import .*$/gm, '').replaceAll('export ','') + '\nthis.subject={Workspace,widget,setValue,ancestorPrompt,executionNodes};';
 const context = {structuredClone}; vm.createContext(context); vm.runInContext(source,context);
 const {Workspace,widget,setValue,ancestorPrompt,executionNodes} = context.subject;
 class Graph {
@@ -63,7 +64,7 @@ for (const profile of [krea,moss]) {
   w.select(profile);
   const ref=w.node('ref1'), pose=w.node('pose');
   setValue(pose,'pose_control','auto');
-  assert.match(w.issues()[0],new RegExp(`${profile.profile}:.*masks_only.*이미지 참조를 끄세요`));
+  assert.match(w.issues()[0],new RegExp(`${profile.profile}:.*masks_only.*turn off image references`));
   assert.doesNotMatch(w.issues()[0],/Anima|SnapRef|Reference Frame v2/);
   assert(w.state.refs[1] && w.state.pose,'conflicting user work must remain available');
   assert.equal(widget(w.sample(),'layout_method').value,'regional');
@@ -102,7 +103,15 @@ assert.equal(poseInput(),undefined);
 setValue(w.node('ref1'),'anima_method','role_kv_v3');w.route();
 assert.equal(poseInput()[0],String(w.node('referencePose1').id));
 w.state.refs={};w.route();
-w.state.pose=false;w.state.progressive=false;w.state.masks=true;setValue(w.node('masks'),'drawing','{"layers":{}}');assert(w.issues().some(message=>message.includes('영역을 그리')));
+w.state.pose=false;w.state.progressive=false;w.state.masks=true;
+const korean = (key, values) => context.workspaceText(key, values, 'ko-KR');
+setValue(w.node('masks'), 'drawing', '{"layers":{}}');
+assert.match(w.issues()[0], /Select a character number and paint/);
+assert.match(w.issues(korean)[0], /영역을 그리/);
+setValue(w.node('masks'), 'drawing', 'broken');
+assert.match(w.issues()[0], /Could not read the mask drawing/);
+assert.match(w.issues(korean)[0], /드로잉 데이터를 확인/);
+setValue(w.node('masks'), 'drawing', '{"layers":{}}');
 setValue(w.node('save'),'filename_prefix','My_Custom_Output');
 w.initialize();assert.equal(widget(w.node('save'),'filename_prefix').value,'My_Custom_Output','reopening must retain the custom output prefix');
 const persisted=graph.extra.rs_workspace;assert.equal(new Workspace(graph,createNode,presets).state,persisted);
@@ -120,7 +129,7 @@ w.select(moss);w.select(anima);
 assert.equal(widget(w.sample(),'extension_settings').value.selected.length,3,'model switches retain JSON widget contents');
 const workspacePanel = fs.readFileSync('web/app_workspace.js','utf8')
   .replace(/^import .*$/gm,'').replaceAll('import.meta.url', "'https://example.test/workspace.js'");
-const panelContext = {app:{registerExtension(){}}, widget};
+const panelContext = {app:{registerExtension(){}}, widget, workspaceText:context.workspaceText};
 vm.runInNewContext(workspacePanel + `
   section = (title, panel) => panel;
   fields = (node, panel, names) => { panel.names = names; };

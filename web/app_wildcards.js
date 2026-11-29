@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import {workspaceText} from './app_messages.js';
 import {widget, setValue, cloneWorkflowData} from './app_graph.js';
 
-export function promptFields(workspace) {
+export function promptFields(workspace, t = workspaceText) {
     const fields = [
-        {key:'prompt', label:'공통 프롬프트', node:workspace.sample(), name:'prompt'},
-        {key:'negative', label:'공통 네거티브', node:workspace.sample(), name:'negative_prompt'},
+        {key:'prompt', label:t('globalPrompt'), node:workspace.sample(), name:'prompt'},
+        {key:'negative', label:t('negativePrompt'), node:workspace.sample(), name:'negative_prompt'},
     ];
     for (let i = 1; i <= workspace.count(); i++) {
         if (widget(workspace.node('prompt'), `character${i}_enable`)?.value === false
             || widget(workspace.node('prompt'), `character${i}_kind`)?.value === 'text') continue;
-        fields.push({key:`character${i}`, label:`캐릭터 ${i}`, node:workspace.node(`text${i}`), name:'value'});
+        fields.push({key:`character${i}`, label:t('character', {number: i}), node:workspace.node(`text${i}`), name:'value'});
     }
     return fields.map(field => ({...field, text:String(widget(field.node, field.name)?.value ?? '')}));
 }
@@ -23,7 +24,7 @@ export function restoreTemplates(workspace) {
     }
 }
 
-export async function resolvePrompts(workspace, fetchApi) {
+export async function resolvePrompts(workspace, fetchApi, t = workspaceText) {
     const fields = promptFields(workspace), templates = Object.fromEntries(fields.map(f => [f.key, f.text]));
     const seed = Number(widget(workspace.sample(), 'seed').value);
     if (workspace.state.wildcards === false) return {seed, templates, texts:templates};
@@ -32,7 +33,7 @@ export async function resolvePrompts(workspace, fetchApi) {
     });
     const result = await response.json();
     if (!response.ok) throw Error(result.error ?? `Wildcard: HTTP ${response.status}`);
-    for (const key of Object.keys(templates)) if (typeof result.texts?.[key] !== 'string') throw Error('와일드카드 응답에 프롬프트가 누락됐습니다.');
+    for (const key of Object.keys(templates)) if (typeof result.texts?.[key] !== 'string') throw Error(t('missingWildcardPrompt'));
     return {seed, templates, texts:result.texts};
 }
 

@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import {workspaceText} from './app_messages.js';
 import {app} from '../../scripts/app.js';
 import {api} from '../../scripts/api.js';
 import {Workspace, widget, setValue, ancestorPrompt, executionNodes} from './app_graph.js';
 import {promptFields, restoreTemplates, resolvePrompts, expandedPrompt} from './app_wildcards.js';
 import {attachAutocomplete, setWildcardNames, isPromptWidget} from './prompt_autocomplete.js';
+
+function t(key, values) {
+    const locale = app.extensionManager?.setting?.get?.('Comfy.Locale') ?? globalThis.navigator?.language;
+    return workspaceText(key, values, locale);
+}
 
 let overlay, workspace, models = [], currentTab = 'characters', mounted = [], activePrompt, busy = false, runningWorkspace;
 let wildcardFiles = [], wildcardPreview, fieldDisposers = [];
@@ -33,7 +39,7 @@ function restoreDOM() {
 }
 function mountEditor(node, name, parent) {
     const w = widget(node, name), element = w?.element;
-    if (!element) { el('p', '편집기를 불러오는 중입니다. 탭을 다시 열어 주세요.', parent); return; }
+    if (!element) { el('p', t('editorLoading'), parent); return; }
     const marker = document.createComment('RS workspace editor'); element.before(marker);
     mounted.push({element, marker, style: element.getAttribute('style')});
     const host = el('div', null, parent, 'rs-app-editor'); host.append(element);
@@ -73,7 +79,7 @@ function field(node, name, parent, label) {
     const onChange = () => {
         try {
             let value = input.type === 'checkbox' ? input.checked : input.type === 'number' ? Number(input.value) : input.value;
-            if (input.type === 'number' && (!input.checkValidity() || !Number.isFinite(value))) throw Error(`${name}: 수치 범위를 확인해 주세요.`);
+            if (input.type === 'number' && (!input.checkValidity() || !Number.isFinite(value))) throw Error(t('range', {name}));
             change(node, name, value); wildcardPreview=null;
             if (currentTab === 'wildcards') overlay?.querySelector('.rs-app-wildcard-preview')?.remove();
             if (name === 'character_count') { workspace.characters(); render(); }
@@ -90,7 +96,7 @@ function field(node, name, parent, label) {
 function fields(node, parent, names) { for (const name of names ?? (node.widgets ?? []).map(w => w.name)) field(node, name, parent); }
 function section(title, parent) { const box = el('section', null, parent, 'rs-app-card'); el('h3', title, box); return box; }
 function advanced(node, parent, omit = []) {
-    const details = el('details', null, parent); el('summary', '세부 설정 · Advanced', details);
+    const details = el('details', null, parent); el('summary', t('advanced'), details);
     fields(node, details, (node.widgets ?? []).map(w => w.name).filter(n => !omit.includes(n)));
 }
 function toggle(key, label, parent) {
@@ -107,16 +113,26 @@ function toggle(key, label, parent) {
 function modelNotice(parent) {
     const cap = workspace.model?.capabilities;
     if (!cap) return;
-    const pose = cap.pose === 'lllite' ? 'Anima LLLite' : cap.pose === 'scene_adapter' ? `${cap.family} 전용 어댑터` : '영역 마스크 유도 (학습된 포즈 어댑터 없음)';
-    el('p', `${cap.family} · 3D: ${pose} · 배치: ${cap.layout} · 참조: ${cap.reference ? (cap.reference_method === 'frame' ? 'Anima Reference Frame' : '모델별 참조') : '현재 체크포인트 미지원'}`, parent, 'rs-app-hint');
+    const pose = cap.pose === 'lllite' ? 'Anima LLLite' : cap.pose === 'scene_adapter' ? t('familyAdapter', {family: cap.family}) : t('regionGuidance');
+    const reference = cap.reference ? (cap.reference_method === 'frame' ? 'Anima Reference Frame' : t('modelReference')) : t('noReference');
+    el('p', t('modelSummary', {family: cap.family, pose, layout: cap.layout, reference}), parent, 'rs-app-hint');
     if (cap.note) el('p', cap.note, parent);
-    for (const error of workspace.issues()) el('p', error, parent, 'rs-app-error');
+    el('div', null, parent, 'rs-app-issues');
+}
+function refreshValidation() {
+    const issues = workspace.issues(t);
+    const list = overlay.querySelector('.rs-app-issues');
+    if (list) {
+        list.replaceChildren();
+        for (const issue of issues) el('p', issue, list, 'rs-app-error');
+    }
+    overlay.querySelector('[data-action="generate"]').disabled = busy || issues.length > 0;
 }
 function cameraControls(node, panel) {
     const unified = node.type === 'RSUnifiedCameraControl';
     const linkedMode = node.inputs?.some(input => input.name === 'camera_mode' && input.link != null);
     const compact = unified && !linkedMode && widget(node, 'camera_mode')?.value === 'merged_lora_only';
-    const box = section(compact ? '병합 LoRA' : '카메라 시점·거리·기울기', panel);
+    const box = section(compact ? t('mergedLora') : t('cameraSettings'), panel);
     if (compact) {
         fields(node, box, ['camera_mode', 'enabled', 'lora_strength']);
         return;
@@ -129,39 +145,45 @@ function render() {
     restoreDOM();
     const content = overlay.querySelector('.rs-app-content'); content.replaceChildren();
     const side = el('aside', null, content), main = el('main', null, content);
-    const model = section('모델 · Model', side), select = el('select', null, model);
-    select.setAttribute('aria-label', 'Model'); el('option', '모델 선택', select).value = '';
+    const model = section(t('model'), side), select = el('select', null, model);
+    select.setAttribute('aria-label', t('model')); el('option', t('chooseModel'), select).value = '';
     for (const item of models) { const option = el('option', `[${item.capabilities.family}] ${item.name}`, select); option.value = item.id; }
     select.value = workspace.state.modelId;
     select.onchange = () => { try { const m = models.find(m => m.id === select.value); if (m) { workspace.select(m); render(); } } catch (error) { report(error); } };
     modelNotice(model);
-    const controls = section('제어 · Controls', side);
-    for (const [key, label] of [['pose', '3D 포즈'], ['masks', '마스크 그리기'], ['camera', '카메라'], ['interaction', '상호작용 경계'], ['progressive', '점진 해상도'], ['detail', '얼굴 디테일러'], ['globalLora', '전역 LoRA']]) toggle(key, label, controls);
-    el('p', '모델을 바꿔도 프롬프트·마스크·3D 장면은 보존됩니다. 지원하지 않는 동시 조합은 생성 전에 표시됩니다.', side, 'rs-app-hint');
+    const controls = section(t('controls'), side);
+    const controlLabels = {
+        pose: 'pose', masks: 'drawMasks', camera: 'camera', interaction: 'interaction',
+        progressive: 'progressive', detail: 'detailer', globalLora: 'globalLora',
+    };
+    for (const [key, label] of Object.entries(controlLabels)) toggle(key, t(label), controls);
+    el('p', t('modelHint'), side, 'rs-app-hint');
     const tabs = el('nav', null, main, 'rs-app-tabs');
-    for (const [id, label] of [['characters','캐릭터'], ['wildcards','와일드카드'], ['layout','배치 / 마스크'], ['pose','3D 포즈'], ['camera','카메라'], ['settings','생성 / 보정'], ['results','결과']]) {
-        const b = button(label, tabs, () => { currentTab = id; render(); }); b.classList.toggle('selected', id === currentTab);
+    for (const id of ['characters', 'wildcards', 'layout', 'pose', 'camera', 'settings', 'results']) {
+        const b = button(t(id), tabs, () => { currentTab = id; render(); });
+        b.classList.toggle('selected', id === currentTab);
     }
     const panel = el('div', null, main, 'rs-app-panel');
     if (currentTab === 'characters') characters(panel);
     if (currentTab === 'wildcards') wildcards(panel);
     if (currentTab === 'layout') {
-        const position = section('번호 선택 → 드래그로 배치·크기 조절', panel);
+        const position = section(t('positionHeading'), panel);
         mountEditor(workspace.node('position'), 'rs_mc_position_editor', position);
         advanced(workspace.node('position'), position);
         if (workspace.state.masks) {
-            const draw = section('마스크 그리기 · 같은 캐릭터 번호 사용', panel);
+            const draw = section(t('maskHeading'), panel);
+            draw.addEventListener('rs-mask-drawing-change', refreshValidation);
             mountEditor(workspace.node('masks'), 'rs_mc_mask_editor', draw); field(workspace.node('masks'), 'margin', draw);
         }
-        el('p', '마스크는 대략적인 조건 영역입니다. 캔버스 밖은 잘립니다. MOSS native에서는 외접 사각형으로 변환됩니다.', panel);
+        el('p', t('maskHint'), panel);
     }
     if (currentTab === 'pose') {
         workspace.route();
-        const box = section('3D 장면 · 포즈·카메라·인물 번호', panel), node = workspace.node('pose');
+        const box = section(t('poseScene'), panel), node = workspace.node('pose');
         const open = node.widgets?.find(w => w.type === 'button');
-        if (open) button('3D 편집기 열기', box, () => {
+        if (open) button(t('openPose'), box, () => {
             const canvas = document.createElement('canvas');
-            if (!canvas.getContext('webgl2')) throw Error('현재 브라우저는 WebGL2를 지원하지 않습니다. GPU 가속이 켜진 Chrome 또는 Firefox에서 3D 편집기를 열어 주세요. 저장된 장면으로 생성은 가능합니다.');
+            if (!canvas.getContext('webgl2')) throw Error(t('webgl'));
             return open.callback?.();
         });
         mountEditor(node, 'pose3d_import', box); mountEditor(node, 'pose3d_preview', box); mountEditor(node, 'pose3d_status', box);
@@ -173,32 +195,32 @@ function render() {
     }
     if (currentTab === 'camera') {
         cameraControls(workspace.node('camera'), panel);
-        if (workspace.state.interaction) fields(workspace.node('interaction'), section('상호작용 경계 해제', panel));
+        if (workspace.state.interaction) fields(workspace.node('interaction'), section(t('interactionSettings'), panel));
     }
     if (currentTab === 'settings') {
-        const sample = workspace.sample(), box = section('공통 프롬프트와 생성 설정', panel);
+        const sample = workspace.sample(), box = section(t('sampling'), panel);
         const primary = ['prompt','negative_prompt','width','height','seed','steps','cfg','sampler_name','scheduler', 'start_scale'];
         fields(sample, box, primary); advanced(sample, box, primary);
-        if (workspace.state.globalLora) fields(workspace.node('global_lora'), section('전역 LoRA', panel));
+        if (workspace.state.globalLora) fields(workspace.node('global_lora'), section(t('globalLora'), panel));
         if (workspace.state.detail) {
-            const d = section('얼굴 보정 · 생성 모델과 캐릭터 파이프 자동 연결', panel);
+            const d = section(t('detailSettings'), panel);
             fields(workspace.node('detail'), d); fields(workspace.node('detectors'), d);
-            if (workspace.count() <= 1) toggle('tagger', 'WD 태거로 캐릭터 매칭', d);
+            if (workspace.count() <= 1) toggle('tagger', t('matchFaces'), d);
             if (workspace.node('tagger') && workspace.node('detail').inputs.some(input => input.name === 'tagger' && input.link != null)) {
-                el('p', '여러 캐릭터는 원래 프롬프트를 구분하기 위해 태거가 자동 연결됩니다.', d);
+                el('p', t('taggerHint'), d);
                 fields(workspace.node('tagger'), d);
             }
         }
-        fields(workspace.node('save'), section('저장', panel));
+        fields(workspace.node('save'), section(t('save'), panel));
     }
     if (currentTab === 'results') renderResults(panel);
-    const run = overlay.querySelector('[data-action="generate"]'); run.disabled = busy || workspace.issues().length > 0;
+    refreshValidation();
     for (const control of content.querySelectorAll('input,select,textarea,button')) control.disabled = busy;
 }
 function referenceImage(image, label, box) {
     field(image, 'image', box, label);
     const upload = el('input', null, box); upload.type = 'file'; upload.accept = 'image/png,image/jpeg,image/webp';
-    upload.setAttribute('aria-label', `${label} 업로드`);
+    upload.setAttribute('aria-label', t('upload', {label}));
     upload.onchange = async () => {
         try {
             const file = upload.files?.[0]; if (!file) return;
@@ -212,50 +234,50 @@ function referenceImage(image, label, box) {
     };
 }
 function characters(parent) {
-    el('p', '__fabe__ · __ff__ · {선택지 A|선택지 B}를 프롬프트에 쓸 수 있습니다. 와일드카드 탭에서 파일 선택·미리보기를 할 수 있어요. 글자 영역은 입력 그대로 사용합니다.', parent, 'rs-app-hint');
-    field(workspace.node('prompt'), 'character_count', parent, '캐릭터 / 글자 영역 수');
-    const loras = workspace.node('loras'); field(loras, 'lora_application_mode', parent, '캐릭터 LoRA 적용 방식');
+    el('p', t('characterHint'), parent, 'rs-app-hint');
+    field(workspace.node('prompt'), 'character_count', parent, t('regionCount'));
+    const loras = workspace.node('loras'); field(loras, 'lora_application_mode', parent, t('loraMode'));
     for (let i = 1; i <= workspace.count(); i++) {
-        const box = section(`영역 ${i}`, parent), prompt = workspace.node('prompt');
-        field(prompt, `character${i}_enable`, box, '사용'); field(prompt, `character${i}_kind`, box, '캐릭터 / 글자');
-        field(workspace.node(`text${i}`), 'value', box, widget(prompt, `character${i}_kind`).value === 'text' ? '넣을 글자' : '캐릭터 프롬프트');
+        const box = section(t('region', {number: i}), parent), prompt = workspace.node('prompt');
+        field(prompt, `character${i}_enable`, box, t('enabled')); field(prompt, `character${i}_kind`, box, t('regionKind'));
+        field(workspace.node(`text${i}`), 'value', box, widget(prompt, `character${i}_kind`).value === 'text' ? t('literalText') : t('characterPrompt'));
         for (const name of [`character${i}_lora`,`character${i}_lora_strength`,`character${i}_lora_clip_strength`]) field(loras, name, box);
-        const ref = el('label', null, box, 'rs-app-toggle'), check = el('input', null, ref); check.type = 'checkbox'; check.checked = !!workspace.state.refs[i]; el('span','참조 이미지 사용',ref);
+        const ref = el('label', null, box, 'rs-app-toggle'), check = el('input', null, ref); check.type = 'checkbox'; check.checked = !!workspace.state.refs[i]; el('span',t('useReference'),ref);
         check.onchange = () => { try { workspace.state.refs[i] = check.checked; workspace.route(); render(); } catch (error) { report(error); } };
         if (check.checked) {
             const refNode = workspace.node(`ref${i}`);
-            referenceImage(workspace.node(`image${i}`), '참조 이미지', box);
+            referenceImage(workspace.node(`image${i}`), t('referenceImage'), box);
             fields(refNode, box, ['resolution','strength','anima_method']);
             if (['anima', 'anima29'].includes(workspace.model?.profile) &&
                 widget(refNode, 'anima_method')?.value === 'role_kv_v3' &&
                 refNode.inputs?.some(input => input.name === 'pose_image')) {
                 const poseLabel = el('label', null, box, 'rs-app-toggle'), pose = el('input', null, poseLabel);
                 pose.type = 'checkbox'; pose.checked = !!workspace.state.referencePoses?.[i];
-                el('span', '포즈 이미지 사용', poseLabel);
+                el('span', t('usePose'), poseLabel);
                 pose.onchange = () => {
                     try {
                         (workspace.state.referencePoses ??= {})[i] = pose.checked;
                         workspace.route(); render();
                     } catch (error) { report(error); }
                 };
-                if (pose.checked) referenceImage(workspace.node(`referencePose${i}`), '포즈 이미지', box);
+                if (pose.checked) referenceImage(workspace.node(`referencePose${i}`), t('poseImage'), box);
             }
         }
     }
 }
 async function loadWildcards() {
     const response = await api.fetchApi('/rs_mc/app/wildcards');
-    if (!response.ok) throw Error(`Wildcard inventory: HTTP ${response.status}. ComfyUI를 재시작해 주세요.`);
+    if (!response.ok) throw Error(t('inventoryError', {status: response.status}));
     wildcardFiles = (await response.json()).files; setWildcardNames(wildcardFiles);
 }
 function wildcards(parent) {
-    const box = section('로컬 와일드카드 · 파일 선택 → 프롬프트에 넣기', parent);
+    const box = section(t('wildcardHeading'), parent);
     const enabled = el('label', null, box, 'rs-app-toggle'), check = el('input', null, enabled);
-    check.type='checkbox'; check.checked=workspace.state.wildcards !== false; el('span','와일드카드 펼치기',enabled);
+    check.type='checkbox'; check.checked=workspace.state.wildcards !== false; el('span',t('expandWildcards'),enabled);
     check.onchange=()=>{workspace.state.wildcards=check.checked;wildcardPreview=null;workspace.graph.change?.();render();};
-    el('p','공통·네거티브·캐릭터 프롬프트에서 __파일명__ 또는 {A|B}를 사용하세요. 생성 시드가 같으면 선택도 같습니다. 랜덤 시드는 매 생성마다 다시 선택합니다. 글자 영역은 변환하지 않습니다.',box,'rs-app-hint');
-    const search=el('input',null,box);search.type='search';search.placeholder='파일 검색 · fabe / ff / background';search.setAttribute('aria-label','와일드카드 파일 검색');
-    const list=el('select',null,box);list.size=8;list.setAttribute('aria-label','와일드카드 파일');
+    el('p',t('wildcardHint'),box,'rs-app-hint');
+    const search=el('input',null,box);search.type='search';search.placeholder=t('searchPlaceholder');search.setAttribute('aria-label',t('searchLabel'));
+    const list=el('select',null,box);list.size=8;list.setAttribute('aria-label',t('wildcardFiles'));
     function fill() {
         list.replaceChildren();
         for(const name of wildcardFiles.filter(name=>name.toLowerCase().includes(search.value.toLowerCase()))) {
@@ -263,33 +285,33 @@ function wildcards(parent) {
         }
     }
     search.oninput=fill;fill();
-    button('파일 목록 새로고침',box,async()=>{await loadWildcards();fill();report(`와일드카드 ${wildcardFiles.length}개`);});
-    const target=el('select',null,box);target.setAttribute('aria-label','삽입할 프롬프트');
-    const fields=promptFields(workspace);
+    button(t('refreshWildcards'),box,async()=>{await loadWildcards();fill();report(t('wildcardCount', {count: wildcardFiles.length}));});
+    const target=el('select',null,box);target.setAttribute('aria-label',t('targetPrompt'));
+    const fields=promptFields(workspace, t);
     for(const field of fields) el('option',field.label,target).value=field.key;
-    button('선택한 파일 넣기',box,()=>{
-        if(!list.value) throw Error('먼저 와일드카드 파일을 선택해 주세요.');
+    button(t('insertWildcard'),box,()=>{
+        if(!list.value) throw Error(t('selectWildcard'));
         const field=fields.find(field=>field.key===target.value), old=String(widget(field.node,field.name).value);
         change(field.node,field.name,old+(old.trim()?', ':'')+`__${list.value}__`);wildcardPreview=null;render();
     });
-    el('p',`파일 ${wildcardFiles.length}개 · ComfyUI/user/wildcards, ComfyUI/wildcards와 설치된 확장의 wildcards·custom_wildcards 폴더에서 TXT를 읽습니다. 빈 줄·# 주석은 제외합니다. 추가한 뒤 목록을 새로고침하세요.`,box,'rs-app-hint');
+    el('p',t('wildcardSources', {count: wildcardFiles.length}),box,'rs-app-hint');
     for(const item of fields) field(item.node,item.name,box,item.label);
-    button('현재 시드로 미리보기',box,async()=>{
-        const owner=workspace, preview=await resolvePrompts(owner,api.fetchApi.bind(api));
+    button(t('previewSeed'),box,async()=>{
+        const owner=workspace, preview=await resolvePrompts(owner,api.fetchApi.bind(api), t);
         if(owner!==workspace)return;
         wildcardPreview=preview;render();
     });
     const preview=wildcardPreview??workspace.state.wildcardLast;
     if(preview) {
-        const result=section(`${wildcardPreview ? '미리보기' : '최근 생성 요청'} · 펼친 프롬프트 · 시드 ${preview.seed}`,parent);
+        const result=section(t('expandedPrompts', {source: wildcardPreview ? t('preview') : t('lastRequest'), seed: preview.seed}),parent);
         result.classList.add('rs-app-wildcard-preview');
-        el('p','미리보기는 해당 시드의 예상 선택입니다. 랜덤 시드 생성에서는 달라질 수 있습니다. 완료 결과의 PNG에는 실제 사용한 프롬프트와 원래 템플릿을 함께 저장합니다.',result,'rs-app-hint');
+        el('p',t('previewHint'),result,'rs-app-hint');
         for(const [key,text] of Object.entries(preview.texts)) {el('strong',fields.find(f=>f.key===key)?.label??key,result);el('pre',text,result);}
     }
 }
 function renderResults(parent) {
     const outputs = workspace.state.results ?? [];
-    if (!outputs.length) el('p', '생성 완료 후 결과가 여기에 표시됩니다.', parent);
+    if (!outputs.length) el('p', t('emptyResults'), parent);
     for (const image of outputs) {
         const link = el('a', null, parent); link.href = api.apiURL('/view?'+new URLSearchParams(image)); link.target = '_blank';
         const img = el('img', null, link); img.src = link.href; img.alt = image.filename; img.style.maxWidth = 'min(100%, 700px)';
@@ -297,25 +319,25 @@ function renderResults(parent) {
 }
 async function generate() {
     if (busy) return;
-    workspace.route(); const issues = workspace.issues(); if (issues.length) throw Error(issues.join('\n'));
-    busy = true; render(); report('큐에 등록하는 중…');
+    workspace.route(); const issues = workspace.issues(t); if (issues.length) throw Error(issues.join('\n'));
+    busy = true; render(); report(t('submitting'));
     try {
         const nodes = executionNodes(workspace.graph, workspace.node('save').id);
         for (const node of nodes) for (const control of node.widgets ?? []) control.beforeQueued?.({isPartialExecution:true});
         workspace.route();
-        const expansion = await resolvePrompts(workspace, api.fetchApi.bind(api));
+        const expansion = await resolvePrompts(workspace, api.fetchApi.bind(api), t);
         const full = await expandedPrompt(workspace, expansion, () => app.graphToPrompt());
         const output = ancestorPrompt(full.output, workspace.node('save').id);
         const queued = await api.queuePrompt(0, {output, workflow:full.workflow});
         if (!queued.prompt_id) throw Error(queued.error?.message ?? 'Prompt rejected');
-        activePrompt = queued.prompt_id; runningWorkspace = workspace; workspace.state.lastPrompt = activePrompt; report('생성 대기 · '+activePrompt);
+        activePrompt = queued.prompt_id; runningWorkspace = workspace; workspace.state.lastPrompt = activePrompt; report(t('queued', {id: activePrompt}));
         for (const node of nodes) for (const control of node.widgets ?? []) control.afterQueued?.({isPartialExecution:true});
         workspace.graph.change?.();
     } catch (error) { busy = false; render(); throw error; }
 }
 async function openWorkspace() {
     if (overlay) return;
-    if (busy) throw Error('현재 앱 생성이 끝난 뒤 다시 열어 주세요.');
+    if (busy) throw Error(t('waitToReopen'));
     const response = await api.fetchApi('/rs_mc/app/models');
     if (!response.ok) throw Error(`Model inventory: HTTP ${response.status}. Restart ComfyUI after installing this extension.`);
     models = (await response.json()).models;
@@ -323,7 +345,7 @@ async function openWorkspace() {
     // A workspace owns a dedicated graph tab. Let the frontend retain the
     // current workflow and its unsaved edits before initializing our nodes.
     if (!app.graph.extra?.rs_workspace && app.graph._nodes?.length) {
-        if (!app.extensionManager?.command?.execute) throw Error('빈 워크플로 탭에서 RS Workspace를 열어 주세요.');
+        if (!app.extensionManager?.command?.execute) throw Error(t('blankWorkflow'));
         await app.extensionManager.command.execute('Comfy.NewBlankWorkflow');
     }
     workspace = new Workspace(app.graph, type => LiteGraph.createNode(type), presets).initialize();
@@ -332,15 +354,15 @@ async function openWorkspace() {
     wildcardPreview=null;
     try { await loadWildcards(); } catch(error) { wildcardFiles=[]; console.warn('RS Workspace wildcards',error); }
     overlay = el('div', null, document.body, 'rs-app-workspace'); overlay.setAttribute('role','dialog'); overlay.setAttribute('aria-label','RS Model Workspace');
-    const header = el('header', null, overlay); el('strong','RS Workspace · 모델 자동 연결 시험판',header);
-    button('생성',header,generate).dataset.action = 'generate';
-    button('워크플로 저장',header,async () => {
+    const header = el('header', null, overlay); el('strong',t('title'),header);
+    button(t('generate'),header,generate).dataset.action = 'generate';
+    button(t('saveWorkflow'),header,async () => {
         workspace.remember(); const data = (await app.graphToPrompt()).workflow;
         const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
         const link=el('a');link.href=url;link.download='RS-Workspace.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     });
-    button('노드 그래프',header,() => {restoreDOM();overlay.remove();overlay=null;});
-    el('div',null,overlay,'rs-app-content'); el('p','모델을 선택하고 장면을 편집해 주세요.',overlay,'rs-app-status'); render();
+    button(t('nodeGraph'),header,() => {restoreDOM();overlay.remove();overlay=null;});
+    el('div',null,overlay,'rs-app-content'); el('p',t('welcome'),overlay,'rs-app-status'); render();
 }
 app.registerExtension({name:'RS.MultiCharacter.Workspace',
     commands:[{id:'rs-model-workspace',label:'RS Model Workspace (Experimental)',function:() => openWorkspace().catch(error => app.extensionManager.toast.add({severity:'error',summary:'RS Workspace',detail:error.message,life:10000}))}],
@@ -349,7 +371,7 @@ app.registerExtension({name:'RS.MultiCharacter.Workspace',
         const link = el('link'); link.rel='stylesheet';link.href=new URL('./app_workspace.css',import.meta.url).href;document.head.append(link);
         // Persistent entry point even when the frontend's menu placement changes.
         const launch=button('RS Workspace',document.body,openWorkspace); launch.className='rs-app-launch';
-        api.addEventListener('progress', event => {if(busy && overlay) report(`생성 중 ${event.detail.value} / ${event.detail.max}`);});
+        api.addEventListener('progress', event => {if(busy && overlay) report(t('progress', {value: event.detail.value, max: event.detail.max}));});
         api.addEventListener('executed', event => {
             if (event.detail.prompt_id !== activePrompt || !runningWorkspace) return;
             if (String(event.detail.node) === String(runningWorkspace.node('save').id)) {
@@ -359,7 +381,7 @@ app.registerExtension({name:'RS.MultiCharacter.Workspace',
         });
         for (const type of ['execution_success','execution_error','execution_interrupted']) api.addEventListener(type,event=>{
             if(event.detail.prompt_id!==activePrompt)return;
-            busy=false;activePrompt=null;runningWorkspace=null;if(overlay){render();report(type==='execution_success'?'생성·저장 완료':event.detail.exception_message??'생성이 중단되었습니다.');}
+            busy=false;activePrompt=null;runningWorkspace=null;if(overlay){render();report(type==='execution_success'?t('completed'):event.detail.exception_message??t('interrupted'));}
         });
     },
     beforeConfigureGraph() {
