@@ -227,9 +227,18 @@ export function addPositionEditor(node, { collectSlots, editorSource = n => n, c
     }
     const dom=node.addDOMWidget("rs_mc_position_editor","rs_mc_position_editor",root,{serialize:false,hideOnZoom:false});
     dom.computeSize=()=>[300,500]; dom.serialize=false; dom.serializeValue=()=>undefined;
+    // Vue nodes do not call onDrawBackground during widget edits.
+    node.rsRefreshPositionEditor = schedule;
+    api.addEventListener("graphChanged", schedule);
+    api.addEventListener("rs_mc_layout_preview_changed", schedule);
     const draw=node.onDrawBackground;
     node.onDrawBackground=function(){const result=draw?.apply(this,arguments);schedule();return result;};
     const removed=node.onRemoved;
-    node.onRemoved=function(){disposed=true;generation++;if(frame)cancelAnimationFrame(frame);finish(true);return removed?.apply(this,arguments);};
+    node.onRemoved=function(){
+        api.removeEventListener("graphChanged", schedule);
+        api.removeEventListener("rs_mc_layout_preview_changed", schedule);
+        disposed=true;generation++;if(frame)cancelAnimationFrame(frame);finish(true);
+        return removed?.apply(this,arguments);
+    };
     schedule();
 }

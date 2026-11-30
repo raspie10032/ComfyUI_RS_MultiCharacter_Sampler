@@ -15,8 +15,10 @@ const sandbox={
  setTimeout(callback){const id=++nextTimer;timers.set(id,callback);return id;},clearTimeout(id){timers.delete(id);},
 };
 const load=file=>require('./ui_source.cjs')(file).replace(/^import[^\n]*\n/gm,'').replaceAll('export function','function');
-const maskSandbox={app:{},api:{},URLSearchParams};vm.runInNewContext(load('web/mask_preview.js'),maskSandbox);
-sandbox.maskState=maskSandbox.maskState;vm.runInNewContext(load('web/pose_masks.js'),sandbox);
+const previewEvents = new EventTarget();
+const maskSandbox={app:{},api:previewEvents,URLSearchParams,Event};vm.runInNewContext(load('web/mask_preview.js'),maskSandbox);
+sandbox.maskState=maskSandbox.maskState;sandbox.notifyLayoutPreview=maskSandbox.notifyLayoutPreview;
+vm.runInNewContext(load('web/pose_masks.js'),sandbox);
 const {poseSupports}=sandbox;
 class Node{
  constructor(){this.type='RSMultiCharacterPoseMasks';this.inputs=[];
@@ -31,7 +33,10 @@ async function flush(){const callbacks=[...timers.values()];timers.clear();for(c
 function message(){return {text:[JSON.stringify({source:{people:[{}],canvas_width:512,canvas_height:768},thickness:1.4,confidence:.3})],pose_masks:[raster]};}
 (async()=>{
  await extension.beforeRegisterNodeDef(Node,{name:'RSMultiCharacterPoseMasks'});
+ let layoutChanges = 0;
+ previewEvents.addEventListener('rs_mc_layout_preview_changed', () => layoutChanges++);
  const direct=new Node();direct.onNodeCreated();await flush();
+ assert.equal(layoutChanges,1);
  assert.equal(widget(direct,'pose_json').hidden,true);
  assert.deepEqual(Array.from(widget(direct,'pose_mask_preview').computeSize()),[240,310]);
  assert.equal(poseSupports(direct).unknown,false);assert.deepEqual(Array.from(poseSupports(direct).masks[0].data),[1,0,1,0]);

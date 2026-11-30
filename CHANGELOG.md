@@ -6,6 +6,7 @@ versions and downloadable assets, see [GitHub Releases](https://github.com/raspi
 
 | Version | Main change | Details |
 | --- | --- | --- |
+| **1.1.19 Hangeul** | Fix 2D fallback box dragging and live coordinate previews in the all-in-one workflow. | [Release notes](docs/release-1.1.19.md) |
 | **1.1.18 Hangeul** | Use RS Workspace and its mask and 3D pose editors in five languages. Drawing the first mask stroke now refreshes the Generate button. | [Release notes](docs/release-1.1.18.md) |
 | **1.1.17 Hangeul** | Add regional Korean lettering for Anima 2B and download the beta pack on first use. | [Release notes](docs/release-1.1.17.md) |
 | **1.1.16 Hangeul** | Restrict local file readers to their configured directories and verify the PixAI loader configuration. | [Release notes](docs/release-1.1.16.md) |

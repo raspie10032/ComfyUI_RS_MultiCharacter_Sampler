@@ -6,6 +6,11 @@ import { api } from "../../scripts/api.js";
 const sources = new Map(), previews = new WeakMap();
 const placements = new WeakMap();
 
+export function notifyLayoutPreview(graph) {
+    graph?.setDirtyCanvas(true, true);
+    api.dispatchEvent(new Event("rs_mc_layout_preview_changed"));
+}
+
 export function placedSupport(source, transform) {
     const [dx, dy, scale] = transform ?? [0, 0, 1];
     if (dx === 0 && dy === 0 && scale === 1) return source;
@@ -76,9 +81,9 @@ function loadSource(key, descriptor, channel) {
             for (let i = 0; i < data.length; i++) data[i] = channel === "alpha" ? 1 - rgba[i * 4 + 3] / 255 : rgba[i * 4 + index] / 255;
             entry.raster = { width, height, data, sourceWidth: image.naturalWidth, sourceHeight: image.naturalHeight };
         } catch { entry.error = true; }
-        app.graph?.setDirtyCanvas(true, true);
+        notifyLayoutPreview(app.graph);
     };
-    image.onerror = () => { entry.error = true; app.graph?.setDirtyCanvas(true, true); };
+    image.onerror = () => { entry.error = true; notifyLayoutPreview(app.graph); };
     image.src = api.apiURL(`/view?${new URLSearchParams(descriptor)}`);
     return entry;
 }

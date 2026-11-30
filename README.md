@@ -4,7 +4,7 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.18 Hangeul](docs/release-1.1.18.md)** adds English, Japanese, Simplified Chinese and Traditional Chinese to RS Workspace, alongside Korean. The sampler runs with local models.
+**[1.1.19 Hangeul](docs/release-1.1.19.md)** fixes 2D fallback box dragging and updates the preview immediately after coordinate edits. RS Workspace supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The sampler runs with local models.
 
 ## Download a workflow
 

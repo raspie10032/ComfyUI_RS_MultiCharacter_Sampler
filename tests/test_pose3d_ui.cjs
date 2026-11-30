@@ -9,6 +9,7 @@ let extension,uploadCalls=0,queueCalls=0,historyCalls=0,removedListeners=0,queue
 const listeners=new Map(),windowListeners=new Map();
 const sandbox={Blob,FormData,URL,URLSearchParams,AbortController,DOMException,Uint8Array,crypto:{randomUUID},
  location:{origin:'http://localhost:8188'},
+ notifyLayoutPreview:graph=>graph?.setDirtyCanvas(true,true),
  app:{registerExtension:e=>extension=e,extensionManager:{setting:{get:()=> 'en'}}},
  api:{addEventListener:(type,fn)=>listeners.set(type,fn),removeEventListener:()=>{removedListeners++;listeners.clear();},
  async queuePrompt(n,p){queueCalls++;assert.equal(n,-1);assert.deepEqual(Object.values(p.output).map(x=>x.class_type),['LoadImage','RSImageToPose3D']);queued=p;return {prompt_id:'my-import'};},

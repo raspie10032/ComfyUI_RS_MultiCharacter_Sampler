@@ -1,6 +1,6 @@
 import { chineseLocale, chineseText } from "./i18n.js";
 import { app } from "../../scripts/app.js";
-import { maskPreview, rememberMaskPreview, placedSupport } from "./mask_preview.js";
+import { maskPreview, rememberMaskPreview, placedSupport, notifyLayoutPreview } from "./mask_preview.js";
 import { poseSupports } from "./pose_masks.js";
 import { pose3dSupports } from "./pose3d.js";
 import { drawingSupports } from "./mask_drawing.js";
@@ -83,6 +83,13 @@ function collectState(node, seen = new Set()) {
             draft = false;
             node = null;
             break;
+        } else if (type === "ComfySwitchNode") {
+            const select = node.inputs?.find(input => input.name === "switch");
+            if ((node.mode != null && node.mode !== 0) || select?.link != null) {
+                unknown = true;
+                break;
+            }
+            node = inputNode(node, value(node, "switch", false) ? "on_true" : "on_false");
         }
         else if (type === "Reroute") node = node.getInputNode?.(0);
         else { unknown = true; break; }
@@ -428,7 +435,11 @@ app.registerExtension({
             if(nodeData.name==="RSMultiCharacterLoRA") addLoraModeHelp(this);
             for(const widget of this.widgets ?? []) {
                 const callback=widget.callback;
-                widget.callback=(...args)=>{callback?.apply(widget,args);visibility(this);};
+                widget.callback=(...args)=>{
+                    callback?.apply(widget,args);
+                    visibility(this);
+                    this.rsRefreshPositionEditor?.();
+                };
             }
             visibility(this);return result;
         };
@@ -437,7 +448,7 @@ app.registerExtension({
             nodeType.prototype.onExecuted = function(message) {
                 const result = executed?.apply(this, arguments);
                 rememberMaskPreview(this, message);
-                this.setDirtyCanvas(true, true);
+                notifyLayoutPreview(this.graph);
                 return result;
             };
         }
@@ -448,6 +459,7 @@ app.registerExtension({
             // Configure may also be used when pasting nodes. Wait for links to
             // be restored before migrating the old two-input layout.
             queueMicrotask(()=>visibility(this));
+            this.rsRefreshPositionEditor?.();
             return result;
         };
         const graphConfigured=nodeType.prototype.onGraphConfigured;

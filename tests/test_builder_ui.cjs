@@ -108,6 +108,29 @@ assert.equal(collectSlots(smallerPose).slots[1].masked,false); // Old pose-owned
 const loop=make('RSCameraControl',{});loop.getInputNode=()=>loop;
 assert.equal(collectSlots(loop).unknown,true);
 assert.equal(collectSlots(make('UnknownPipe',{})).unknown,true);
+
+function layoutSwitch(onFalse, onTrue, enabled = false) {
+ const node = make('ComfySwitchNode', {switch:enabled});
+ node.inputs = ['on_false', 'on_true', 'switch'].map(name => ({name,link:null}));
+ node.getInputNode = index => [onFalse,onTrue][index] ?? null;
+ return node;
+}
+// The all-in-one workflow routes its fallback through a chain of native switches.
+const prompt = make('RSMultiCharacterPrompt', {character_count:2,character2_enable:false}, layoutSwitch(null,make('UnknownPipe',{})));
+const pose = make('RSMultiCharacterPoseMasks',{},prompt);pose.testPose=[mask.testMask];
+const usePose = layoutSwitch(prompt,pose);
+const useExternal = layoutSwitch(usePose,make('UnknownPipe',{}));
+const fallback = make('RSMultiCharacterPosition',{character_count:2,character1_geometry:'box',character1_x:.35},useExternal);
+let preview = sandbox.collectEditorSlots(fallback);
+assert.equal(preview.unknown,false);
+assert.deepEqual(Array.from(preview.slots,slot=>[slot.id,slot.geometry,slot.x]),[[1,'box',.35]]);
+usePose.widgets[0].value=true;
+preview=sandbox.collectEditorSlots(fallback);
+assert.equal(preview.unknown,false);
+assert.equal(preview.slots[0].maskOriginal,mask.testMask);
+usePose.inputs[2].link=42;
+assert.equal(sandbox.collectEditorSlots(fallback).unknown,true);
+
 // All independent role permutations must produce the same effective diagram.
 function* permutations(items) {
  if (!items.length) { yield []; return; }
@@ -155,6 +178,11 @@ class Node {
  get('character2_geometry').value='box';get('character2_geometry').callback();assert.equal(get('character2_width').type,'number');assert.equal(get('character1_width').hidden,true);
  get('character_count').value=5;get('character_count').callback();assert.equal(get('character5_x').type,'number');
  assert.equal(get('rs_mc_build_layout').serializeValue(),undefined);
+ let redrawnX;
+ n.rsRefreshPositionEditor=()=>{redrawnX=get('character1_x').value;};
+ get('character1_x').value=.6;
+ get('character1_x').callback(.6);
+ assert.equal(redrawnX,.6); // Refresh without a graph canvas draw or selection change.
  class LoRA extends Node {constructor(){super('RSMultiCharacterLoRA');this.widgets=[{name:'character_count',value:2},{name:'lora_application_mode',value:'normal'},...Array.from({length:10},(_,i)=>({name:`character${i+1}_lora`,value:'None'}))];}}
  await extension.beforeRegisterNodeDef(LoRA,{name:'RSMultiCharacterLoRA'});
  const lora=new LoRA();lora.onNodeCreated();

@@ -2,7 +2,7 @@
 import { chineseLocale, chineseText } from "./i18n.js";
 import { app } from '../../scripts/app.js';
 import { api } from '../../scripts/api.js';
-import { maskState } from './mask_preview.js';
+import { maskState, notifyLayoutPreview } from './mask_preview.js';
 const states=new WeakMap();
 const names=['pose_json','canvas_width','canvas_height','thickness','confidence','pose_image'];
 const val=(node,key)=>node.widgets?.find(w=>w.name===key)?.value;
@@ -50,7 +50,7 @@ export function rememberPosePreview(node,message){
         const data=message?.pose_masks?.[0];
         if(data){
             clearTimeout(state.timer);state.key=snapshot(node);state.error=null;accept(state,data);
-            node.graph?.setDirtyCanvas(true,true);
+            notifyLayoutPreview(node.graph);
         }else{state.key=null;schedule(node);}
     }catch{/* Missing execution preview. */}
 }
@@ -84,7 +84,7 @@ function schedule(node){
             if(states.get(node)!==state||state.key!==key||snapshot(node)!==key)return;
             accept(state,data);
         }catch(error){if(states.get(node)!==state||state.key!==key||snapshot(node)!==key)return;state.error=error.message;state.status&&(state.status.textContent=error.message);}
-        node.graph?.setDirtyCanvas(true,true);
+        notifyLayoutPreview(node.graph);
     },200);
 }
 app.registerExtension({name:'RS.MultiCharacter.PoseMasks',

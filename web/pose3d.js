@@ -2,6 +2,7 @@
 import {app} from '../../scripts/app.js';
 import {api} from '../../scripts/api.js';
 import {uiLocale, chineseText} from "./i18n.js";
+import {notifyLayoutPreview} from './mask_preview.js';
 const states=new WeakMap();
 const widget=node=>node.widgets?.find(w=>w.name==='scene_json');
 const linked=node=>node.inputs?.some(i=>i.name==='scene_json'&&i.link!=null);
@@ -92,7 +93,7 @@ function accept(node,data){
         ctx.fillStyle='white';ctx.font='bold 16px sans-serif';ctx.fillText(String(m.number),m.center[0]*c.width,m.center[1]*c.height);
     }
     s.status.textContent=label('Character slots: ','캐릭터 번호: ','人物番号: ')+s.masks.map(m=>m.number).join(', ');
-    node.graph?.setDirtyCanvas(true,true);
+    notifyLayoutPreview(node.graph);
 }
 function schedule(node){
     const s=states.get(node);if(!s)return;const snapshot=key(node);if(s.key===snapshot)return;
