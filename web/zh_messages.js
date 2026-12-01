@@ -443,6 +443,10 @@ export const zhMessages = {
     "在上方选择编号后拖动。角点或 −/+ 缩放矩形与遮罩。超出画布会裁剪，布局仅作大致引导。",
     "在上方選擇編號後拖動。角點或 −/+ 縮放矩形與遮罩。超出畫布會裁剪，佈局僅作大致引導。"
   ],
+  "Pose preview unavailable. Editing 2D fallback positions. Active pose masks take priority during generation.": [
+    "姿势预览不可用，正在编辑 2D 备用布局。生成时优先使用已启用的姿势遮罩。",
+    "姿勢預覽無法使用，正在編輯 2D 備用佈局。生成時優先使用已啟用的姿勢遮罩。"
+  ],
   "Mask is outside the canvas. Move it back, enlarge it, or reset placement.": [
     "遮罩位于画布外，请移回、放大或重置位置。",
     "遮罩位於畫布外，請移回、放大或重置位置。"

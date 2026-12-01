@@ -117,8 +117,7 @@ export function addPositionEditor(node, { collectSlots, editorSource = n => n, c
         if (storage) storage.value = JSON.stringify({...maskPlacements(node), [id]:value.map(v => Math.round(v * 10000) / 10000)});
     }
     function selected() { return collectSlots(node).slots.find(s => s.id === active); }
-    function locked() {
-        const data = collectSlots(node), slot = data.slots.find(s => s.id === active);
+    function locked(data = collectSlots(node), slot = data.slots.find(s => s.id === active)) {
         return data.unknown || !slot || slot.dynamic || (slot.masked && !slot.maskOriginal);
     }
     select.onchange = () => { finish(); active = Number(select.value); schedule(); };
@@ -142,11 +141,13 @@ export function addPositionEditor(node, { collectSlots, editorSource = n => n, c
         return [(event.clientX-rect.left)/rect.width, (event.clientY-rect.top)/rect.height];
     }
     canvas.onpointerdown = event => {
-        if (event.button !== 0 || locked()) return;
-        const s = selected(); if (!s) return;
+        if (event.button !== 0 || drag) return;
+        const layout = collectSlots(node), s = layout.slots.find(slot => slot.id === active);
+        if (locked(layout, s)) return;
         const p = position(event), b = bounds(s), rect = canvas.getBoundingClientRect();
         const resize = b && Math.hypot((p[0]-b[2])*rect.width,(p[1]-b[3])*rect.height) < 14;
-        begin(); dirty = true; drag = {slot:s,start:p,resize,pointer:event.pointerId};
+        begin(); dirty = true;
+        drag = {slot:s,start:p,resize,pointer:event.pointerId,posePending:layout.posePending};
         canvas.setPointerCapture(event.pointerId); event.preventDefault();
         if (!s.masked && s.geometry === "point") { setFields(s.id,{x:clamp(p[0],0,1),y:clamp(p[1],0,1)}); changed(); }
     };
@@ -172,7 +173,11 @@ export function addPositionEditor(node, { collectSlots, editorSource = n => n, c
     function schedule() { if (!frame && !disposed) frame = requestAnimationFrame(() => { frame = 0; refresh(); }); }
     function refresh() {
         if (disposed) return;
-        const {slots,unknown,cameraPending} = collectSlots(node), centers = centersFor(slots);
+        const layout = collectSlots(node), {slots,unknown,cameraPending,posePending} = layout;
+        // Keep the displayed geometry stable until the pointer is released.
+        if (drag && (drag.posePending !== posePending ||
+            drag.slot.maskOriginal !== slots.find(s => s.id === drag.slot.id)?.maskOriginal)) return;
+        const centers = centersFor(slots);
         const count = Number(val(node,"character_count",2));
         const editable = slots.filter(s => s.id <= count);
         const kind = s => s.masked ? text("Mask","마스크","マスク") : s.geometry === "box" ? text("Box","박스","ボックス") : text("Point","포인트","点");
@@ -193,14 +198,15 @@ export function addPositionEditor(node, { collectSlots, editorSource = n => n, c
                 image.src=api.apiURL(`/view?${new URLSearchParams(descriptor)}`);
             }
         }
-        const selectedSlot=editable.find(s=>s.id===active), disabled=locked();
+        const selectedSlot=editable.find(s=>s.id===active), disabled=locked(layout,selectedSlot);
         smaller.disabled=larger.disabled=disabled || (!selectedSlot?.masked && selectedSlot?.geometry!=="box");
         buttons[1].disabled=disabled; select.disabled=!editable.length || !!drag;
         // Use the drawing/reference aspect rather than distort human shapes.
         const support=slots.find(s=>s.maskOriginal)?.maskOriginal;
         const aspect=support ? support.width/support.height : background ? background.naturalWidth/background.naturalHeight : 1;
         const width=512, height=Math.round(width/clamp(aspect,.25,4));
-        const stamp=JSON.stringify([slots.map(s=>[s.id,s.geometry,s.x,s.y,s.width,s.height,s.dynamic,s.kind,s.masked,maskId(s.maskSupport)]),unknown,cameraPending,active,disabled,!!background,width,height,language()]);
+        if (drag && canvas.height !== height) return;
+        const stamp=JSON.stringify([slots.map(s=>[s.id,s.geometry,s.x,s.y,s.width,s.height,s.dynamic,s.kind,s.masked,maskId(s.maskSupport)]),unknown,cameraPending,posePending,active,disabled,!!background,width,height,language()]);
         if (stamp===canvas.rsStamp) return;
         canvas.rsStamp=stamp; canvas.width=width; canvas.height=height;
         // Avoid object-fit letterboxing: events map directly onto the bitmap.
@@ -223,6 +229,10 @@ export function addPositionEditor(node, { collectSlots, editorSource = n => n, c
         });
         status.textContent=disabled ? text("Linked or unready values: edit the source or run the mask first.","연결값·미준비 마스크: 원본 입력을 조절하거나 마스크를 먼저 실행하세요.","接続値・未準備のマスク：元の入力を編集するか先に実行してください。") : text("Select a number above, then drag. Corner/−/+ resizes boxes and masks. Mask overflow is clipped; layout is approximate.","위에서 번호 선택 → 드래그로 이동. 모서리·−/+로 박스·마스크 크기 조절. 캔버스 밖 마스크는 잘리며 배치는 대략 유도합니다.","上で番号を選んでドラッグ。角・−/+で矩形・マスクを拡縮。外側のマスクは切り取り、配置は目安です。");
         if(selectedSlot?.masked && selectedSlot.maskSupport?.empty)status.textContent=text("Mask is outside the canvas. Move it back, enlarge it, or reset placement.","마스크가 캔버스 밖입니다. 안으로 옮기거나 확대·초기화하세요.","マスクがキャンバス外です。戻す・拡大・リセットしてください。");
+        if (posePending && !disabled && !selectedSlot?.masked) status.textContent += "\n" + text(
+            "Pose preview unavailable. Editing 2D fallback positions. Active pose masks take priority during generation.",
+            "포즈 미리보기를 사용할 수 없어 2D 대체 배치를 편집 중입니다. 생성할 때는 활성 포즈 마스크가 우선합니다.",
+            "ポーズのプレビューを利用できないため、2D代替配置を編集中です。生成時には有効なポーズマスクが優先されます。");
         if(cameraPending && !disabled) status.textContent += " " + text("Editing before camera; see Finalize for its result.","카메라 적용 전 배치입니다. 적용 결과는 최종 파이프에서 확인하세요.","カメラ適用前の配置です。結果は最終パイプで確認してください。");
     }
     const dom=node.addDOMWidget("rs_mc_position_editor","rs_mc_position_editor",root,{serialize:false,hideOnZoom:false});

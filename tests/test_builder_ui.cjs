@@ -2,6 +2,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
 let extension;
 const src=require("./ui_source.cjs")('web/character_builder.js').replace(/^import[^\n]*\n/gm,'').replaceAll('export function','function');
 const sandbox={queueMicrotask,poseSupports:node=>({masks:node.testPose??[],unknown:false}),maskPreview:node=>node.testMask??null,rememberMaskPreview(){},app:{registerExtension(e){extension=e;}}};vm.runInNewContext(src,sandbox);
+sandbox.pose3dSupports = node => ({masks: node.testPose ?? [], unknown: !node.testPose});
 const previewSandbox={app:{},api:{apiURL:s=>s},URLSearchParams};
 vm.runInNewContext(require("./ui_source.cjs")('web/mask_preview.js').replace(/^import[^\n]*\n/gm,'').replaceAll('export function','function'),previewSandbox);
 sandbox.placedSupport=previewSandbox.placedSupport;
@@ -119,7 +120,9 @@ function layoutSwitch(onFalse, onTrue, enabled = false) {
 const prompt = make('RSMultiCharacterPrompt', {character_count:2,character2_enable:false}, layoutSwitch(null,make('UnknownPipe',{})));
 const pose = make('RSMultiCharacterPoseMasks',{},prompt);pose.testPose=[mask.testMask];
 const usePose = layoutSwitch(prompt,pose);
-const useExternal = layoutSwitch(usePose,make('UnknownPipe',{}));
+const pose3d = make('RSMultiCharacterPose3D',{},usePose);
+const use3d = layoutSwitch(usePose,pose3d);
+const useExternal = layoutSwitch(use3d,make('UnknownPipe',{}));
 const fallback = make('RSMultiCharacterPosition',{character_count:2,character1_geometry:'box',character1_x:.35},useExternal);
 let preview = sandbox.collectEditorSlots(fallback);
 assert.equal(preview.unknown,false);
@@ -128,6 +131,29 @@ usePose.widgets[0].value=true;
 preview=sandbox.collectEditorSlots(fallback);
 assert.equal(preview.unknown,false);
 assert.equal(preview.slots[0].maskOriginal,mask.testMask);
+usePose.widgets[0].value=false;
+use3d.widgets[0].value=true;
+preview = sandbox.collectEditorSlots(fallback);
+assert.equal(preview.posePending,true);
+assert.equal(preview.unknown,false); // The pending silhouette does not lock local box coordinates.
+assert.deepEqual(Array.from(preview.slots,slot=>[slot.id,slot.geometry,slot.x,!!slot.masked]),[[1,'box',.35,false]]);
+const final = make('RSMultiCharacterFinalize',{},fallback);
+assert.equal(collectSlots(final).unknown,true);
+const camera = make('RSCameraControl',{layout_sync:'distance_and_roll'},fallback);
+fallback.getOutputNodes = () => [camera];
+preview = sandbox.collectEditorSlots(fallback);
+assert.equal(preview.posePending,true);
+assert.equal(preview.cameraPending,true);
+assert.equal(preview.unknown,false);
+delete fallback.getOutputNodes;
+fallback.widgets.find(widget=>widget.name==='character1_x').value=.55;
+pose3d.testPose=[mask.testMask];
+preview = sandbox.collectEditorSlots(fallback);
+assert.equal(preview.posePending,false);
+assert.equal(preview.slots[0].maskOriginal,mask.testMask);
+assert.equal(collectSlots(final).unknown,false);
+use3d.widgets[0].value=false;
+assert.equal(sandbox.collectEditorSlots(fallback).slots[0].x,.55); // Saved fallback survives mask preview.
 usePose.inputs[2].link=42;
 assert.equal(sandbox.collectEditorSlots(fallback).unknown,true);
 

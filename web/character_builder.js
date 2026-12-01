@@ -25,7 +25,7 @@ function collectState(node, seen = new Set()) {
     const chain = [];
     let seed = [];
     let seedCount = null, seedLastCount = 0, seedDraft = false;
-    let unknown = false, cameras = [], draft = true;
+    let unknown = false, posePending = false, cameras = [], draft = true;
     while (node && !seen.has(node)) {
         seen.add(node);
         const type = typeOf(node);
@@ -62,6 +62,7 @@ function collectState(node, seen = new Set()) {
             }
             const source = collectState(upstream, seen);
             unknown ||= source.unknown;
+            posePending ||= source.posePending;
             if (source.draft) {
                 seed = source.slots;
                 seedDraft = true;
@@ -80,6 +81,7 @@ function collectState(node, seen = new Set()) {
             const source = materialize(collectState(inputNode(node, "building_pipe"), seen));
             seed = finalizedSlots(source.slots);
             unknown ||= source.unknown;
+            posePending ||= source.posePending;
             draft = false;
             node = null;
             break;
@@ -127,7 +129,7 @@ function collectState(node, seen = new Set()) {
                 const slot=slots.get(id)??{id,enabled:true,kind:"character",geometry:"point",x:.5,y:.5,width:.4,height:.8};
                 slot.masked=true;slot.maskSupport=support;slot.poseOwned=true;slots.set(id,slot);
             });
-            unknown ||= pose.unknown;
+            posePending ||= pose.unknown;
             lastCount=Math.max(lastCount,...pose.masks.map((m,i)=>m.number??i+1));
             continue;
         }
@@ -163,7 +165,7 @@ function collectState(node, seen = new Set()) {
             slots.set(id,slot);
         }
     }
-    return {slots:[...slots.values()].sort((a,b)=>a.id-b.id),promptCount,lastCount,unknown,cameras,draft};
+    return {slots:[...slots.values()].sort((a,b)=>a.id-b.id),promptCount,lastCount,unknown,posePending,cameras,draft};
 }
 
 function finalizedSlots(slots) {
@@ -184,13 +186,14 @@ function materialize(state, applyCameras = true) {
         slots = camera.slots;
         unknown ||= camera.unknown;
     }
-    return {slots,unknown};
+    return {slots,unknown,posePending:state.posePending};
 }
 
 // A position editor changes pre-camera coordinates. The final diagram shows
 // the composed camera transform; no inverse transform or duplicate warp is saved.
 export function collectSlots(node, seen = new Set()) {
-    return materialize(collectState(node, seen), typeOf(node)!=="RSMultiCharacterPosition");
+    const {slots, unknown, posePending} = materialize(collectState(node, seen), typeOf(node)!=="RSMultiCharacterPosition");
+    return {slots, unknown:unknown || posePending};
 }
 
 // Follow a single assembly branch so Position can edit masks supplied later.

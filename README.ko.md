@@ -4,7 +4,7 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.19 한글](docs/release-1.1.19.md)**에서 2D 대체 배치의 박스 드래그와 좌표 입력 후 미리보기 갱신을 수정했습니다. RS Workspace는 한국어, 영어, 일본어, 중국어 간체와 번체를 지원합니다. 샘플러는 로컬 모델로 실행합니다.
+**[1.1.20 한글](docs/release-1.1.20.md)**에서는 3D 포즈 미리보기가 준비되기 전에도 2D 대체 배치의 박스를 드래그할 수 있습니다. RS Workspace는 한국어, 영어, 일본어, 중국어 간체와 번체를 지원합니다. 샘플러는 로컬 모델로 실행합니다.
 
 ## 워크플로 다운로드
 

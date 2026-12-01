@@ -4,7 +4,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [詳細文件](docs/README.md) · [更新記錄](CHANGELOG.md) · [釋出版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
-**[1.1.19 Hangeul](docs/release-1.1.19.md)** 修正了 2D 備用配置中的框拖曳及輸入座標後的預覽更新。使用本機模型，無需安裝 RS NovelAI 擴充套件或提供 API 金鑰。
+**[1.1.20 Hangeul](docs/release-1.1.20.md)** 在 3D 姿勢預覽就緒前也能拖曳 2D 備用配置框。使用本機模型，無需安裝 RS NovelAI 擴充套件或提供 API 金鑰。
 
 ## 下載工作流
 

@@ -4,7 +4,7 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.19 Hangeul](docs/release-1.1.19.md)** で、2D代替配置のボックス移動と座標入力時のプレビュー更新を修正しました。ローカルモデルで動作し、RS NovelAI拡張やAPIキーは不要です。
+**[1.1.20 Hangeul](docs/release-1.1.20.md)** では、3Dポーズのプレビューが準備できる前でも、2D代替配置のボックスをドラッグできます。ローカルモデルで動作し、RS NovelAI拡張やAPIキーは不要です。
 
 ## ワークフローのダウンロード
 
