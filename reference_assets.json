@@ -39,6 +39,14 @@
     "subdir": "anima_snapref",
     "sha256": "8a22fc28d060447544eda283b36efe2dcdbad7422cbc0b8d42828d55a8a61ab4"
   },
+  "anima_snapref_v2s": {
+    "repo": "0ppxnhximxr/snapref-v2s",
+    "revision": "90e62257e732583d7cd6bde2b3eb7fad716cf9c9",
+    "file": "snapref_v2s_pre1.safetensors",
+    "folder": "ipadapter",
+    "subdir": "anima_snapref_v2s",
+    "sha256": "95f91797827cbf5efd86e29fac5b2646df1505d46acb20f913877b3c9a429609"
+  },
   "anima_adapter": {
     "repo": "LuciferTC/Anima-IP-Adapter",
     "revision": "99e9c351c9f00bdd188b5added0066a80d3b1de6",

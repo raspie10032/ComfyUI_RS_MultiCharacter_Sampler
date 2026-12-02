@@ -41,6 +41,12 @@ class RoleRoutingTests(unittest.TestCase):
         self.assertFalse(hasattr(obj.groups, 'cells'))
         self.assertEqual([g.tolist() for g in obj.groups], [[0, 1], [2, 3]])
 
+    def test_role_kv_rejects_fp16_inference_even_on_cached_grid(self):
+        obj = object.__new__(runtime.RoleKVRuntime)
+        obj.grid = (1, 1)
+        with self.assertRaisesRegex(ValueError, 'requires BF16 or FP32 inference'):
+            obj.prepare_grid(SimpleNamespace(patch_spatial=2), torch.zeros(1, 16, 1, 2, 2, dtype=torch.float16))
+
     def test_cfg_keeps_reference_banks_out_of_negative(self):
         obj = object.__new__(runtime.RoleKVRuntime)
         obj.grid = (1, 1); obj.banks = object()
@@ -70,6 +76,50 @@ class RoleRoutingTests(unittest.TestCase):
         actual = obj.attention(q, k, v, groups, q.new_zeros(4, 4), [1, 0], 0)
         torch.testing.assert_close(actual[0], torch.zeros_like(actual[0]))
         torch.testing.assert_close(actual[1].flatten(), torch.tensor([2/5, 3/4.5, 5/5.5, 0.]))
+
+    def test_snapref_mix_reads_style_once_in_every_cell_at_the_selected_depth(self):
+        module = importlib.import_module(package + '.anima_snapref')
+        obj = module.SnapRefRuntime(
+            [(0, SimpleNamespace(character_id=2, mode='char', strength=1.)),
+             (1, SimpleNamespace(character_id=4, mode='cs', strength=.5)),
+             (None, SimpleNamespace(mode='style', strength=.5))],
+            {}, None, Path('snapref_v2s_pre1.safetensors'), 2, {})
+        groups = routing.token_groups(torch.tensor([[[1., 0., 1., 0.]], [[0., 1., 1., 0.]]]), 1, 4, boxes=True)
+        q = k = v = torch.zeros(2, 4, 1, 1)
+        obj.banks = {slot: [(torch.zeros(1, 1, 1, 1), torch.full((1, 1, 1, 1), value))] * 11
+                     for slot, value in ((0, 2.), (1, 6.), (None, 8.))}
+        obj.style_start = 10
+        self.assertEqual(obj.audit['slots'], {'2': 'char', '4': 'cs'})
+        for block, expected in [(9, [2/5, 3/4.5, 5/5.5, 0.]), (10, [6/5.5, 7/5, 9/6, 4/4.5])]:
+            actual = obj.attention(q, k, v, groups, q.new_zeros(4, 4), [0, 1], block)
+            torch.testing.assert_close(actual[0].flatten(), torch.tensor(expected))
+            torch.testing.assert_close(actual[1], torch.zeros_like(actual[1]))
+
+    def test_snapref_style_branch_runs_only_in_style_prefill(self):
+        module = importlib.import_module(package + '.anima_snapref')
+        obj = module.SnapRefRuntime([], {}, None, Path('adapter'), 1, {})
+        linear = torch.nn.Linear(1, 1, bias=False)
+        linear.weight.data.zero_()
+        ref = [torch.ones(1, 1), torch.ones(1, 1), 2.]
+        style = [torch.ones(1, 1), torch.ones(1, 1), 3.]
+        obj.weights = {'ref': [(linear, ref, style)], 'tgt': [(linear, ref, None)]}
+        for stream, mode, expected in [('ref', 'char', 2.), ('ref', 'style', 5.), ('tgt', None, 2.)]:
+            with obj.lora(stream, mode=mode):
+                self.assertEqual(linear(torch.ones(1, 1)).item(), expected)
+            self.assertEqual(linear(torch.ones(1, 1)).item(), 0.)
+
+    def test_snapref_style_survives_builder_roundtrip_and_can_be_cleared(self):
+        image = torch.zeros(1, 32, 64, 3)
+        style_node = reference.RSAnimaSnapRefStyle()
+        styled, = style_node.apply(image)
+        prompts, = builder.RSMultiCharacterPrompt().apply(character_count=1, building_pipe=styled, character1='adult woman')
+        pipe = builder.finalize(prompts)
+        self.assertIs(pipe.snapref_style, styled.snapref_style)
+        self.assertEqual(pipe.snapref_style.mode, 'style')
+        self.assertIsNone(pipe.characters[0].reference)
+        cleared, = style_node.apply(None, strength=0., building_pipe=pipe)
+        self.assertIsNone(builder.finalize(cleared).snapref_style)
+        self.assertIsNotNone(pipe.snapref_style)
 
     def test_exception_restores_model_forward_and_releases_caches(self):
         obj = object.__new__(runtime.RoleKVRuntime)

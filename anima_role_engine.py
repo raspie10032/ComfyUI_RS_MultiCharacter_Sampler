@@ -12,15 +12,21 @@ from .anima_role_native import NativeEngine
 from .routing import route_cross, token_groups, sdpa
 
 
-def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths):
+def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths,*,shared=None):
     """Generated tokens can read only their own reference banks before softmax.
 
     q/k/v use [B,token,head,dim]. Cache banks use upstream [B,head,token,dim].
-    Non-overlap reads one bank; overlap reads all owners; background none.
+    Non-overlap reads one bank; overlap reads all owners; background has no owner.
+    A shared bank, when supplied, is read once by every query cell.
     Variable reference lengths are supported without generating reference Q.
     """
     if len(cache_banks)!=len(groups) or len(strengths)!=len(groups):
         raise ValueError('Exactly one cache entry and strength per region required')
+    shared_slot = (len(groups),) if shared is not None else ()
+    if shared is not None:
+        pair, strength = shared
+        cache_banks = [*cache_banks, pair]
+        strengths = [*strengths, strength]
     out=q.new_empty(q.shape[:2]+(q.shape[2]*q.shape[3],))
     cells=getattr(groups,'cells',None)
     if cells is None:cells=[((i,),ids) for i,ids in enumerate(groups)]
@@ -31,7 +37,7 @@ def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths):
         # Broadcast a single row across all query tokens in this region.
         bias_rows = 1 if target_bias is None else len(ids)
         bias=[q.new_zeros((bias_rows,k.shape[1])) if target_bias is None else target_bias[ids]]
-        for slot in owners:
+        for slot in (*owners, *shared_slot):
             pair=cache_banks[slot]
             strength=strengths[slot]
             if pair is None or strength==0:continue

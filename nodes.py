@@ -153,6 +153,9 @@ class RSMultiCharacterSampler:
             family = flux_kind
         else:
             raise ValueError("Connect Anima, SD1.5 base, SDXL base, Krea2, MOSS-Image or native FLUX.1/2/3. FLUX Fill/Control, SD2, Refiner, inpainting and instruct-pix2pix models need different inputs and are unsupported here.")
+        snap_style = character_pipe.snapref_style
+        if snap_style is not None and family != 'Anima':
+            raise ValueError('RS SnapRef Style Reference requires an Anima 2B or 2.9B model.')
         from .anima_pose_control import validate_model_patches
         from .pose_pipe import append_pose_actions, apply_pipe_pose, incompatible_pose_references
         pose_control = validate_model_patches(model, family)
@@ -205,6 +208,7 @@ class RSMultiCharacterSampler:
                 if c.reference is not None and c.reference.strength > 0]
         role_refs = [(i, ref) for i, ref in refs if isinstance(ref, RoleKVImageReference)]
         snap_refs = [(i, ref) for i, ref in refs if isinstance(ref, SnapRefImageReference)]
+        use_snapref = bool(snap_refs or snap_style is not None)
         moss_snap_refs = [(i, ref) for i, ref in refs if isinstance(ref, MossSnapRefImageReference)]
         v2_refs = [(i, ref) for i, ref in refs if isinstance(ref, FrameV2ImageReference)]
         if moss_snap_refs and (family != 'MOSS' or len(moss_snap_refs) != len(refs)):
@@ -212,9 +216,11 @@ class RSMultiCharacterSampler:
         if family in ('Krea2', 'MOSS') and (role_refs or snap_refs or v2_refs):
             raise ValueError(f'Choose anima_method=reference_frame on the numbered Image Reference nodes for {family}. / '
                              f'{family} 이미지 참조는 각 번호의 Image Reference에서 anima_method를 reference_frame으로 설정하세요.')
-        if snap_refs and (family != 'Anima' or PLAN in model.model_options or len(snap_refs) != len(refs)):
+        if use_snapref and (family != 'Anima' or PLAN in model.model_options or len(snap_refs) != len(refs)):
             raise ValueError('SnapRef requires Anima and SnapRef on all active references. Disconnect the reference-frame adapter.')
-        if snap_refs or v2_refs:
+        if snap_style is not None and model.get_wrappers(WrappersMP.DIFFUSION_MODEL, 'snapref'):
+            raise ValueError('Disconnect the standalone SnapRef MODEL node to use the RS SnapRef Style Reference.')
+        if use_snapref or v2_refs:
             if family != 'Anima':
                 raise ValueError('Choose Anima to use SnapRef or Reference Frame v2.')
             base_block_indices(len(model.get_model_object('diffusion_model').blocks))
@@ -242,7 +248,7 @@ class RSMultiCharacterSampler:
             if any(c.body_part_strength > 0 and c.body_parts for c in pipe.characters):
                 raise ValueError('Role K/V does not apply body-part name guidance yet. Set body-part strength to 0; masks remain usable. / '
                                  'Role K/V는 부위 이름 유도를 아직 지원하지 않습니다. 부위 강도를 0으로 두세요. 마스크는 사용할 수 있습니다.')
-        if family == 'Anima' and refs and not (role_refs or snap_refs):
+        if family == 'Anima' and refs and not (role_refs or use_snapref):
             from .reference_assets import frame_adapter, _verified_adapter
             model = model.clone()
             pipe = replace(pipe, characters=tuple(replace(c, reference=FrameImageReference(
@@ -298,7 +304,7 @@ class RSMultiCharacterSampler:
             slots = [i for i, region in enumerate(pipe.regions)
                      if isinstance(region, TextRegion) and has_hangul(region.text)]
             if slots:
-                if role_refs or snap_refs:
+                if role_refs or use_snapref:
                     raise ValueError("Korean text boxes use precision LoRA. Choose Reference Frame instead of Role K/V or SnapRef.")
                 korean = KoreanTextRegions(model, clip, korean_text_pack, 1., slots)
         loras = (RegionalLoras(model, clip, pipe.regions)
@@ -490,13 +496,14 @@ class RSMultiCharacterSampler:
                 # claiming the sampler's normal strength schedule was applied.
                 routing.mode = 'weighted_static'
                 routing.initial_spatial_separation = routing.late_spatial_separation = 0.
-            if snap_refs:
+            if use_snapref:
                 from .anima_role_kv import encode_role_references
                 from .anima_snapref import SnapRefRuntime
                 from .reference_assets import _verified_adapter
-                path = _verified_adapter('anima_snapref', unique_id)
-                latents = encode_role_references(snap_refs, vae, work.get_model_object('process_latent_in'))
-                routing.snapref_runtime = SnapRefRuntime(snap_refs, latents, encode('')[0], path, len(masks), audit)
+                path = _verified_adapter('anima_snapref_v2s' if snap_style is not None else 'anima_snapref', unique_id)
+                snap_inputs = snap_refs if snap_style is None else [*snap_refs, (None, snap_style)]
+                latents = encode_role_references(snap_inputs, vae, work.get_model_object('process_latent_in'))
+                routing.snapref_runtime = SnapRefRuntime(snap_inputs, latents, encode('')[0], path, len(masks), audit)
             work.add_wrapper_with_key(WrappersMP.SAMPLER_SAMPLE, "rs_multicharacter", routing.sample)
             work.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, "rs_multicharacter", routing.forward)
         elif family in ("SD1.5", "SDXL"):
@@ -525,7 +532,7 @@ class RSMultiCharacterSampler:
             if role_refs and loras.execution['effective'] == 'precision':
                 raise ValueError('This character LoRA needs precision hooks, unsupported by Role K/V. / '
                                  '이 LoRA는 정밀 적용이 필요합니다. 참조 방식을 reference_frame으로 바꿔 주세요.')
-            if snap_refs and loras.execution['effective'] == 'precision':
+            if use_snapref and loras.execution['effective'] == 'precision':
                 raise ValueError('SnapRef requires an adapter compatible with Normal or Token application. / '
                                  'SnapRef와 캐릭터 LoRA를 함께 쓸 때는 일반 또는 토큰 적용과 호환되는 어댑터를 선택해 주세요.')
             if moss_snap_refs and loras.execution['effective'] == 'precision':
@@ -541,10 +548,13 @@ class RSMultiCharacterSampler:
             from .reference_assets import _verified_adapter
             process = work.get_model_object('process_latent_in')
             prepared = [Reference.encode(slot, ref, vae, process) for slot, ref in moss_snap_refs]
-            if active_refs := [ref for ref in prepared if ref is not None]:
-                path = _verified_adapter('moss_snapref', unique_id)
-                MossSnapRefRuntime(work.get_model_object('diffusion_model'), active_refs, path,
-                                   masks, boxes, audit, token_lora=getattr(routing, 'token_lora', None)).install(work)
+            active_refs = [ref for ref in prepared if ref is not None]
+            if not active_refs:
+                raise ValueError('SnapRef Moss has no visible reference tokens. Keep more of the reference image by reducing the mask. / '
+                                 'SnapRef Moss에서 참조할 영역이 없습니다. 이미지가 더 많이 보이도록 마스크를 줄여 주세요.')
+            path = _verified_adapter('moss_snapref', unique_id)
+            MossSnapRefRuntime(work.get_model_object('diffusion_model'), active_refs, path,
+                               masks, boxes, audit, token_lora=getattr(routing, 'token_lora', None)).install(work)
         if frame_plan is not None:
             if frame_plan.backend == 'asymmetric_v2':
                 frame_runtime.model_patcher = work
@@ -552,7 +562,7 @@ class RSMultiCharacterSampler:
         if role_refs:
             work.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, 'rs_anima_role_kv', role_runtime.forward)
         boost_fallback = None
-        if family == 'Anima' and (frame_plan or role_refs or snap_refs or pose_control or reference_plan or pose is not None):
+        if family == 'Anima' and (frame_plan or role_refs or use_snapref or pose_control or reference_plan or pose is not None):
             boost_fallback = 'reference or pose control is active'
         elif (family == 'Anima' and audit['lora_application']['effective'] == 'precision'
               and getattr(work, 'is_dynamic', lambda: False)()):
@@ -628,10 +638,7 @@ class RSMultiCharacterSampler:
         assets = graph_assets(workflow_prompt, unique_id)
         record = build_record(pipe, settings, assets, centers, audit, engine=family.lower()+"-spatial-alpha-1")
         record["rs_multicharacter"]["lora_application"] = audit["lora_application"]
-        enriched = CharacterPipe(pipe.characters, prompt, negative_prompt, prompt_syntax,
-            json.dumps(record["rs_multicharacter"], ensure_ascii=True), text_regions=pipe.text_regions,
-            lora_application_mode=lora_application_mode, interaction_json=pipe.interaction_json,
-            character_syntax=pipe.character_syntax, nai_settings_json=pipe.nai_settings_json)
+        enriched = replace(pipe, generation_json=json.dumps(record["rs_multicharacter"], ensure_ascii=True))
         summary = {**record, "auto_layout_groups": moved, "cross_attention_calls": audit["cross_calls"],
                    "self_attention_calls": audit["self_calls"], "restored_forwards": audit["restored_forwards"], "routing_audit": audit}
         ui = {"text": [f"{len(pipe.characters)} characters + {len(pipe.text_regions)} text regions · seed {settings['seed']} · {family}"]}
@@ -677,15 +684,17 @@ class RSMultiCharacterSampler:
         if 'moss_snapref' in audit:
             slots = ', '.join(str(i) for i in audit['moss_snapref']['slots'])
             ui["text"].append(f"SnapRef Moss PRE1 · slots {slots}")
-        elif moss_snap_refs:
-            ui["text"].append("SnapRef Moss PRE1 · no visible reference pixels")
-        elif any(c.reference is not None and c.reference.strength > 0 for c in pipe.characters):
+        elif refs and not use_snapref:
             ui["text"].append("Experimental image reference: supported, not recommended. / 이미지 참조: 실험적 지원, 권장하지 않음. / 画像参照: 実験的対応・非推奨。")
         if role_refs:
             ui['text'].append('Role K/V: balanced regional routing; normal isolation strength schedules are not applied. / '
                               'Role K/V: 균형 영역 제어를 사용하며 기존 강도·경계 스케줄은 적용하지 않습니다.')
-        if snap_refs:
-            ui['text'].append('SnapRef v2a: ' + ', '.join(f'{i+1} ({ref.mode})' for i, ref in snap_refs))
+        if snap_style is not None:
+            label = 'Mix' if snap_refs else 'Style'
+            ui['text'].append(f'SnapRef v2s PRE1 {label} · shared style {snap_style.strength:g}'
+                              + (f' · character slots {", ".join(str(ref.character_id) for _, ref in snap_refs)}' if snap_refs else ''))
+        elif snap_refs:
+            ui['text'].append('SnapRef v2a: ' + ', '.join(f'{ref.character_id} ({ref.mode})' for _, ref in snap_refs))
         if autosave:
             folder, filename, counter, subfolder, _ = folder_paths.get_save_image_path(
                 "RS_MultiCharacter/RS_MC", folder_paths.get_output_directory(), settings["width"], settings["height"])

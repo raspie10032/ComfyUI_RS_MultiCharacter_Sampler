@@ -100,6 +100,7 @@ class CharacterPipe:
 
     nai_settings_json: str | None = field(default=None, kw_only=True)
     pose3d_json: str | None = field(default=None, kw_only=True)
+    snapref_style: object = field(default=None, kw_only=True, repr=False, compare=False)
 
     def __len__(self):
         return len(self.characters)

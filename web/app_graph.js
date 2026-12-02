@@ -183,6 +183,7 @@ export class Workspace {
             .map(i => this.node(`ref${i}`))
             .filter(ref => widget(ref, 'enabled')?.value !== false && Number(widget(ref, 'strength')?.value ?? 1) > 0);
     }
+    supportsSnapRefStyle() { return ['anima', 'anima29'].includes(this.model?.profile); }
     issues(t = workspaceText) {
         if (!this.model) return [t('chooseInstalled')];
         const errors = modelMissingMessages(this.model, t), cap = this.model.capabilities;
@@ -194,6 +195,12 @@ export class Workspace {
         }
         const activeRefs = this.activeReferences();
         const methods = activeRefs.map(ref => widget(ref, 'anima_method')?.value ?? 'reference_frame');
+        const style = this.node('snapref_style');
+        const usesStyle = this.supportsSnapRefStyle() && this.state.snaprefStyle &&
+            widget(style, 'enabled')?.value !== false && Number(widget(style, 'strength')?.value ?? 0) > 0;
+        if (usesStyle && methods.some(method => !['snapref', 'snapref_char'].includes(method))) {
+            errors.push(t('matchSnapRefStyle'));
+        }
         const mossRefs = this.model.profile === 'moss'
             ? activeRefs.filter(ref => widget(ref, 'moss_method')?.value === 'snapref_moss').length : 0;
         const refs = activeRefs.length > 0;
@@ -281,6 +288,11 @@ export class Workspace {
                 }
             }
             chain(ref);
+        }
+        if (this.supportsSnapRefStyle() && this.state.snaprefStyle) {
+            const style = this.node('snapref_style', 'RSAnimaSnapRefStyle');
+            connect(this.node('snapref_style_image', 'LoadImage'), 0, style, 'image');
+            chain(style);
         }
         connect(pipe, 0, this.node('finalize'), 'building_pipe');
         const sampler = this.sample();

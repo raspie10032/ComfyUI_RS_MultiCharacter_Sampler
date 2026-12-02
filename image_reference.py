@@ -6,7 +6,6 @@ selected family creates only its own encoder and releases it after preparation.
 """
 from dataclasses import dataclass, field
 import hashlib
-import json
 import math
 
 import numpy as np
@@ -22,7 +21,7 @@ class ImageReference:
     size: tuple
     resolution: int
     strength: float
-    character_id: int = 1
+    character_id: int | None = 1
 
     @property
     def source(self):
@@ -74,6 +73,52 @@ def anima_method_input():
                    'Reference Frame v2 uses the rank-64 asymmetric adapter.'})
 
 
+def reference_pixels(value, resolution):
+    if (not isinstance(value, torch.Tensor) or value.ndim != 4 or value.shape[0] != 1
+            or value.shape[-1] < 3 or min(value.shape[1:3]) < 1 or not torch.isfinite(value).all()):
+        raise ValueError('Connect one valid RGB image per reference. / 참조마다 RGB 이미지 한 장을 연결해 주세요.')
+    data = (value[0, :, :, :3].detach().cpu().clamp(0, 1).numpy() * 255).astype(np.uint8)
+    fitted, _ = prepare_reference(Image.fromarray(data), resolution, square_padding=False)
+    return fitted.tobytes(), fitted.size
+
+
+def validate_reference_controls(resolution, strength, enabled):
+    validate_reference_size(resolution)
+    if (type(enabled) is not bool or isinstance(strength, bool) or not isinstance(strength, (int, float))
+            or not math.isfinite(strength) or not 0 <= strength <= 2):
+        raise ValueError('Reference strength must be 0–2 and enabled must be on/off.')
+
+
+class RSAnimaSnapRefStyle:
+    @classmethod
+    def INPUT_TYPES(cls):
+        from .character_builder import BUILD_PIPE_TYPE
+        return {'required': {
+            'image': ('IMAGE', {'tooltip': 'One image whose drawing style should apply across the canvas.'}),
+            'resolution': reference_size_input(),
+            'strength': ('FLOAT', {'default': .8, 'min': 0., 'max': 2., 'step': .05}),
+            'enabled': ('BOOLEAN', {'default': True}),
+        }, 'optional': {'building_pipe': (BUILD_PIPE_TYPE,)}}
+
+    RETURN_TYPES = ('RS_MC_BUILD_PIPE',)
+    RETURN_NAMES = ('building_pipe',)
+    FUNCTION = 'apply'
+    CATEGORY = 'RS MultiCharacter/Experimental'
+    EXPERIMENTAL = True
+    DESCRIPTION = ('SnapRef v2s PRE1 style across the Anima canvas. Pair with numbered Image Reference nodes '
+                   'set to snapref_char or snapref for independent character references. Connect before Finalize.')
+
+    def apply(self, image, resolution=384, strength=.8, enabled=True, building_pipe=None):
+        from dataclasses import replace
+        from .character_builder import BuildPipe
+        validate_reference_controls(resolution, strength, enabled)
+        ref = None
+        if enabled and strength > 0:
+            ref = SnapRefImageReference(*reference_pixels(image, resolution), resolution, float(strength),
+                                        character_id=None, mode='style')
+        return (replace(building_pipe or BuildPipe(), snapref_style=ref),)
+
+
 class RSMultiCharacterReference:
     @classmethod
     def INPUT_TYPES(cls):
@@ -106,22 +151,15 @@ class RSMultiCharacterReference:
               anima_method='reference_frame', pose_image=None, moss_method='native_edit', moss_fidelity=1.,
               reference_mask=None):
         from .character_builder import update_slot
-        validate_reference_size(resolution)
+        validate_reference_controls(resolution, strength, enabled)
         if anima_method not in ANIMA_REFERENCE_METHODS:
             raise ValueError('Choose a supported Anima reference method.')
         if moss_method not in ('native_edit', 'snapref_moss'):
             raise ValueError('Choose native_edit or snapref_moss for MOSS image references.')
-        if type(enabled) is not bool or isinstance(strength, bool) or not isinstance(strength, (int, float)) or not math.isfinite(strength) or not 0 <= strength <= 2:
-            raise ValueError('Reference strength must be 0–2 and enabled must be on/off.')
         ref = None
         if enabled and strength > 0:
             def pixels(value):
-                if (not isinstance(value, torch.Tensor) or value.ndim != 4 or value.shape[0] != 1
-                        or value.shape[-1] < 3 or min(value.shape[1:3]) < 1 or not torch.isfinite(value).all()):
-                    raise ValueError('Connect one valid RGB image per reference. / 참조마다 RGB 이미지 한 장을 연결해 주세요.')
-                data = (value[0, :, :, :3].detach().cpu().clamp(0, 1).numpy() * 255).astype(np.uint8)
-                fitted, _ = prepare_reference(Image.fromarray(data), resolution, square_padding=False)
-                return fitted.tobytes(), fitted.size, resolution, float(strength), character_id
+                return (*reference_pixels(value, resolution), resolution, float(strength), character_id)
 
             if pose_image is not None and anima_method != 'role_kv_v3':
                 raise ValueError('Choose role_kv_v3 to use pose_image.')

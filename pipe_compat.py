@@ -101,7 +101,7 @@ def building_pipe(value):
                 region_mask=character.region_mask, body_parts=character.body_parts,
                 body_part_strength=character.body_part_strength, reference=character.reference))
     return BuildPipe(tuple(slots), len(slots), source.lora_application_mode,
-                     source.interaction_json, source)
+                     source.interaction_json, source, snapref_style=source.snapref_style)
 
 
 def shared_pipe_inputs(cls):

@@ -295,6 +295,14 @@ function characters(parent) {
     el('p', t('characterHint'), parent, 'rs-app-hint');
     field(workspace.node('prompt'), 'character_count', parent, t('regionCount'));
     const loras = workspace.node('loras'); field(loras, 'lora_application_mode', parent, t('loraMode'));
+    if (workspace.supportsSnapRefStyle()) {
+        const box = section(t('snapRefStyle'), parent);
+        toggle('snaprefStyle', t('useSnapRefStyle'), box);
+        if (workspace.state.snaprefStyle) {
+            referenceImage(workspace.node('snapref_style_image'), t('referenceImage'), box);
+            fields(workspace.node('snapref_style'), box, ['resolution','strength']);
+        }
+    }
     for (let i = 1; i <= workspace.count(); i++) {
         const box = section(t('region', {number: i}), parent), prompt = workspace.node('prompt');
         field(prompt, `character${i}_enable`, box, t('enabled')); field(prompt, `character${i}_kind`, box, t('regionKind'));

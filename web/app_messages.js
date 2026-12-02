@@ -129,6 +129,8 @@ const messages = {
     literalText: ["Text to render", "넣을 글자", "画像に描く文字", "要绘制的文字", "要繪製的文字"],
     characterPrompt: ["Character prompt", "캐릭터 프롬프트", "キャラクターのプロンプト", "角色提示词", "角色提示詞"],
     useReference: ["Use reference image", "참조 이미지 사용", "参照画像を使う", "使用参考图", "使用參考圖"],
+    snapRefStyle: ["SnapRef v2s PRE1", "SnapRef v2s PRE1", "SnapRef v2s PRE1", "SnapRef v2s PRE1", "SnapRef v2s PRE1"],
+    useSnapRefStyle: ["Use shared style reference", "공통 그림체 참조 사용", "共通の画風参照を使う", "使用全局画风参考", "使用全域畫風參考"],
     referenceImage: ["Reference image", "참조 이미지", "参照画像", "参考图", "參考圖"],
     usePose: ["Use pose image", "포즈 이미지 사용", "ポーズ画像を使う", "使用姿势图", "使用姿勢圖"],
     poseImage: ["Pose image", "포즈 이미지", "ポーズ画像", "姿势图", "姿勢圖"],
@@ -303,6 +305,13 @@ const messages = {
     mossNativeEdit: ["Native Edit", "기존 MOSS 편집 참조", "MOSS 編集参照", "MOSS 编辑参考", "MOSS 編輯參考"],
     snaprefMoss: ["SnapRef Moss PRE1", "SnapRef Moss PRE1", "SnapRef Moss PRE1", "SnapRef Moss PRE1", "SnapRef Moss PRE1"],
     snaprefFidelity: ["Reference fidelity", "참조 충실도", "参照忠実度", "参考保真度", "參考保真度"],
+    matchSnapRefStyle: [
+        "With a shared style reference, set every active character reference to snapref_char or snapref.",
+        "공통 그림체 참조를 쓸 때는 사용 중인 캐릭터 참조를 모두 snapref_char 또는 snapref로 맞추세요.",
+        "共通の画風参照を使う場合は、有効なキャラクター参照をすべて snapref_char または snapref にしてください。",
+        "使用全局画风参考时，请将所有启用的角色参考设为 snapref_char 或 snapref。",
+        "使用全域畫風參考時，請將所有啟用的角色參考設為 snapref_char 或 snapref。",
+    ],
     matchMossReferences: [
         "Set all active MOSS references to the same method.",
         "사용 중인 MOSS 참조의 방식을 모두 같게 설정하세요.",

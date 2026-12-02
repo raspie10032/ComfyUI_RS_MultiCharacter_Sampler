@@ -4,7 +4,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
-**[1.1.29 Hangeul](docs/release-1.1.29.md)** 可使用 SAM 3D Body 将本地图像文件夹导入为个人 3D 场景预设。节点内含 800 个 G/S 级预设，可同时随机选择姿势与镜头。 [3D 场景预设与文件夹导入指南](docs/pose3d-presets.zh-CN.md)
+**[1.1.30 Hangeul](docs/release-1.1.30.md)** 支持 Anima 2B 和 2.9B 的 **SnapRef v2s PRE1**。一张画风参考图可应用于整张画布，也可与各编号的角色参考图一起使用。[设置与用法](docs/image-reference.md#snapref-v2s-pre1-style-and-mix)
 
 ## 下载工作流
 

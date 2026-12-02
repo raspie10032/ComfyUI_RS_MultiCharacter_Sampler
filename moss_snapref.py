@@ -176,10 +176,10 @@ class MossSnapRefRuntime:
     def forward(self, executor, x, timestep, context, transformer_options=None, **kwargs):
         options = transformer_options or {}
         kinds = options.get('cond_or_uncond') or [0]
-        if 0 not in kinds and all(ref.fidelity == 1. for ref in self.refs):
-            return executor(x, timestep, context, options, **kwargs)
         if kwargs.get('ref_kv') is not None or kwargs.get('ref_latents'):
             raise ValueError('SnapRef Moss cannot share a sampler with native MOSS reference latents.')
+        if 0 not in kinds and all(ref.fidelity == 1. for ref in self.refs):
+            return executor(x, timestep, context, options, **kwargs)
         if len(kinds) > x.shape[0] or x.shape[0] % len(kinds):
             raise ValueError('SnapRef Moss received an unsupported CFG batch layout.')
         if self.device_weights is None or self.device_weights[:2] != (x.device, x.dtype):
@@ -188,7 +188,7 @@ class MossSnapRefRuntime:
         shift = context.shape[1] + options.get('rope_options', {}).get('shift_t', 0.)
         self.rotate_keys(shift)
         h, w = x.shape[-2:]
-        key = (h, w, x.device)
+        key = (h, w, x.device, x.dtype)
         if key not in self.groups_by_grid:
             groups = token_groups(self.masks, h, w, x.device, boxes=self.boxes)
             # Overlapping boxes average the residuals of their owners. Background reads no bank.

@@ -57,8 +57,8 @@ def incompatible_pose_references(model, pipe, family):
         compatible = family == 'MOSS' and all(isinstance(ref, MossSnapRefImageReference) for ref in active)
         return frame is not None or (bool(active) and not compatible) or bool(model.model_options.get('rs_native_reference'))
     if frame is not None:
-        return frame.backend != 'asymmetric_v2' or any(isinstance(ref, (RoleKVImageReference, SnapRefImageReference))
-                                                       for ref in active)
+        return (pipe.snapref_style is not None or frame.backend != 'asymmetric_v2'
+                or any(isinstance(ref, (RoleKVImageReference, SnapRefImageReference)) for ref in active))
     return not (not active or all(isinstance(ref, SnapRefImageReference) for ref in active)
                 or all(isinstance(ref, FrameV2ImageReference) for ref in active))
 

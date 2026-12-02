@@ -4,7 +4,7 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.29 Hangeul](docs/release-1.1.29.md)** imports a local folder of images as personal 3D scene presets with SAM 3D Body. The node comes with 800 editable G/S scenes and seeded random pose and camera selection. [3D scene presets and folder import guide](docs/pose3d-presets.md)
+**[1.1.30 Hangeul](docs/release-1.1.30.md)** adds **SnapRef v2s PRE1** for Anima 2B and 2.9B. A shared style image can guide the full canvas on its own or alongside numbered character references. [Setup and usage](docs/image-reference.md#snapref-v2s-pre1-style-and-mix)
 
 ## Download a workflow
 

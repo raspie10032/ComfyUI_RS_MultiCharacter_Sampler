@@ -1696,6 +1696,27 @@
       }
     }
   },
+  "RSAnimaSnapRefStyle": {
+    "display_name": "RS SnapRef 畫風參考（Anima · 實驗性）",
+    "description": "將一張參考圖的畫風套用至 Anima 的整個畫面。角色參考請選擇 snapref_char 或 snapref，再完成管線。",
+    "inputs": {
+      "image": {
+        "name": "畫風參考圖"
+      },
+      "resolution": {
+        "name": "參考解析度"
+      },
+      "strength": {
+        "name": "畫風強度"
+      },
+      "enabled": {
+        "name": "使用畫風參考"
+      },
+      "building_pipe": {
+        "name": "組裝管線"
+      }
+    }
+  },
   "RSMultiCharacterReference": {
     "display_name": "RS 角色影像參考（實驗性）",
     "description": "實驗性支援，不推薦使用。為每個編號連線一張參考圖，再彙總管線並生成。不同模型的還原程度不同，優先推薦角色 LoRA。儲存後設資料不包含參考圖；細節修復不使用此功能。",

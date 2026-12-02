@@ -75,6 +75,10 @@ def build_record(pipe, settings, assets, centers, audit, engine="anima-spatial-a
                                      if type(c.reference).__name__ == 'MossSnapRefImageReference' else {}),
                                   **({"method": "anima_reference_frame"} if type(c.reference).__name__ == 'FrameImageReference' else {})}
                                  for c in pipe.characters if c.reference is not None],
+            **({"snapref_style_reference": {"resolution": pipe.snapref_style.resolution,
+                                           "strength": pipe.snapref_style.strength,
+                                           "source": pipe.snapref_style.source}}
+               if pipe.snapref_style is not None else {}),
             **({"anima_reference_frame": dict(audit['anima_reference_frame'])}
                if 'anima_reference_frame' in audit else {}),
             **({"anima_role_kv": dict(audit['anima_role_kv'])} if 'anima_role_kv' in audit else {}),

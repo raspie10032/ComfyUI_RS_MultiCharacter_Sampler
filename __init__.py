@@ -12,7 +12,7 @@ from .detailer import RSMultiCharacterDetailer
 from .detector_bundle import RSMultiCharacterDetectionLoader
 from .wd_tagger import RSMultiCharacterTaggerLoader
 from .mask_drawing import RSMultiCharacterMaskDraw
-from .image_reference import RSMultiCharacterReference
+from .image_reference import RSMultiCharacterReference, RSAnimaSnapRefStyle
 from .camera_control import RSCameraControl, RSAtelierSphereCameraControl, RSAnimaCameraMultiLoRA, RSUnifiedCameraControl
 from .progressive import RSMultiCharacterProgressiveSampler
 from .anima_ref_frame import RSAnimaReferenceAdapter, RSAnimaCharacterReference
@@ -35,6 +35,7 @@ NODE_CLASS_MAPPINGS = {
     "RSMultiCharacterPoseMasks": RSMultiCharacterPoseMasks,
     "RSMultiCharacterInteraction": RSMultiCharacterInteraction,
     "RSMultiCharacterReference": RSMultiCharacterReference,
+    "RSAnimaSnapRefStyle": RSAnimaSnapRefStyle,
     "RSMultiCharacterPrompt": RSMultiCharacterPrompt,
     "RSMultiCharacterLoRA": RSMultiCharacterLoRA,
     "RSMultiCharacterPosition": RSMultiCharacterPosition,
@@ -64,6 +65,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "RSMultiCharacterPoseMasks": "RS OpenPose Masks (Experimental)",
     "RSMultiCharacterInteraction": "RS Character Interaction",
     "RSMultiCharacterReference": "RS Image Reference (Experimental · Not Recommended)",
+    "RSAnimaSnapRefStyle": "RS SnapRef Style Reference (Anima · Experimental)",
     "RSMultiCharacterPrompt": "RS Character Prompt",
     "RSMultiCharacterLoRA": "RS Character LoRA",
     "RSMultiCharacterPosition": "RS Character Position",
@@ -86,6 +88,6 @@ for node_class in NODE_CLASS_MAPPINGS.values():
     shared_pipe_inputs(node_class)
 
 WEB_DIRECTORY = "./web"
-__version__ = "1.1.29"
+__version__ = "1.1.30"
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

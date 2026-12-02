@@ -1696,6 +1696,27 @@
       }
     }
   },
+  "RSAnimaSnapRefStyle": {
+    "display_name": "RS SnapRef 画风参考（Anima · 实验性）",
+    "description": "将一张参考图的画风应用于 Anima 的整个画面。角色参考请选择 snapref_char 或 snapref，然后完成管线。",
+    "inputs": {
+      "image": {
+        "name": "画风参考图"
+      },
+      "resolution": {
+        "name": "参考分辨率"
+      },
+      "strength": {
+        "name": "画风强度"
+      },
+      "enabled": {
+        "name": "使用画风参考"
+      },
+      "building_pipe": {
+        "name": "构建管线"
+      }
+    }
+  },
   "RSMultiCharacterReference": {
     "display_name": "RS 角色图像参考（实验性）",
     "description": "实验性支持，不推荐使用。为每个编号连接一张参考图，再汇总管线并生成。不同模型的还原程度不同，优先推荐角色 LoRA。保存元数据不包含参考图；细节修复不使用此功能。",

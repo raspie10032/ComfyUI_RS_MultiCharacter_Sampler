@@ -89,6 +89,18 @@ Anima target blocks to preserve LLLite and routes numbered banks by region.
 The weight file pinned in `reference_assets.json` uses the
 [CircleStone Labs Non-Commercial License v1.2](https://huggingface.co/0ppxnhximxr/snapref-v2a/blob/e6d6a21e4d56faae4454a1cc9bfd065d87358bf2/LICENSE.md).
 
+## SnapRef v2s PRE1 Mix
+
+Thanks to the SnapRef author for sharing Mix. The RS implementation follows the
+reference-side Style branch and Mix depth schedule from
+[ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef/tree/50403066f6f157a65457a4a9d872d6491cc3d276/comfyui_nodes/snapref)
+(Apache-2.0, text in `ANIMA-REF-ADAPTER-LICENSE`) and adds numbered character
+ownership with a shared style bank. [Original announcement](https://arca.live/b/aiart/190994608)
+
+The pinned v2s PRE1 weights are downloaded separately from
+[the upstream model repository](https://huggingface.co/0ppxnhximxr/snapref-v2s/tree/90e62257e732583d7cd6bde2b3eb7fad716cf9c9)
+under the [CircleStone Labs Non-Commercial License v1.2](https://huggingface.co/0ppxnhximxr/snapref-v2s/blob/90e62257e732583d7cd6bde2b3eb7fad716cf9c9/LICENSE.md).
+
 ## Character LoRA token routing
 
 **Larve_X** shared attention-based dynamic token routing for character LoRAs in

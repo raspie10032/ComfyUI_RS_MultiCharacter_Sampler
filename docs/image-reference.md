@@ -50,6 +50,31 @@ quality on 2.9B depends on how well the 2B-trained weights transfer. Use the
 numbered image input for each character to keep the adapter's K/V bank assigned
 to that slot.
 
+### SnapRef v2s PRE1 Style and Mix
+
+Thanks to the SnapRef author for sharing Mix. RS extends it to give each
+numbered character its own reference while one style image guides the entire
+canvas. [Original post](https://arca.live/b/aiart/190994608) · [Upstream Mix guide](https://github.com/ArcAnima/SnapRef/blob/50403066f6f157a65457a4a9d872d6491cc3d276/README.md#mix-a-character-picture-and-a-style-picture)
+
+1. Set each numbered **RS Image Reference** to `snapref_char` to transfer the
+   character's appearance. Choose `snapref` to also bring in that image's style.
+2. Connect **RS SnapRef Style Reference (Anima)** anywhere on the building pipe
+   before **Finalize**. Give it one style image and set its own **Strength**.
+   In RS Workspace, use **Characters → SnapRef v2s PRE1 → Use shared style reference**.
+3. Queue **RS MultiCharacter Sampler** or **RS Progressive Resolution Sampler**.
+   Style alone can also be used with characters described by prompts. Set style
+   strength to 0 or turn it off to use the original SnapRef v2a route for any
+   remaining SnapRef character references.
+
+Mix reads numbered references in their own regions and reads the shared style
+across the full canvas, including the background. Both use positive CFG.
+Mixed style attention starts at zero-based block 10 on Anima 2B and block 14
+on 2.9B. Style alone is read from the first block. Use compatible character
+LoRAs in Normal or Token mode. If the style image contains a person, details
+from that person can carry over. Mix is experimental.
+The [v2s PRE1 weights](https://huggingface.co/0ppxnhximxr/snapref-v2s) load on
+first use and carry the CircleStone Labs non-commercial license.
+
 ## Model-specific paths
 
 Install `requirements-reference.txt` using ComfyUI's Python and restart. Weight
@@ -102,6 +127,13 @@ Krea 2는 Identity Edit v2, FLUX는 네이티브 참조**를 사용합니다. An
 모델 어댑터 노드를 연결하지 않아도 전용 가중치를 자동으로 준비합니다.
 **FLUX.1은 Kontext 체크포인트를 직접 선택**하세요. 일반 Dev/Schnell이 자동으로
 Kontext가 되는 것은 아닙니다.
+
+**Anima의 SnapRef v2s Mix.** Mix를 공개해 주신 원작자에게 감사드립니다.
+원글의 기능을 RS에서 번호별 캐릭터와 공통 그림체를 따로 참조하도록 확장했습니다.
+번호별 **이미지 참조**를 `snapref_char`로 두고, **RS SnapRef 그림체 참조**에
+그림체 이미지 한 장을 연결한 뒤 **파이프 완성**으로 이어 주세요.
+Workspace에서는 **캐릭터 → SnapRef v2s PRE1 → 공통 그림체 참조 사용**을 켭니다.
+그림체 강도는 캐릭터 강도와 독립적으로 조절할 수 있습니다. [공개 원문](https://arca.live/b/aiart/190994608)
 
 **MOSS-Image Base에서 SnapRef Moss PRE1 사용하기.** 번호별 이미지 참조 노드의
 `moss_method`를 모두 `snapref_moss`로 맞춥니다. MOSS 편집·참조 API가 있는

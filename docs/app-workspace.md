@@ -51,6 +51,9 @@ For the full Korean walkthrough, see [앱 사용 가이드](app-workspace.ko.md)
 - **Characters:** numbered STRING prompts, character/text choice, per-character
   LoRA and image references. With Role Ref KV v3, use the optional pose image
   selector in the same slot. Inactive slots remain saved but do not execute.
+  In Anima, **SnapRef v2s PRE1 → Use shared style reference** adds one style image
+  for the canvas. Choose `snapref_char` for each numbered appearance reference.
+  [SnapRef Style and Mix](image-reference.md#snapref-v2s-pre1-style-and-mix)
 - **Wildcards:** search installed TXT files, insert `__name__` into common,
   negative or active character prompts, and preview the expansion for the
   current generation seed. `{A|B}`, nested files and wildcard filename matching

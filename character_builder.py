@@ -46,6 +46,7 @@ class BuildPipe:
     camera_settings: tuple = ()
     pose3d_masks: tuple = ()
     pose3d_json: str | None = None
+    snapref_style: object = field(default=None, repr=False)
 
     def rs_defer_camera(self, options):
         """A global view applies after slot assembly, independent of role order."""
@@ -132,7 +133,7 @@ def finalize(pipe, *, apply_cameras=True):
         result = CharacterPipe(tuple(chars), text_regions=tuple(texts), lora_application_mode=pipe.lora_application_mode,
                                interaction_json=pipe.interaction_json)
     result = replace(result, pose3d_json=pipe.pose3d_json if pipe.pose3d_json is not None else
-                     source.pose3d_json if source is not None else None)
+                     source.pose3d_json if source is not None else None, snapref_style=pipe.snapref_style)
     if apply_cameras and pipe.camera_settings:
         from .camera_control import RSCameraControl
         for settings in pipe.camera_settings:

@@ -1094,6 +1094,27 @@
       }
     }
   },
+  "RSAnimaSnapRefStyle": {
+    "display_name": "RS SnapRef 画風参照 (Anima・実験的)",
+    "description": "参照画像の画風を Anima の画面全体に適用します。キャラクター別の参照には snapref_char または snapref を選び、パイプを完成させてください。",
+    "inputs": {
+      "image": {
+        "name": "画風画像"
+      },
+      "resolution": {
+        "name": "参照解像度"
+      },
+      "strength": {
+        "name": "画風の強さ"
+      },
+      "enabled": {
+        "name": "画風参照を使う"
+      },
+      "building_pipe": {
+        "name": "組み立てパイプ"
+      }
+    }
+  },
   "RSMultiCharacterReference": {
     "display_name": "RS キャラクター画像参照 · 実験的",
     "description": "実験的対応・非推奨。番号ごとに画像1枚を接続し、パイプを完成して生成します。モデルにより再現品質が異なるため、キャラクターLoRAを推奨します。参照画像は保存メタデータに含まれず、Detailerには適用されません。",

@@ -55,18 +55,20 @@ class RoleKVRuntime:
     def prepare_grid(self, net, x):
         """Called before RS installs temporary per-character LoRA forwards."""
         grid = tuple(n // net.patch_spatial for n in x.shape[-2:])
+        if x.dtype not in (torch.bfloat16, torch.float32):
+            raise ValueError('Role K/V requires BF16 or FP32 inference. / Role K/V의 연산 정밀도를 BF16 또는 FP32로 설정해 주세요.')
         if self.grid == grid:
             return
         check_interrupted()
         from .anima_role_engine import RegionalRoleEngine
         if self.engine is None:
-            import comfy.utils
-            state = comfy.utils.load_torch_file(str(self.adapter_path), safe_load=True)
             if any(
                     block.self_attn.q_proj.weight.dtype not in (torch.bfloat16, torch.float32)
                     for block in net.blocks):
                 raise ValueError('Role K/V currently requires native Anima Base BF16/FP32. / '
                                  'Role K/V는 현재 Anima Base BF16·FP32만 지원합니다.')
+            import comfy.utils
+            state = comfy.utils.load_torch_file(str(self.adapter_path), safe_load=True)
             strengths = [0.] * len(self.routing.masks)
             for slot, ref in self.refs:
                 strengths[slot] = ref.strength
