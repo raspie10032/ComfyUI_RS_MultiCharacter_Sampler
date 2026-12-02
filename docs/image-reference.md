@@ -68,6 +68,9 @@ Model licenses are separate. Sources and revisions are in `reference_assets.json
 
 Thanks to **Thomas_Shelby** for releasing SnapRef Moss PRE1. RS integrates the upstream adapter with numbered regional references, character LoRAs in Token mode and MOSS color/depth pose guidance. [Original release post](https://arca.live/b/aiart/190909611) · [Upstream SnapRef project](https://github.com/ArcAnima/SnapRef) · [Third-party notice](../THIRD_PARTY_NOTICES.md#snapref-moss-pre1)
 
+SnapRef Moss requires a ComfyUI core with the MOSS edit/reference APIs. The
+integration was tested on ComfyUI 0.46.0.
+
 SnapRef Moss accepts `regional` and `moss_native` layouts. The native layout
 takes box or mask regions. It can also use the MOSS color/depth 3D pose adapter.
 The MOSS `native_edit` method uses `regional`.
@@ -101,7 +104,8 @@ Krea 2는 Identity Edit v2, FLUX는 네이티브 참조**를 사용합니다. An
 Kontext가 되는 것은 아닙니다.
 
 **MOSS-Image Base에서 SnapRef Moss PRE1 사용하기.** 번호별 이미지 참조 노드의
-`moss_method`를 모두 `snapref_moss`로 맞춥니다. Flux2 VAE가 필요하며, 첫 실행에
+`moss_method`를 모두 `snapref_moss`로 맞춥니다. MOSS 편집·참조 API가 있는
+ComfyUI 코어(0.46.0에서 검증)와 Flux2 VAE가 필요하며, 첫 실행에
 PRE1 BF16 가중치를 확인하고 필요하면 내려받습니다. `moss_fidelity` 기본값은 1입니다.
 낮추면 옷 같은 세부 특징에 프롬프트가 더 영향을 줄 수 있습니다. 투명 PNG는
 Load Image의 MASK를 `reference_mask`에 연결하면 흰 부분이 참조에서 빠집니다.
