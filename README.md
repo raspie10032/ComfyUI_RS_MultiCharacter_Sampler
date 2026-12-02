@@ -40,6 +40,8 @@ RS Workspace follows the ComfyUI language setting. Menus, mask tools and workspa
 
 **Camera reference:** [Anima camera-tag helper](https://arca.live/b/aiart/179423561) / `ComfyUI-KR-Camera-Control` (credits `ComfyUI_bsk_UI` / 灰暗x). [Reference scope and notices](THIRD_PARTY_NOTICES.md#camera-control-references).
 
+Thanks to **Larve_X** for sharing the Krea 2 character LoRA token-routing method and **Thomas_Shelby** for releasing SnapRef Moss PRE1. [Krea 2 original post](https://arca.live/b/aiart/190906450) · [SnapRef Moss original post](https://arca.live/b/aiart/190909611)
+
 **3D placement and pose guidance (experimental).** Connect **RS 3D Pose Masks** before **Finalize** in the character pipe. The editor projects silhouettes into numbered character regions. With `pose_control=auto`, the sampler can also apply a learned pose adapter on Anima 2B (LLLite), Krea 2 Turbo (body keypoints) and MOSS-Image SFT (person colors and depth). Use `masks_only` to keep just the placement regions. This is also the fallback on models without a matching pose adapter, including Anima 2.9B and SDXL. [3D setup and limits](docs/pose3d.md#experimental-pose-adapter-path)
 
 - Write a shared scene and separate character prompts, with up to **10 character/text regions**.

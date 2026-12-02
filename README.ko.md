@@ -42,6 +42,8 @@ RS Workspace의 메뉴와 마스크 편집 도구, 상태 메시지는 ComfyUI �
 
 **카메라 참고 출처:** [Anima 카메라 태그 도우미](https://arca.live/b/aiart/179423561) / `ComfyUI-KR-Camera-Control` (원본 표기: `ComfyUI_bsk_UI` / 灰暗x). [참고 범위·출처 안내](THIRD_PARTY_NOTICES.md#camera-control-references).
 
+Krea 2 캐릭터 LoRA의 토큰 라우팅 방식을 공유해 주신 **Larve_X**님과 SnapRef Moss PRE1을 공개해 주신 **Thomas_Shelby**님께 감사드립니다. [Krea 2 원문](https://arca.live/b/aiart/190906450) · [SnapRef Moss 원문](https://arca.live/b/aiart/190909611)
+
 **3D 배치와 자세 유도(실험).** 캐릭터 파이프의 **최종 캐릭터 파이프** 앞에 **3D 포즈 마스크**를 연결합니다. 3D 편집기의 인물 실루엣이 번호별 영역으로 들어갑니다. `pose_control=auto`에서는 Anima 2B(LLLite), Krea 2 Turbo(관절 키포인트), MOSS-Image SFT(인물별 색상·깊이)에 맞는 자세 어댑터도 적용할 수 있습니다. `masks_only`를 선택하거나 Anima 2.9B·SDXL처럼 대응 어댑터가 없는 모델을 쓰면 실루엣을 배치 영역으로 사용합니다. [3D 포즈 연결법과 제약](docs/pose3d.md#experimental-pose-adapter-path)
 
 **이미지 → 3D(실험).** 3D 포즈 노드에 한 명이 나온 이미지를 끌어다 놓으면 자세를 추정해 편집기를 엽니다. 그룹 편집기에서는 선택 인물만 교체합니다. 최초 사용 시 SAM 3D Body(2.83GB, 별도 SAM License)를 받습니다. [이미지에서 자세 가져오기](docs/pose3d.md#import-another-image-while-editing)

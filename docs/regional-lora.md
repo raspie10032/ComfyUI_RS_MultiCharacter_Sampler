@@ -13,6 +13,8 @@ The Detailer continues to apply the matched character's adapter separately for e
 
 ### Token application
 
+Thanks to **Larve_X**, creator of the Krea 2 node **Krea2 Separated Character Lora - Dalcefo**, for sharing the attention-based character LoRA routing method. RS integrates the idea with numbered character regions and extends it to compatible layers across model families. The benchmarks below measure the RS integration. [Original post and node download](https://arca.live/b/aiart/190906450) · [Third-party notice](../THIRD_PARTY_NOTICES.md#character-lora-token-routing)
+
 Token uses the existing RS regional layout. On image projections, the computed mask
 sets the maximum influence of each slot. The sampler estimates relative caption
 affinity on up to four attention heads before regional key restriction, then scales
@@ -47,8 +49,7 @@ after the first step. All modes used the same sampling settings within each mode
 | FLUX.1 | 8 | 7.90 s | Uses Precision | 5.19 s |
 | FLUX.2 Klein 9B | 4 | 2.31 s | Uses Precision | 1.15 s |
 
-These timings apply to the listed checkpoints and adapter combinations. See
-the [original Krea 2 token routing experiment](https://arca.live/b/aiart/190906450).
+These timings apply to the listed checkpoints and adapter combinations.
 
 ### Accuracy across 100 matched prompts and seeds
 

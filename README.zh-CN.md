@@ -35,6 +35,8 @@ RS Workspace 会跟随 ComfyUI 的语言设置。菜单、遮罩编辑工具和�
 
 **相机功能参考：** [Anima 相机标签辅助](https://arca.live/b/aiart/179423561) / `ComfyUI-KR-Camera-Control`（原始署名：`ComfyUI_bsk_UI` / 灰暗x）。[参考范围与来源说明](THIRD_PARTY_NOTICES.md#camera-control-references)。
 
+感谢 **Larve_X** 分享 Krea 2 角色 LoRA 的词元路由方法，也感谢 **Thomas_Shelby** 发布 SnapRef Moss PRE1。[Krea 2 原帖](https://arca.live/b/aiart/190906450) · [SnapRef Moss 原帖](https://arca.live/b/aiart/190909611)
+
 **3D 布局与姿态引导（实验）。** 3D 编辑器将各人物的轮廓投影为编号区域。使用 `pose_control=auto` 时，采样器还可在 Anima 2B（LLLite）、Krea 2 Turbo（人体关键点）和 MOSS-Image SFT（人物颜色与深度）上应用对应的姿态适配器。选择 `masks_only` 或使用 Anima 2.9B、SDXL 等无对应适配器的模型时，仅使用人物区域。 [3D 姿态设置与限制](docs/pose3d.md#experimental-pose-adapter-path)
 
 **图像 → 3D（实验）:** 将单人图像拖入3D姿态节点，自动估计并打开编辑器。保留半身图像的比例和裁剪范围。群组编辑时只替换选中人物。首次下载SAM 3D Body（2.83GB，单独SAM License）。[用法](docs/pose3d.md#import-another-image-while-editing)。

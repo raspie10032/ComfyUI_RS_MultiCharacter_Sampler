@@ -66,6 +66,8 @@ Model licenses are separate. Sources and revisions are in `reference_assets.json
 | **SDXL / Illustrious** | Existing SDXL IP-Adapter Plus | Unchanged backend; fixed encoder grid. Clothing and colors can drift. |
 | **MOSS** | `native_edit` or `snapref_moss` | Choose `snapref_moss` on all active numbered references to use [SnapRef Moss PRE1](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-PRE1) with MOSS-Image Base and the Flux2 VAE. The verified PRE1 BF16 adapter is downloaded on first use. |
 
+Thanks to **Thomas_Shelby** for releasing SnapRef Moss PRE1. RS integrates the upstream adapter with numbered regional references, character LoRAs in Token mode and MOSS color/depth pose guidance. [Original release post](https://arca.live/b/aiart/190909611) · [Upstream SnapRef project](https://github.com/ArcAnima/SnapRef) · [Third-party notice](../THIRD_PARTY_NOTICES.md#snapref-moss-pre1)
+
 SnapRef Moss accepts `regional` and `moss_native` layouts. The native layout
 takes box or mask regions. It can also use the MOSS color/depth 3D pose adapter.
 The MOSS `native_edit` method uses `regional`.
@@ -105,6 +107,8 @@ PRE1 BF16 가중치를 확인하고 필요하면 내려받습니다. `moss_fidel
 Load Image의 MASK를 `reference_mask`에 연결하면 흰 부분이 참조에서 빠집니다.
 RS Workspace는 이 마스크를 자동으로 연결합니다. MOSS 색상·깊이 3D 포즈와
 함께 쓰거나, `regional`로 번호별 참조를 적용할 수 있습니다.
+
+SnapRef Moss PRE1을 공개해 주신 **Thomas_Shelby**님께 감사드립니다. [공개 원문](https://arca.live/b/aiart/190909611) · [공식 SnapRef 프로젝트](https://github.com/ArcAnima/SnapRef)
 
 참조 번호는 프롬프트·위치·마스크·LoRA와 같게 맞추세요. 참조끼리 겹치면 특징이
 섞일 수 있습니다. 해상도는 긴 변 기준 64px 단위이며 모델에 따라 실제 내부 토큰

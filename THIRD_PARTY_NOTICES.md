@@ -89,7 +89,22 @@ Anima target blocks to preserve LLLite and routes numbered banks by region.
 The weight file pinned in `reference_assets.json` uses the
 [CircleStone Labs Non-Commercial License v1.2](https://huggingface.co/0ppxnhximxr/snapref-v2a/blob/e6d6a21e4d56faae4454a1cc9bfd065d87358bf2/LICENSE.md).
 
+## Character LoRA token routing
+
+**Larve_X** shared attention-based dynamic token routing for character LoRAs in
+the Krea 2 node **Krea2 Separated Character Lora - Dalcefo**.
+[Original post and node download](https://arca.live/b/aiart/190906450)
+
+The RS implementation in `token_lora.py` combines caption affinity with existing
+numbered RS region masks, weights adapter deltas before projection where applicable,
+and adds compatible routes for Anima, MOSS, SDXL and FLUX. The cross-model timing
+and accuracy measurements cover this RS implementation. [RS LoRA guide](docs/regional-lora.md#token-application)
+
 ## SnapRef Moss PRE1
+
+**Thomas_Shelby** announced SnapRef Moss PRE1 on Arca Live. The upstream project
+publishes the code as `ArcAnima/SnapRef` and the adapter weights as
+`0ppxnhximxr/SnapRef-Moss-PRE1`. [Original release post](https://arca.live/b/aiart/190909611)
 
 `moss_snapref.py` implements regional TA using the reference and target LoRA
 streams and cached-key rotation documented by
@@ -97,6 +112,10 @@ streams and cached-key rotation documented by
 The upstream code is Apache-2.0 (text in `ANIMA-REF-ADAPTER-LICENSE`).
 The separately downloaded [SnapRef Moss PRE1 weights](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-PRE1)
 are also published under Apache-2.0.
+
+RS adds numbered reference banks with region ownership and integrates the
+adapter with MOSS color/depth pose guidance and Token character LoRAs.
+[RS image reference guide](docs/image-reference.md#model-specific-paths)
 
 ## Anima asymmetric reference v2
 

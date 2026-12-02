@@ -35,6 +35,8 @@ RS Workspace は ComfyUI の言語設定に従います。メニュー、マス�
 
 **カメラ機能の参考元:** [Animaカメラタグ補助](https://arca.live/b/aiart/179423561) / `ComfyUI-KR-Camera-Control`（原典表記：`ComfyUI_bsk_UI` / 灰暗x）。[参考範囲とクレジット](THIRD_PARTY_NOTICES.md#camera-control-references)。
 
+Krea 2のキャラクターLoRAのトークンルーティング手法を共有した **Larve_X** さんと、SnapRef Moss PRE1を公開した **Thomas_Shelby** さんに感謝します。[Krea 2の原文](https://arca.live/b/aiart/190906450) · [SnapRef Mossの原文](https://arca.live/b/aiart/190909611)
+
 **3D配置とポーズ誘導（実験）。** 3Dエディターから人物ごとのシルエットを番号付き領域に投影します。`pose_control=auto` ではAnima 2B（LLLite）、Krea 2 Turbo（身体キーポイント）、MOSS-Image SFT（人物別の色と深度）に対応するポーズアダプターも使えます。`masks_only` を選ぶか、対応するアダプターがないAnima 2.9BやSDXLを使う場合は配置領域のみを使います。 [3Dポーズの設定と制限](docs/pose3d.md#experimental-pose-adapter-path)
 
 **画像 → 3D（実験）:** 3Dポーズノードに1人の画像をドロップすると、自動推定後にエディターが開きます。半身画像の比率と範囲を維持。グループ編集中は選択人物だけを置換します。初回にSAM 3D Body（2.83GB、別途SAM License）を取得。[使い方](docs/pose3d.md#import-another-image-while-editing)。
