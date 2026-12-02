@@ -128,6 +128,11 @@ export class Workspace {
         if (!this.state.modelId) return;
         const saved = Object.fromEntries(['sampler', 'progressive', 'loras', 'global_lora', 'camera', 'pose', 'detail', 'detectors', 'tagger'].map(role => [role,
             Object.fromEntries((this.node(role)?.widgets ?? []).filter(w => w.serialize !== false && !['button', 'rs_mc_display'].includes(w.type) && !(role === 'pose' && w.name === 'scene_json')).map(w => [w.name, cloneWorkflowData(w.value)]))]));
+        for (let i = 1; i <= 10; i++) {
+            const role = `ref${i}`;
+            const method = widget(this.node(role), 'moss_method');
+            if (method) saved[role] = {moss_method: method.value, moss_fidelity: widget(this.node(role), 'moss_fidelity')?.value ?? 1};
+        }
         saved.globalEnabled = !!this.state.globalLora;
         this.state.perModel[this.state.modelId] = saved;
     }
@@ -142,7 +147,14 @@ export class Workspace {
             setValue(this.node('global_lora'), 'strength_model', 1); setValue(this.node('global_lora'), 'strength_clip', 1);
             const loras = this.node('loras');
             for (let i = 1; i <= 10; i++) setValue(loras, `character${i}_lora`, 'None');
+            setValue(loras, 'lora_application_mode', 'precision');
             this.state.globalLora = false;
+        }
+        for (let i = 1; i <= 10; i++) {
+            const role = `ref${i}`, ref = this.node(role);
+            if (saved?.[role]) continue;
+            setValue(ref, 'moss_method', 'native_edit');
+            setValue(ref, 'moss_fidelity', 1);
         }
         if (saved) for (const [role, values] of Object.entries(saved)) for (const [key, value] of Object.entries(values)) if (this.node(role)) setValue(this.node(role), key, value);
         if (saved) this.state.globalLora = !!saved.globalEnabled;
@@ -170,22 +182,26 @@ export class Workspace {
                 if (!Object.values(drawing.layers ?? {}).some(layer => layer.strokes?.some(stroke => stroke.tool === 'brush' && stroke.points?.length))) errors.push(t('emptyMask'));
             } catch { errors.push(t('invalidMask')); }
         }
-        const methods = this.activeReferences()
-            .map(ref => widget(ref, 'anima_method')?.value ?? 'reference_frame');
-        const refs = methods.length > 0;
+        const activeRefs = this.activeReferences();
+        const methods = activeRefs.map(ref => widget(ref, 'anima_method')?.value ?? 'reference_frame');
+        const mossRefs = this.model.profile === 'moss'
+            ? activeRefs.filter(ref => widget(ref, 'moss_method')?.value === 'snapref_moss').length : 0;
+        const refs = activeRefs.length > 0;
         if (refs && !cap.reference) errors.push(t('unsupportedReference'));
         if (this.model.profile === 'anima29' && methods.includes('role_kv')) errors.push(t('legacyRoleKV'));
         const learnedPose = this.state.pose && widget(this.node('pose'), 'pose_control')?.value !== 'masks_only' && Number(widget(this.node('pose'), 'pose_strength')?.value ?? 1) > 0;
         const animaRefPose = this.model.profile === 'anima' &&
             (methods.every(method => ['snapref', 'snapref_char'].includes(method)) ||
              methods.every(method => method === 'reference_frame_v2'));
-        if (learnedPose && cap.pose && refs && !cap.pose_reference && !animaRefPose) {
+        const mossRefPose = mossRefs > 0 && mossRefs === activeRefs.length;
+        if (learnedPose && cap.pose && refs && !cap.pose_reference && !animaRefPose && !mossRefPose) {
             errors.push(cap.pose === 'scene_adapter'
                 ? t('keepReference', {family: cap.family})
                 : t('matchReferences', {family: cap.family}));
-        } else if (cap.pose === 'scene_adapter' && methods.some(method => method !== 'reference_frame')) {
+        } else if (!mossRefs && cap.pose === 'scene_adapter' && methods.some(method => method !== 'reference_frame')) {
             errors.push(t('referenceMethod', {family: cap.family}));
         }
+        if (mossRefs && mossRefs !== activeRefs.length) errors.push(t('matchMossReferences'));
         if (learnedPose && cap.pose && this.state.progressive && !cap.pose_progressive) errors.push(t('poseProgressive', {family: cap.family}));
         return errors;
     }
@@ -235,6 +251,15 @@ export class Workspace {
         for (let i = 1; i <= this.count(); i++) if (this.state.refs[i]) {
             const ref = this.node(`ref${i}`, 'RSMultiCharacterReference'), image = this.node(`image${i}`, 'LoadImage');
             setValue(ref, 'character_id', i); connect(image, 0, ref, 'image');
+            const maskInput = inputIndex(ref, 'reference_mask');
+            if (maskInput >= 0) {
+                const link = this.graph.links[ref.inputs[maskInput].link];
+                if (model.profile === 'moss' && widget(ref, 'moss_method')?.value === 'snapref_moss') {
+                    if (!link) connect(image, 1, ref, 'reference_mask');
+                } else if (link?.origin_id === image.id && link.origin_slot === 1) {
+                    disconnect(ref, 'reference_mask');
+                }
+            }
             const poseInput = inputIndex(ref, 'pose_image');
             if (poseInput >= 0) {
                 const poseRole = `referencePose${i}`, savedPose = this.node(poseRole);
@@ -251,7 +276,20 @@ export class Workspace {
         const sampler = this.sample();
         connect(...m, sampler, 'model'); connect(...c, sampler, 'clip'); connect(...vae, sampler, 'vae');
         connect(this.node('finalize'), 0, sampler, 'character_pipe');
-        setValue(sampler, 'layout_method', this.activeReferences().length ? 'regional' : cap.layout);
+        const refs = this.activeReferences();
+        const snapRefPose = model.profile === 'moss' && this.state.pose &&
+            widget(this.node('pose'), 'pose_control')?.value !== 'masks_only' &&
+            Number(widget(this.node('pose'), 'pose_strength')?.value ?? 1) > 0 &&
+            refs.every(ref => widget(ref, 'moss_method')?.value === 'snapref_moss');
+        const loras = this.node('loras'), prompt = this.node('prompt');
+        const mossToken = model.profile === 'moss' && widget(loras, 'lora_application_mode')?.value === 'token' &&
+            Array.from({length:this.count()}, (_, index) => index + 1).some(i => {
+                const file = widget(loras, `character${i}_lora`)?.value;
+                return widget(prompt, `character${i}_enable`)?.value !== false &&
+                    widget(prompt, `character${i}_kind`)?.value !== 'text' &&
+                    file && file !== 'None' && Number(widget(loras, `character${i}_lora_strength`)?.value);
+            });
+        setValue(sampler, 'layout_method', mossToken || (refs.length && !snapRefPose) ? 'regional' : cap.layout);
         let image = [sampler, 0];
         if (this.state.detail) {
             const firstDetail = !this.node('detail');

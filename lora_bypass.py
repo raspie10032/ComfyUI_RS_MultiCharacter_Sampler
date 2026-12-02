@@ -45,7 +45,7 @@ def prepare_bypass(model, weights):
     return prepare_weight_delta(model, weights)
 
 
-def _prepare_factor_bypass(model, weights, *, allow_text_adapter=False):
+def _prepare_factor_bypass(model, weights, *, allow_text_adapter=False, token_routing=False):
     """Return (plan, reason). Unsupported formats stay on native weight hooks.
 
     Validate the entire file before using it: applying only some of its patches via
@@ -63,7 +63,8 @@ def _prepare_factor_bypass(model, weights, *, allow_text_adapter=False):
     # Clone experiment: SDXL's ordinary linear adapters use the same factor
     # path; unsupported convolutional/extended patches retain native hooks.
     is_sdxl = isinstance(model.model, getattr(model_base, "SDXL", ()))
-    if not (is_flux or is_krea2 or is_packed or is_sdxl
+    is_dense_moss = token_routing and isinstance(model.model, getattr(model_base, "MOSSImage", ()))
+    if not (is_flux or is_krea2 or is_packed or is_sdxl or is_dense_moss
             or isinstance(model.model, getattr(model_base, "Anima", ()))):
         return None, "model_family"
     if getattr(model, "get_additional_models_with_key", lambda key: [])("multigpu"):
@@ -76,6 +77,14 @@ def _prepare_factor_bypass(model, weights, *, allow_text_adapter=False):
         return None, "core_without_bypass"
     if not weights:
         return None, "no_model_weights"
+    lokr_type = ()
+    if token_routing:
+        try:
+            from comfy.weight_adapter.lokr import LoKrAdapter
+        except ImportError:
+            pass
+        else:
+            lokr_type = LoKrAdapter
     layers, layer_paths = [], []
     for key, adapter in weights.items():
         # Diffusers FLUX Q/K/V factors address slices of a fused Linear layer.
@@ -89,18 +98,29 @@ def _prepare_factor_bypass(model, weights, *, allow_text_adapter=False):
                     or not all(type(v) is int for v in offset)
                     or offset[0] not in (0, 1) or offset[1] < 0 or offset[2] <= 0):
                 return None, "patch_offset"
-        if not isinstance(key, str) or not key.endswith(".weight") or type(adapter) is not LoRAAdapter:
+        is_lokr = type(adapter) is lokr_type
+        if not isinstance(key, str) or not key.endswith(".weight") or (type(adapter) is not LoRAAdapter and not is_lokr):
             return None, "patch_type"
         if not key.startswith("diffusion_model."):
             return None, "non_diffusion_layer"
         if "llm_adapter" in key and not allow_text_adapter:
             return None, "text_adapter"
         values = adapter.weights
-        if len(values) != 6 or any(v is not None for v in values[3:]):
-            return None, "extended_lora"
-        up, down, alpha = values[:3]
-        if not all(isinstance(v, torch.Tensor) and v.ndim == 2 and v.is_floating_point() for v in (up, down)):
-            return None, "factor_type"
+        if is_lokr:
+            from .token_lora import lokr_shape
+            factor_shape = lokr_shape(values)
+            if factor_shape is None:
+                return None, "extended_lokr"
+        else:
+            if len(values) != 6 or any(v is not None for v in values[3:]):
+                return None, "extended_lora"
+            up, down = values[:2]
+            if not all(isinstance(v, torch.Tensor) and v.ndim == 2 and v.is_floating_point() for v in (up, down)):
+                return None, "factor_type"
+            if up.shape[1] != down.shape[0] or down.shape[0] == 0:
+                return None, "factor_shape"
+            factor_shape = (up.shape[0], down.shape[1])
+        alpha = values[2]
         if alpha is not None and not isinstance(alpha, (int, float)):
             return None, "alpha_type"
         try:
@@ -133,14 +153,15 @@ def _prepare_factor_bypass(model, weights, *, allow_text_adapter=False):
             if start + length > shape[dim]:
                 return None, "patch_offset"
             shape[dim] = length
-        if (up.shape[1] != down.shape[0] or down.shape[0] == 0
-                or tuple(shape) != (up.shape[0], down.shape[1])):
+        if tuple(shape) != factor_shape:
             return None, "factor_shape"
         # A shallow copy shares the original CPU factors. Strength combinations
         # use this same adapter/GPU storage; only its scalar multiplier changes.
         local = copy.copy(adapter)
         local.rs_mc_full_shape = tuple(weight.shape)
+        local.rs_mc_is_lokr = is_lokr
         if offset is not None:
+            local.rs_mc_offset = offset
             local.h = partial(offset_delta, native_h=local.h, offset=offset)
         layers.append((module, local, adapter.weights))
         layer_paths.append(key[len("diffusion_model."):-len(".weight")])

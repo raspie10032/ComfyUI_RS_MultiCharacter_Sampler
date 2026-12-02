@@ -89,6 +89,15 @@ Anima target blocks to preserve LLLite and routes numbered banks by region.
 The weight file pinned in `reference_assets.json` uses the
 [CircleStone Labs Non-Commercial License v1.2](https://huggingface.co/0ppxnhximxr/snapref-v2a/blob/e6d6a21e4d56faae4454a1cc9bfd065d87358bf2/LICENSE.md).
 
+## SnapRef Moss PRE1
+
+`moss_snapref.py` implements regional TA using the reference and target LoRA
+streams and cached-key rotation documented by
+[ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef/tree/0e54128be708ce7a7450df55e9554f631c7c2c5c/comfyui_nodes/snapref_moss).
+The upstream code is Apache-2.0 (text in `ANIMA-REF-ADAPTER-LICENSE`).
+The separately downloaded [SnapRef Moss PRE1 weights](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-PRE1)
+are also published under Apache-2.0.
+
 ## Anima asymmetric reference v2
 
 The experimental `anima_ref_v2.py` implementation additionally adapts asymmetric

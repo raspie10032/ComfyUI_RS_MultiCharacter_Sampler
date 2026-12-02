@@ -71,7 +71,7 @@ Optional features have separate setup:
 | Feature | Setup |
 | --- | --- |
 | Local detailer | Install **ComfyUI-Impact-Pack** and **ComfyUI-Impact-Subpack** through Manager, then install `requirements-detailer.txt` with ComfyUI's Python. SAM is optional. Selected missing detector/tagger catalog models download when executed. |
-| Image references · experimental | Anima reference frames, Krea 2 Identity Edit v2 and native FLUX references (FLUX.1 needs Kontext); SD1.5/SDXL/MOSS keep their existing paths. Install `requirements-reference.txt`. Active references download weights; OFF/strength 0 loads none. [Backends and limits](docs/image-reference.md) |
+| Image references · experimental | Anima reference frames, Krea 2 Identity Edit v2 and native FLUX references (FLUX.1 needs Kontext), and SnapRef Moss PRE1 for MOSS-Image Base. Install `requirements-reference.txt`. Active references download weights; OFF/strength 0 loads none. [Backends and limits](docs/image-reference.md) |
 
 ## Start with a workflow
 
@@ -109,10 +109,11 @@ Krea 2 and MOSS regional support is experimental. MOSS uses ordinary ComfyUI CFG
 Choose each character's file and model/CLIP strengths in **RS Character LoRA**. A standard ComfyUI LoRA loader before the sampler applies a global LoRA. The checkpoint, adapter architecture and dimensions must match.
 
 - **Precision** is the default: independent predictions for each LoRA setting, with factor-only optimization where supported.
-- **Normal** shares layer calculations for supported Anima/SDXL linear LoRAs. Unsupported models/adapters automatically use Precision and report the reason. The modes can produce different character details.
+- **Normal** shares layer calculations for supported Anima/SDXL linear LoRAs using fixed region weights.
+- **Token** shares layer calculations and weights adapter deltas by caption attention within each RS region. It supports matching linear adapters on Krea 2, Anima, MOSS and SDXL, plus compatible FLUX layers. Unsupported combinations use Precision and report the reason in generation info. The choice can affect character detail and composition.
 - Supported static formats include **LoRA, LoCon/Tucker, DoRA, LoHa/DoHa, LoKr/DoKr, GLoRA, OFT/BOFT, IA³ and matching diff/set patches**. Packed INT8/FP8 paths include partial Q/K/V LoRA on MOSS. Complex adapters can cost more time and temporary memory.
 
-**GGUF:** connect the MODEL output of the separately installed **ComfyUI-GGUF** loader. Regional LoRAs preserve packed weights; FLUX uses Precision, including automatic fallback from Normal. See [setup and verified scope](docs/gguf-compatibility.md).
+**GGUF:** connect the MODEL output of the separately installed **ComfyUI-GGUF** loader. Regional LoRAs preserve packed weights. On FLUX, Normal falls back to Precision. See [setup and verified scope](docs/gguf-compatibility.md).
 
 **Native quantization:** packed FP8/INT8 regional LoRAs use the connected loader’s native operations across supported model families. Kernel availability and image quality depend on the quantized release, ComfyUI and GPU. See [formats, tests and limits](docs/quantization-compatibility.md).
 

@@ -651,9 +651,9 @@ export const zhMessages = {
     "文本编码器 LoRA 强度，0 为禁用。仅对含兼容编码器权重的 LoRA 有效。",
     "文字編碼器 LoRA 強度，0 為禁用。僅對含相容編碼器權重的 LoRA 有效。"
   ],
-  "Normal shares layers for speed; Precision computes each LoRA setting separately. See the panel below for support and fallback details.": [
-    "普通模式共享计算，精确模式按 LoRA 独立计算。支持范围及回退说明见下方面板。",
-    "普通模式共享計算，精確模式按 LoRA 獨立計算。支援範圍及回退說明見下方面板。"
+  "Precision computes each LoRA setting separately. Normal shares layers with fixed region weights. Token uses caption attention within each region.": [
+    "精确模式按 LoRA 设置独立计算。普通模式以固定区域权重共享计算。词元模式在各区域内使用提示词注意力。",
+    "精確模式按 LoRA 設定獨立計算。普通模式以固定區域權重共用計算。權杖模式在各區域內使用提示詞注意力。"
   ],
   "Point uses X/Y; Box uses a centered rectangle. Text requires a box, and boxes take priority in mixed layouts.": [
     "点使用 X/Y，矩形使用中心与宽高。文字必须用矩形，混合布局中矩形优先。",

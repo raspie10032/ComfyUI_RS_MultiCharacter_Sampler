@@ -71,12 +71,15 @@ def build_record(pipe, settings, assets, centers, audit, engine="anima-spatial-a
                                   **({"method": "anima_role_kv"} if type(c.reference).__name__ == 'RoleKVImageReference' else {}),
                                   **({"method": "anima_snapref", "mode": c.reference.mode}
                                      if type(c.reference).__name__ == 'SnapRefImageReference' else {}),
+                                  **({"method": "moss_snapref", "fidelity": c.reference.fidelity}
+                                     if type(c.reference).__name__ == 'MossSnapRefImageReference' else {}),
                                   **({"method": "anima_reference_frame"} if type(c.reference).__name__ == 'FrameImageReference' else {})}
                                  for c in pipe.characters if c.reference is not None],
             **({"anima_reference_frame": dict(audit['anima_reference_frame'])}
                if 'anima_reference_frame' in audit else {}),
             **({"anima_role_kv": dict(audit['anima_role_kv'])} if 'anima_role_kv' in audit else {}),
             **({"anima_snapref": dict(audit['anima_snapref'])} if 'anima_snapref' in audit else {}),
+            **({"moss_snapref": dict(audit['moss_snapref'])} if 'moss_snapref' in audit else {}),
             "lora_application_mode": pipe.lora_application_mode,
             "text_regions": text_region_records(pipe),
             **({"nai_context": object_json(pipe.nai_settings_json)} if pipe.nai_settings_json else {}),

@@ -1306,9 +1306,10 @@
         "name": "LoRA 套用模式",
         "options": {
           "normal": "一般套用",
-          "precision": "精確套用"
+          "precision": "精確套用",
+          "token": "權杖套用"
         },
-        "tooltip": "普通模式共享受支援的 Anima/SDXL 線性 LoRA 計算。精確模式按 LoRA 設定獨立預測，並保留低秩最佳化。預設精確模式，不保證品質更高。普通模式可能改變細節；不支援的模型或 LoRA 自動轉為精確模式並報告原因。應用到全部槽位。細節修復始終逐角色使用精確模式。"
+        "tooltip": "權杖模式共用模型計算，依區域內的角色提示詞注意力調整各圖像權杖的 LoRA 強度。一般使用固定區域權重，精細依 LoRA 設定獨立預測。不支援的組合會採用精細模式並記錄原因。細節修復採用精細模式。"
       }
     },
     "outputs": {
@@ -1691,6 +1692,22 @@
       },
       "pose_image": {
         "name": "姿勢圖像 (Role Ref KV v3)"
+      },
+      "moss_method": {
+        "name": "MOSS 參考方式",
+        "tooltip": "選擇 MOSS-Image 的參考方式。SnapRef Moss PRE1 採用 MOSS-Image Base 訓練。",
+        "options": {
+          "native_edit": "MOSS 編輯參考",
+          "snapref_moss": "SnapRef Moss PRE1"
+        }
+      },
+      "moss_fidelity": {
+        "name": "參考保真度",
+        "tooltip": "僅適用於 SnapRef Moss。降低此值可讓提示詞更容易影響服裝等細節。"
+      },
+      "reference_mask": {
+        "name": "參考影像遮罩",
+        "tooltip": "僅適用於 SnapRef Moss。接入 Load Image 的 MASK 後，白色區域將從參考圖中排除。"
       },
       "anima_method": {
         "name": "Anima 參考方式",

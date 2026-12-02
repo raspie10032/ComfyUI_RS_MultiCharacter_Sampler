@@ -267,7 +267,7 @@ class RSMultiCharacterLoRA(BuilderNode):
             fields[f"character{i}_lora_clip_strength"] = ("FLOAT", {"default": 1., "min": -10., "max": 10., "step": .05})
         return {"required": fields, "optional": {"building_pipe": (BUILD_PIPE_TYPE,),
             "lora_application_mode": (LORA_MODES, {"default": "precision",
-                "tooltip": "Normal shares layer calculations for supported Anima/SDXL linear LoRAs. Precision keeps independent predictions per LoRA setting with low-rank optimization. Precision is the compatibility default, not a quality guarantee. Unsupported normal mode uses precision and reports why. Applies to all slots in this pipe; the sampler reads it automatically. Detailing samples one matched character at a time using precision in both modes."})}}
+                "tooltip": "Token shares model calculations and adjusts character LoRAs within their regions using caption attention. Normal shares supported Anima/SDXL layers with fixed region weights. Precision evaluates each LoRA setting independently and is the compatibility default. Unsupported shared modes fall back to Precision and report why. Detailer uses Precision."})}}
 
     DESCRIPTION = "View and set all character LoRAs together. Numbers match the prompt table. Unlisted slots use None. Models load at generation/detailing; use files for the connected model family."
 

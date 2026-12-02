@@ -10,6 +10,7 @@ for compatibility with existing SDXL callers.
 import torch
 from .resolution_control import separation_for_grid
 from .interaction import protected_self_bias, exclusive_schedule
+from .token_lora import routing_scope
 
 from .routing import (route_cross, sdpa, token_groups, weak_self_bias,
                       sigma_progress, stepped_common_weight,
@@ -44,6 +45,7 @@ class SDXLRouting:
         from comfy.ldm.modules.attention import BasicTransformerBlock
         net = work.model.diffusion_model
         blocks = []
+        self.token_lora_parents = {}
         for name, modules in (("input", net.input_blocks), ("middle", [net.middle_block]),
                               ("output", net.output_blocks)):
             for index, module in enumerate(modules):
@@ -55,6 +57,10 @@ class SDXLRouting:
                 work.set_model_attn1_replace(self.spatial, name, index)
                 work.set_model_attn2_replace(self.cross, name, index)
                 blocks.append([name, index, len(transformers)])
+                parent = next((path for path, layer in module.named_modules() if hasattr(layer, 'transformer_blocks')), None)
+                prefix = 'middle_block' if name == 'middle' else f'{name}_blocks.{index}'
+                if parent is not None:
+                    self.token_lora_parents[(name, index)] = f'{prefix}.{parent}' if parent else prefix
         self.reference = None
         plan = work.model_options.get('rs_sd_reference')
         if plan is not None:
@@ -134,7 +140,9 @@ class SDXLRouting:
         self.state = record
         self.biases.clear()
         try:
-            return executor(x, timesteps, torch.cat(pieces, 1), y, control, options, **kwargs)
+            with routing_scope(self, executor.class_obj if hasattr(self, 'token_lora') else None,
+                               x.shape[-2:], kinds, lengths):
+                return executor(x, timesteps, torch.cat(pieces, 1), y, control, options, **kwargs)
         finally:
             self.state = previous
             self.biases.clear()
@@ -166,6 +174,12 @@ class SDXLRouting:
     def cross(self, q, k, v, options):
         (qh, kh, vh), groups = self._inputs(q, k, v, options)
         r = self.state
+        token_lora = getattr(self, 'token_lora', None)
+        if token_lora is not None:
+            name, index = options['block']
+            # Each input/output block has at most one spatial transformer.
+            parent = self.token_lora_parents[(name, index)]
+            token_lora.capture(qh, kh, attention_grid(options['original_shape'], q.shape[1]), parent)
         if self.pose is not None:
             from .pose_parts import route_parts
             h, w = attention_grid(options['original_shape'], q.shape[1])

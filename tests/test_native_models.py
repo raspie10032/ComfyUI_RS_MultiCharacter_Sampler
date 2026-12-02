@@ -57,6 +57,42 @@ class NativeModelTests(unittest.TestCase):
     def test_sdxl_node_native_sampling_without_optional_architectures(self):
         self.unet_node("SDXL")
 
+    def test_moss_snapref_reads_only_own_slot_and_averages_overlap(self):
+        snapref = importlib.import_module(PKG + '.moss_snapref')
+        try:
+            from comfy.ldm.moss_image import model as moss
+        except ImportError:
+            self.skipTest('ComfyUI does not provide native MOSS-Image')
+        if not hasattr(moss, 'rope_split_half'):
+            self.skipTest('ComfyUI MOSS-Image lacks the split-half RoPE helper')
+        dm = moss.MOSSImage(dim=32, ffn_dim=64, num_heads=2, num_layers=1, text_dim=16,
+                            latent_channels=4, operations=self.ops)
+        block = dm.layers[0]
+        with torch.no_grad():
+            for param in dm.parameters():
+                param.zero_()
+            block.proj['o'].weight.copy_(torch.eye(32))
+        refs = [snapref.Reference(0, None, None, 1., 1.),
+                snapref.Reference(1, None, None, 1., .5)]
+        runtime = snapref.MossSnapRefRuntime.__new__(snapref.MossSnapRefRuntime)
+        runtime.dm, runtime.audit = dm, {'blocks': 0}
+        runtime.banks = [(ref, torch.stack((torch.zeros(1, 1, 32),
+                          torch.full((1, 1, 32), value)), 1).unsqueeze(0), None)
+                         for ref, value in zip(refs, (2., 8.))]
+        factors = (torch.zeros(1, 32), torch.zeros(32, 1))
+        runtime.device_weights = ('cpu', torch.float32, [dict(q=factors, o=factors)], torch.ones(1, 2))
+        x = torch.zeros(2, 5, 32)
+        mod = [torch.zeros(2, 1, 32) for _ in range(6)]
+        mod[2].fill_(1)
+        args = {'img': x, 'mod': mod, 'pe': dm.rope(1, 4, 1, x.device),
+                'transformer_options': {}}
+        groups = [torch.tensor([0, 1]), torch.tensor([1, 2])]
+        counts = torch.tensor([1, 2, 1, 1])
+        with torch.no_grad():
+            result = runtime.draw(0, args, 4, [0, 1], (groups, counts), None)
+        expected = torch.tensor([[2., 5., 8., 0., 0.], [0., 2., 4., 0., 0.]])
+        torch.testing.assert_close(result, expected[:, :, None].expand_as(result))
+
     def test_sd15_node_native_sampling_encoder_and_model_guards(self):
         self.unet_node("SD1.5")
 

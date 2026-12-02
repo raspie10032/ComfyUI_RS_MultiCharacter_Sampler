@@ -10,7 +10,7 @@ test('character form choices display translations and submit their original valu
     const {workspaceText} = await import('../web/app_messages.js');
     const cases = [
         ['RSMultiCharacterPrompt', 'character10_kind', ['character', 'text'], ['kindCharacter', 'kindText']],
-        ['RSMultiCharacterLoRA', 'lora_application_mode', ['normal', 'precision'], ['loraNormal', 'loraPrecision']],
+        ['RSMultiCharacterLoRA', 'lora_application_mode', ['normal', 'precision', 'token'], ['loraNormal', 'loraPrecision', 'loraToken']],
         ['RSMultiCharacterLoRA', 'character1_lora', ['text', '日本語.safetensors'], []],
     ];
     for (const locale of ['en', 'ko', 'ja', 'zh', 'zh-TW']) {
@@ -32,6 +32,7 @@ test('character form choices display translations and submit their original valu
                     assert.equal(key, name);
                     widget.value = value;
                 },
+                workspace: {route() {}},
                 render() {},
                 report(error) { throw error; },
                 mounted: [],

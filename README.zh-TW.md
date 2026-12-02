@@ -70,7 +70,7 @@ git clone https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler.git
 | 功能 | 配置 |
 | --- | --- |
 | 本地細節修復 | 透過 Manager 安裝 **ComfyUI-Impact-Pack** 和 **ComfyUI-Impact-Subpack**，再用 ComfyUI 的 Python 安裝 `requirements-detailer.txt`。SAM 可選。執行時自動下載所選且缺失的檢測/標籤目錄模型。 |
-| 影像參考 · 實驗性 | Anima 使用參考幀，Krea 2 使用 Identity Edit v2，FLUX 使用原生參考（FLUX.1 需要 Kontext）。SD1.5、SDXL、MOSS 保留現有方式。用 ComfyUI 的 Python 安裝 `requirements-reference.txt`。啟用參考可能下載額外模型；關閉或強度為 0 時不載入。[後端與限制](docs/image-reference.md) |
+| 影像參考 · 實驗性 | Anima 使用參考幀，Krea 2 使用 Identity Edit v2，FLUX 使用原生參考（FLUX.1 需要 Kontext）。MOSS-Image Base 也支援 SnapRef Moss PRE1。用 ComfyUI 的 Python 安裝 `requirements-reference.txt`。啟用參考可能下載額外模型；關閉或強度為 0 時不載入。[後端與限制](docs/image-reference.md) |
 
 ## 從示例工作流開始
 
@@ -108,10 +108,11 @@ Krea 2 和 MOSS 的區域支援為實驗性。MOSS 使用 ComfyUI 普通 CFG，�
 在 **RS 角色 LoRA** 中選擇各角色的檔案及模型/CLIP 強度。取樣器前連線標準 ComfyUI LoRA 載入器可應用全域性 LoRA。基礎模型、介面卡架構與維度必須匹配。
 
 - **精確套用**為預設：每組 LoRA 設定獨立預測，受支援路徑使用低秩矩陣最佳化。
-- **一般套用**：受支援的 Anima/SDXL 線性 LoRA 共享層計算。不支援的模型或介面卡自動使用精確模式，並說明原因。兩種模式的角色細節可能不同。
+- **一般套用**：受支援的 Anima/SDXL 線性 LoRA 共用層計算，並使用固定區域權重。
+- **詞元套用**：共用層計算，依 RS 區域內角色提示詞的注意力調整各圖像詞元的 LoRA 權重。支援 Krea 2、Anima、MOSS、SDXL 與相容的 FLUX 線性層。不支援的組合使用精確模式，並在生成資訊內記錄原因。
 - 靜態介面卡支援 **LoRA、LoCon/Tucker、DoRA、LoHa/DoHa、LoKr/DoKr、GLoRA、OFT/BOFT、IA³ 及匹配的 diff/set 補丁**。打包 INT8/FP8 路徑包括 MOSS 的部分 Q/K/V LoRA。複雜介面卡可能增加耗時與臨時記憶體。
 
-**GGUF：**連接另行安裝的 **ComfyUI-GGUF** 載入器的 MODEL 輸出。套用角色 LoRA 時保留壓縮權重。FLUX 使用精確模式，選擇一般模式也會自動切換。[安裝與已驗證範圍](docs/gguf-compatibility.md)
+**GGUF：**連接另行安裝的 **ComfyUI-GGUF** 載入器的 MODEL 輸出。套用角色 LoRA 時保留壓縮權重。FLUX 選擇一般模式時會切換至精確模式。[安裝與已驗證範圍](docs/gguf-compatibility.md)
 
 **原生量化：**在支援的模型系列中保留 FP8／INT8 壓縮權重，使用所連接載入器的運算套用角色 LoRA。可用核心與畫質取決於量化模型、ComfyUI 和 GPU。[格式、驗證範圍與限制](docs/quantization-compatibility.md)
 

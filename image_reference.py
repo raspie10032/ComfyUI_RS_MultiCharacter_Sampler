@@ -45,6 +45,18 @@ class SnapRefImageReference(ImageReference):
 
 
 @dataclass(frozen=True)
+class MossSnapRefImageReference(ImageReference):
+    foreground: bytes | None = field(default=None, repr=False)
+    fidelity: float = 1.
+
+    @property
+    def source(self):
+        if self.foreground is None:
+            return super().source
+        return 'sha256:' + hashlib.sha256(self.pixels + self.foreground).hexdigest()
+
+
+@dataclass(frozen=True)
 class FrameV2ImageReference(ImageReference):
     """Opt in to the asymmetric rank-64 reference frame."""
 
@@ -73,7 +85,11 @@ class RSMultiCharacterReference:
             'strength': ('FLOAT', {'default': .6, 'min': 0., 'max': 2., 'step': .05, 'tooltip': '0 disables processing. Start low; strength meaning depends on the backend. FLUX.1 references require a Kontext checkpoint.'}),
             'enabled': ('BOOLEAN', {'default': True}),
         }, 'optional': {'building_pipe': (BUILD_PIPE_TYPE,), 'anima_method': anima_method_input(),
-                        'pose_image': ('IMAGE', {'tooltip': 'Role Ref KV v3 only. Connect a pose illustration or black-on-white figure on the output canvas.'})}}
+                        'pose_image': ('IMAGE', {'tooltip': 'Role Ref KV v3 only. Connect a pose illustration or black-on-white figure on the output canvas.'}),
+                        'moss_method': (['native_edit', 'snapref_moss'], {'default': 'native_edit', 'tooltip': 'MOSS-Image reference backend. SnapRef Moss PRE1 was trained on MOSS-Image Base.'}),
+                        'moss_fidelity': ('FLOAT', {'default': 1., 'min': 0., 'max': 1., 'step': .05,
+                                                 'tooltip': 'SnapRef Moss only. Lower fidelity gives the prompt more influence over details such as clothing.'}),
+                        'reference_mask': ('MASK', {'tooltip': 'SnapRef Moss only. Connect the Load Image mask. White excludes pixels from the reference.'})}}
 
     RETURN_TYPES = ('RS_MC_BUILD_PIPE',)
     RETURN_NAMES = ('building_pipe',)
@@ -82,16 +98,19 @@ class RSMultiCharacterReference:
     EXPERIMENTAL = True
     DESCRIPTION = ('Experimental image reference: supported, NOT RECOMMENDED. Quality varies by model; use a character LoRA when available. '
                    'Connect one image per numbered character, then Finalize and Sampler. Point/box/mask placement is shared. '
-                   'Anima reference frames, Krea 2 Identity Edit v2 and FLUX native references; FLUX.1 requires Kontext. Downloads matching weights on first sampling; optional requirements-reference.txt. Detailer ignores this input. '
+                   'Anima reference frames, SnapRef Moss PRE1, Krea 2 Identity Edit v2 and FLUX native references; FLUX.1 requires Kontext. Downloads matching weights on first sampling; optional requirements-reference.txt. Detailer ignores this input. '
                    '/ 실험적 이미지 참조: 지원하지만 권장하지 않습니다. 캐릭터별 큰 특징을 유도하며 품질은 모델에 따라 다릅니다. '
                    '/ 実験的画像参照: 対応していますが推奨しません。画質はモデルによって異なります。')
 
     def apply(self, image, character_id=1, resolution=384, strength=.6, enabled=True, building_pipe=None,
-              anima_method='reference_frame', pose_image=None):
+              anima_method='reference_frame', pose_image=None, moss_method='native_edit', moss_fidelity=1.,
+              reference_mask=None):
         from .character_builder import update_slot
         validate_reference_size(resolution)
         if anima_method not in ANIMA_REFERENCE_METHODS:
             raise ValueError('Choose a supported Anima reference method.')
+        if moss_method not in ('native_edit', 'snapref_moss'):
+            raise ValueError('Choose native_edit or snapref_moss for MOSS image references.')
         if type(enabled) is not bool or isinstance(strength, bool) or not isinstance(strength, (int, float)) or not math.isfinite(strength) or not 0 <= strength <= 2:
             raise ValueError('Reference strength must be 0–2 and enabled must be on/off.')
         ref = None
@@ -107,7 +126,26 @@ class RSMultiCharacterReference:
             if pose_image is not None and anima_method != 'role_kv_v3':
                 raise ValueError('Choose role_kv_v3 to use pose_image.')
             data = pixels(image)
-            if anima_method.startswith('role_kv'):
+            if moss_method == 'snapref_moss':
+                if pose_image is not None:
+                    raise ValueError('Disconnect the Role Ref KV pose_image when using SnapRef Moss.')
+                if (isinstance(moss_fidelity, bool) or not isinstance(moss_fidelity, (int, float))
+                        or not math.isfinite(moss_fidelity) or not 0 <= moss_fidelity <= 1):
+                    raise ValueError('SnapRef Moss fidelity must be 0–1.')
+                alpha = None
+                if reference_mask is not None:
+                    if (not isinstance(reference_mask, torch.Tensor) or reference_mask.ndim != 3
+                            or reference_mask.shape[0] != 1 or not torch.isfinite(reference_mask).all()):
+                        raise ValueError('Connect one valid reference MASK.')
+                    alpha = 1 - reference_mask[0].detach().cpu().float().clamp(0, 1)
+                elif image.shape[-1] == 4:
+                    alpha = image[0, :, :, 3].detach().cpu().float().clamp(0, 1)
+                foreground = None
+                if alpha is not None and not bool((alpha == 1).all()):
+                    mask = Image.fromarray((alpha.numpy() * 255).round().astype(np.uint8))
+                    foreground = mask.resize(data[1], Image.Resampling.BILINEAR).tobytes()
+                ref = MossSnapRefImageReference(*data, foreground=foreground, fidelity=float(moss_fidelity))
+            elif anima_method.startswith('role_kv'):
                 version = {'role_kv': 'v1', 'role_kv_v2': 'v2', 'role_kv_v3': 'v3'}[anima_method]
                 pose = ImageReference(*pixels(pose_image)) if pose_image is not None else None
                 ref = RoleKVImageReference(*data, version=version, pose=pose)
@@ -122,6 +160,10 @@ class RSMultiCharacterReference:
 def prepare_model_references(model, clip, vae, pipe, family, layout_method='regional', node_id=None):
     refs = [(i, c.reference) for i, c in enumerate(pipe.characters) if c.reference is not None and c.reference.strength > 0]
     if not refs:
+        return model
+    if any(isinstance(r, MossSnapRefImageReference) for _, r in refs):
+        if family != 'MOSS' or not all(isinstance(r, MossSnapRefImageReference) for _, r in refs):
+            raise ValueError('SnapRef Moss requires MOSS-Image and snapref_moss on all active image references.')
         return model
     if any(isinstance(r, RoleKVImageReference) for _, r in refs):
         if family != 'Anima' or not all(isinstance(r, RoleKVImageReference) for _, r in refs):

@@ -18,10 +18,11 @@ function createNode(type) {
     pose_control:'auto',pose_strength:1,pose_start:0,pose_end:1,layout_method:'auto',width:1024,height:1024,cfg:4,filename_prefix:'ComfyUI',prompt:'keep common prompt',value:'',lora_name:'None',name:'anima_3dpose_6200.safetensors'
   });
   if(type==='RSUnifiedCameraControl') values.camera_mode='merged_lora_only';
-  if(type==='RSMultiCharacterReference') Object.assign(values,{anima_method:'reference_frame',enabled:true,strength:1});
-  for(let i=1;i<=10;i++) Object.assign(values,{['character'+i+'_kind']:'character',['character'+i+'_enable']:true,['character'+i+'_lora']:'None'});
+  if(type==='RSMultiCharacterLoRA') values.lora_application_mode='precision';
+  if(type==='RSMultiCharacterReference') Object.assign(values,{anima_method:'reference_frame',moss_method:'native_edit',moss_fidelity:1,enabled:true,strength:1});
+  for(let i=1;i<=10;i++) Object.assign(values,{['character'+i+'_kind']:'character',['character'+i+'_enable']:true,['character'+i+'_lora']:'None',['character'+i+'_lora_strength']:1});
   const inputs=['building_pipe','base_prompt','model','clip','vae','images','image','scene_json','model_patch','character_pipe','detectors','tagger',...Array.from({length:10},(_,i)=>'character'+(i+1))];
-  if(type==='RSMultiCharacterReference') inputs.push('pose_image');
+  if(type==='RSMultiCharacterReference') inputs.push('pose_image','reference_mask');
   return {type,widgets:Object.entries(values).map(([name,value])=>({name,value,options:{values:name==='name'?['anima_3dpose_6200.safetensors']:undefined}})),
     inputs:inputs.map(name=>({name,link:null})),outputs:(type==='RSUnifiedCameraControl'
       ? ['building_pipe','prompt','camera_prompt','model']
@@ -80,6 +81,47 @@ for (const profile of [krea,moss]) {
   setValue(ref,'anima_method','reference_frame'); assert.equal(w.issues().length,0);
   setValue(pose,'pose_control','auto');
 }
+w.select(moss);
+w.state.refs={1:true, 2:true};w.route();
+const mossRef1=w.node('ref1'), mossRef2=w.node('ref2');
+setValue(w.node('pose'),'pose_control','masks_only');
+setValue(mossRef1,'moss_method','snapref_moss');w.route();
+assert.match(w.issues()[0],/same method/);
+setValue(mossRef2,'moss_method','snapref_moss');
+setValue(mossRef1,'moss_fidelity',0.75);w.route();
+assert.equal(w.issues().length,0);
+assert.equal(widget(w.sample(),'layout_method').value,'regional');
+assert.deepEqual(closure()[mossRef1.id].inputs.reference_mask,[String(w.node('image1').id), 1]);
+setValue(w.node('pose'),'pose_control','auto');w.route();
+assert.equal(widget(w.sample(),'layout_method').value,'moss_native');
+assert.equal(w.issues().length,0);
+const loras=w.node('loras'), characterPrompt=w.node('prompt');
+setValue(loras,'lora_application_mode','token');w.route();
+assert.equal(widget(w.sample(),'layout_method').value,'moss_native');
+setValue(loras,'character1_lora','character.safetensors');w.route();
+assert.equal(widget(w.sample(),'layout_method').value,'regional');
+assert.equal(w.issues().length,0);
+assert.equal(closure()[loras.id].inputs.lora_application_mode,'token');
+setValue(loras,'character1_lora_strength',0);w.route();
+assert.equal(widget(w.sample(),'layout_method').value,'moss_native');
+setValue(loras,'character1_lora_strength',1);
+setValue(characterPrompt,'character1_enable',false);w.route();
+assert.equal(widget(w.sample(),'layout_method').value,'moss_native');
+setValue(characterPrompt,'character1_enable',true);
+const freshModel={...anima,id:'fresh-anima'};
+w.select(freshModel);
+assert.equal(widget(loras,'lora_application_mode').value,'precision');
+w.select(moss);
+assert.equal(widget(loras,'lora_application_mode').value,'token');
+assert.equal(widget(w.sample(),'layout_method').value,'regional');
+setValue(loras,'lora_application_mode','precision');w.route();
+assert.equal(widget(w.sample(),'layout_method').value,'moss_native');
+w.select(anima);
+assert.equal(widget(mossRef1,'moss_method').value,'native_edit');
+assert.equal(closure()[mossRef1.id].inputs.reference_mask,undefined);
+w.select(moss);
+assert.equal(widget(mossRef1,'moss_method').value,'snapref_moss');
+assert.equal(widget(mossRef1,'moss_fidelity').value,0.75);
 w.state.refs={};w.state.progressive=true;w.route();assert(w.issues().length);
 setValue(w.node('pose'),'pose_control','masks_only');assert(!w.issues().length,'masks-only permits progressive sampling');
 w.state.progressive=false;w.state.refs={};w.select(anima);w.state.pose=true;w.route();

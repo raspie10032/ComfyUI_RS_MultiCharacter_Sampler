@@ -68,7 +68,7 @@ Python **3.11以上**とTorch・NumPy・Pillowが必要です。ComfyUI本体が
 | 機能 | 準備 |
 | --- | --- |
 | ローカルディテイラー | Managerで **ComfyUI-Impact-Pack**・**ComfyUI-Impact-Subpack** を導入し、ComfyUIのPythonで `requirements-detailer.txt` をインストールします。SAMは任意です。選択した検出・タグ付け用カタログモデルがない場合は実行時に取得します。 |
-| 画像参照・実験的 | Animaは参照フレーム、Krea 2はIdentity Edit v2、FLUXはネイティブ参照です（FLUX.1はKontextが必要）。SD1.5・SDXL・MOSSは従来方式を維持します。ComfyUIのPythonで `requirements-reference.txt` をインストールします。有効な参照での生成時に追加モデルを取得する場合があります。OFF・強度0では読み込みません。[方式と制限](docs/image-reference.md) |
+| 画像参照・実験的 | Animaは参照フレーム、Krea 2はIdentity Edit v2、FLUXはネイティブ参照です（FLUX.1はKontextが必要）。MOSS-Image Base では SnapRef Moss PRE1 も使えます。ComfyUIのPythonで `requirements-reference.txt` をインストールします。有効な参照での生成時に追加モデルを取得する場合があります。OFF・強度0では読み込みません。[方式と制限](docs/image-reference.md) |
 
 ## ワークフローから始める
 
@@ -106,10 +106,11 @@ Krea 2・MOSSの領域生成は実験的対応です。MOSSは通常のComfyUI C
 **RS Character LoRA** で番号別のファイル・モデル強度・CLIP強度を選びます。サンプラー前の通常のComfyUI LoRAローダーは全体に適用されます。チェックポイントとアダプターのモデル構造・次元が一致する必要があります。
 
 - **Precision** が既定です。LoRA設定ごとに独立した予測を計算し、対応する場合は小行列の最適化を使います。
-- **Normal** は対応するAnima・SDXL線形LoRAのレイヤー計算を共有します。非対応のモデル・アダプターは理由を表示してPrecisionに切り替えます。モードにより人物の細部は変わる場合があります。
+- **Normal** は対応するAnima・SDXL線形LoRAのレイヤー計算を共有し、固定の領域重みを使います。
+- **Token** はレイヤー計算を共有し、RS領域内でキャプションへの注意に応じてLoRAを画像トークンごとに調整します。Krea 2・Anima・MOSS・SDXLとFLUXの対応する線形層で使用できます。非対応の組み合わせはPrecisionを使い、生成情報に理由を記録します。
 - **LoRA・LoCon/Tucker・DoRA・LoHa/DoHa・LoKr/DoKr・GLoRA・OFT/BOFT・IA³・形状が一致するdiff/setパッチ**に対応します。MOSS INT8・FP8のQ/K/V部分適用LoRAも処理します。複雑な形式は時間と一時メモリーを多く使う場合があります。
 
-**GGUF:** 別途インストールした **ComfyUI-GGUF** ローダーのMODELを接続します。圧縮した重みを保持して人物別LoRAを適用します。FLUXはPrecisionを使い、Normalを選んでも自動で切り替わります。[導入方法と検証範囲](docs/gguf-compatibility.md)
+**GGUF:** 別途インストールした **ComfyUI-GGUF** ローダーのMODELを接続します。圧縮した重みを保持して人物別LoRAを適用します。FLUXでNormalを選ぶとPrecisionに切り替わります。[導入方法と検証範囲](docs/gguf-compatibility.md)
 
 **ネイティブ量子化:** 対応モデル系列のFP8・INT8圧縮重みを保持し、接続したローダーの演算で人物別LoRAを適用します。利用できるカーネルと画質は量子化モデル・ComfyUI・GPUによって異なります。[形式・検証範囲・制限](docs/quantization-compatibility.md)
 

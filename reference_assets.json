@@ -1,4 +1,12 @@
 {
+  "moss_snapref": {
+    "repo": "0ppxnhximxr/SnapRef-Moss-PRE1",
+    "revision": "0ab7cee434c3171cbd3378e60496f159d30610af",
+    "file": "snapref_moss_v1_pre1.safetensors",
+    "folder": "snapref_moss",
+    "subdir": "pre1",
+    "sha256": "6cb398e06bdf58772c2632e1677078ae18ec94d4caaca69c6bc7895b65e7a1ad"
+  },
   "anima_role_kv": {
     "repo": "AnticPan/Anima-Role-Ref-KV",
     "revision": "259a0dce876ed70fc8835b888139756e23fb8a9f",

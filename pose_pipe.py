@@ -33,13 +33,15 @@ def pipe_pose_settings(raw):
 
 def incompatible_pose_references(model, pipe, family):
     from .anima_ref_frame import PLAN
-    from .image_reference import FrameV2ImageReference, RoleKVImageReference, SnapRefImageReference
+    from .image_reference import (FrameV2ImageReference, MossSnapRefImageReference,
+                                  RoleKVImageReference, SnapRefImageReference)
     frame = model.model_options.get(PLAN)
     if model.model_options.get('rs_image_reference') is not None:
         return True
     active = [c.reference for c in pipe.characters if c.reference is not None and c.reference.strength > 0]
     if family != 'Anima':
-        return frame is not None or bool(active) or bool(model.model_options.get('rs_native_reference'))
+        compatible = family == 'MOSS' and all(isinstance(ref, MossSnapRefImageReference) for ref in active)
+        return frame is not None or (bool(active) and not compatible) or bool(model.model_options.get('rs_native_reference'))
     if frame is not None:
         return frame.backend != 'asymmetric_v2' or any(isinstance(ref, (RoleKVImageReference, SnapRefImageReference))
                                                        for ref in active)

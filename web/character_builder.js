@@ -247,12 +247,32 @@ function labels() {
 
 export function loraModeHelp(node) {
     const lang = app.extensionManager?.setting?.get?.("Comfy.Locale") ?? globalThis.navigator?.language ?? "en";
-    const normal = value(node, "lora_application_mode", "precision") === "normal";
+    const mode = value(node, "lora_application_mode", "precision");
+    if (mode === "token") {
+        if (lang.startsWith("ko")) return [
+            "토큰 적용 · 영역 안에서 문장 어텐션 사용",
+            "모델 계산을 공유하고 각 이미지 토큰에서 캐릭터 LoRA 강도를 조절합니다.",
+            "미지원 모델·LoRA는 정밀로 처리하며 생성 정보에 이유를 표시합니다.",
+        ];
+        if (lang.startsWith("ja")) return [
+            "トークン適用 · 領域内のキャプション注意を使用",
+            "モデル計算を共有し、画像トークンごとにキャラクターLoRAの強さを調整します。",
+            "未対応のモデル・LoRAは精密方式で処理し、生成情報に理由を表示します。",
+        ];
+        if (lang === "zh-TW") return ["權杖套用 · 使用區域內的提示詞注意力", "共用模型計算，依圖像權杖調整角色 LoRA 強度。", "不支援的模型或 LoRA 將使用精細模式。"];
+        if (lang.startsWith("zh")) return ["词元应用 · 使用区域内的提示词注意力", "共享模型计算，按图像词元调整角色 LoRA 强度。", "不支持的模型或 LoRA 将使用精细模式。"];
+        return [
+            "Token · Caption attention within regions",
+            "Shares model calculations and adjusts character LoRA strength per image token.",
+            "Unsupported models or adapters use Precision and report the reason in generation info.",
+        ];
+    }
+    const normal = mode === "normal";
     if (lang.startsWith("ko")) return normal ? [
         "일반 적용 · 빠른 계산 공유",
         "Anima·SDXL의 지원되는 선형 LoRA는 레이어 계산을 공유합니다. 정밀 모드와 세부 결과가 달라질 수 있습니다.",
         "미지원 모델·LoRA는 정밀 방식으로 처리하며 생성 정보에 이유를 표시합니다.",
-        "모든 캐릭터 슬롯에 적용합니다. 디테일러는 두 모드 모두 한 캐릭터씩 정밀 방식으로 보정합니다.",
+        "모든 캐릭터 슬롯에 적용합니다. 디테일러는 한 캐릭터씩 정밀 방식으로 보정합니다.",
     ] : [
         "정밀 적용 · 캐릭터별 독립 계산",
         "캐릭터의 LoRA 설정마다 모델 예측을 분리합니다. 지원되는 LoRA는 작은 행렬 최적화를 사용합니다.",
@@ -263,7 +283,7 @@ export function loraModeHelp(node) {
         "通常適用 · 高速なレイヤー共有",
         "対応するAnima・SDXLの線形LoRAはレイヤー計算を共有します。精密モードとは細部が変わる場合があります。",
         "未対応のモデル・LoRAは精密方式で処理し、生成情報に理由を表示します。",
-        "全スロットに適用します。Detailerは両モードとも1人ずつ精密方式で補正します。",
+        "全スロットに適用します。Detailerは1人ずつ精密方式で補正します。",
     ] : [
         "精密適用 · キャラクター別の独立計算",
         "LoRA設定ごとにモデル予測を分離します。対応LoRAには低ランク行列の最適化を使います。",
@@ -274,7 +294,7 @@ export function loraModeHelp(node) {
         "Normal · Fast layer sharing",
         "Supported Anima/SDXL linear LoRAs share layer calculations. Details can differ from Precision.",
         "Unsupported models/adapters use Precision and report the reason in generation info.",
-        "Applies to every character slot. Detailer corrects one character at a time using Precision in both modes.",
+        "Applies to every character slot. Detailer corrects one character at a time using Precision.",
     ] : [
         "Precision · Independent character predictions",
         "Each LoRA setting gets separate model predictions. Supported LoRAs use low-rank optimization.",

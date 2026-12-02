@@ -75,7 +75,7 @@ Python **3.11 이상**과 Torch·NumPy·Pillow가 필요합니다. ComfyUI 자�
 | 기능 | 준비 |
 | --- | --- |
 | 로컬 디테일러 | Manager에서 **ComfyUI-Impact-Pack**·**ComfyUI-Impact-Subpack**을 설치하고 ComfyUI의 Python으로 `requirements-detailer.txt`를 설치합니다. SAM은 선택 사항입니다. 선택한 감지·태거 카탈로그 모델이 없으면 실행할 때 내려받습니다. |
-| 이미지 참조 · 실험적 | Anima는 참조 프레임, Krea 2는 Identity Edit v2, FLUX는 네이티브 참조를 사용합니다(FLUX.1은 Kontext 필요). SD1.5·SDXL·MOSS는 기존 방식입니다. ComfyUI의 Python으로 `requirements-reference.txt`를 설치합니다. 활성 참조로 생성할 때 추가 모델을 받을 수 있으며 OFF·강도 0에서는 읽지 않습니다. [방식과 한계](docs/image-reference.md) |
+| 이미지 참조 · 실험적 | Anima는 참조 프레임, Krea 2는 Identity Edit v2, FLUX는 네이티브 참조를 사용합니다(FLUX.1은 Kontext 필요). MOSS-Image Base는 SnapRef Moss PRE1도 사용할 수 있습니다. ComfyUI의 Python으로 `requirements-reference.txt`를 설치합니다. 활성 참조로 생성할 때 추가 모델을 받을 수 있으며 OFF·강도 0에서는 읽지 않습니다. [방식과 한계](docs/image-reference.md) |
 
 ## 예제로 시작하기
 
@@ -113,10 +113,11 @@ Krea 2·MOSS의 영역 생성은 실험 지원입니다. MOSS는 일반 ComfyUI 
 **RS 캐릭터 LoRA**에서 번호별 파일·모델 강도·CLIP 강도를 선택합니다. 샘플러 앞의 일반 ComfyUI LoRA 로더는 전체 모델에 적용됩니다. 체크포인트와 어댑터의 모델 구조·차원이 맞아야 합니다.
 
 - **정밀 적용**이 기본입니다. LoRA 설정별 예측을 독립 계산하고 지원되는 경우 작은 행렬 최적화를 사용합니다.
-- **일반 적용**은 지원되는 Anima·SDXL 선형 LoRA의 레이어 계산을 공유합니다. 미지원 모델·어댑터는 이유를 표시하고 정밀로 처리합니다. 두 모드는 캐릭터 세부가 달라질 수 있습니다.
+- **일반 적용**은 지원되는 Anima·SDXL 선형 LoRA의 레이어 계산을 공유하고 고정 영역 가중치를 사용합니다.
+- **토큰 적용**은 레이어 계산을 공유하고, RS 영역 안에서 캐릭터 문장에 대한 어텐션에 따라 이미지 토큰별 LoRA 강도를 조절합니다. Krea 2·Anima·MOSS·SDXL과 FLUX의 호환 선형 레이어에 적용됩니다. 지원 범위를 벗어난 어댑터나 배치 조합은 정밀 모드를 사용하며 생성 정보에 이유를 표시합니다. 모드에 따라 인물 디테일과 구도가 달라질 수 있습니다.
 - **LoRA·LoCon/Tucker·DoRA·LoHa/DoHa·LoKr/DoKr·GLoRA·OFT/BOFT·IA³·차원이 맞는 diff/set 패치**를 지원합니다. MOSS INT8·FP8의 Q/K/V 부분 적용 LoRA도 처리합니다. 복잡한 형식은 시간과 임시 메모리를 더 쓸 수 있습니다.
 
-**GGUF:** 별도로 설치한 **ComfyUI-GGUF** 로더의 MODEL을 연결합니다. 압축 가중치를 유지하면서 캐릭터 LoRA를 적용합니다. FLUX는 정밀 모드로 처리하며 일반을 선택해도 정밀로 자동 전환합니다. [설치 방법과 검증 범위](docs/gguf-compatibility.md)
+**GGUF:** 별도로 설치한 **ComfyUI-GGUF** 로더의 MODEL을 연결합니다. 압축 가중치를 유지하면서 캐릭터 LoRA를 적용합니다. FLUX에서 일반을 선택하면 정밀로 전환합니다. [설치 방법과 검증 범위](docs/gguf-compatibility.md)
 
 **네이티브 양자화:** 지원 모델 계열의 FP8·INT8 압축 가중치를 유지하면서 연결한 로더의 연산으로 캐릭터별 LoRA를 적용합니다. 사용 가능한 커널과 화질은 양자화 배포본·ComfyUI·GPU에 따라 달라집니다. [형식·검증 범위·제약](docs/quantization-compatibility.md)
 

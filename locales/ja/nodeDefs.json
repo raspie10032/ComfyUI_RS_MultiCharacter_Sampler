@@ -811,9 +811,10 @@
         "name": "LoRA適用モード",
         "options": {
           "normal": "通常適用",
-          "precision": "精密適用"
+          "precision": "精密適用",
+          "token": "トークン適用"
         },
-        "tooltip": "通常: 対応するAnima・SDXLの線形LoRAはレイヤー計算を共有して高速化します。精密: キャラクターLoRA設定ごとにモデル計算を分離し、小行列の最適化は維持します。従来の動作との互換性のため初期値は精密です。精密は画質を保証しません。通常では細部が変わる場合があり、非対応モデル・LoRAは理由を表示して精密で処理します。キャラクターモデルLoRAがなければ差はありません。 このノードの全スロットに適用し、パイプで渡します。Detailerは1人ずつ補正するため、両モードとも精密方式です。"
+        "tooltip": "トークンはモデル計算を共有し、領域内のキャプション注意を使って画像トークンごとにLoRAの強さを調整します。通常は固定の領域重みを使い、精密はLoRA設定ごとに予測します。未対応の組み合わせは精密を使い、生成情報に理由を記録します。Detailerは精密を使います。"
       }
     },
     "outputs": {
@@ -1086,6 +1087,22 @@
       },
       "pose_image": {
         "name": "ポーズ画像 (Role Ref KV v3)"
+      },
+      "moss_method": {
+        "name": "MOSS 参照方式",
+        "tooltip": "MOSS-Image の参照方式を選択します。SnapRef Moss PRE1 は MOSS-Image Base で学習しています。",
+        "options": {
+          "native_edit": "MOSS 編集参照",
+          "snapref_moss": "SnapRef Moss PRE1"
+        }
+      },
+      "moss_fidelity": {
+        "name": "参照忠実度",
+        "tooltip": "SnapRef Moss 専用。値を下げると、衣装などの細部にプロンプトが反映されやすくなります。"
+      },
+      "reference_mask": {
+        "name": "参照画像マスク",
+        "tooltip": "SnapRef Moss 専用。Load Image の MASK を接続すると、白い領域が参照から除外されます。"
       },
       "anima_method": {
         "name": "Anima参照方式",

@@ -65,7 +65,9 @@ function field(node, name, parent, label) {
         if (node.type === 'RSMultiCharacterPrompt' && /^character\d+_kind$/.test(name)) {
             optionLabels = {character: 'kindCharacter', text: 'kindText'};
         } else if (node.type === 'RSMultiCharacterLoRA' && name === 'lora_application_mode') {
-            optionLabels = {normal: 'loraNormal', precision: 'loraPrecision'};
+            optionLabels = {normal: 'loraNormal', precision: 'loraPrecision', token: 'loraToken'};
+        } else if (node.type === 'RSMultiCharacterReference' && name === 'moss_method') {
+            optionLabels = {native_edit: 'mossNativeEdit', snapref_moss: 'snaprefMoss'};
         }
         for (const value of options) {
             const caption = optionLabels && Object.hasOwn(optionLabels, value) ? t(optionLabels[value]) : String(value);
@@ -102,9 +104,11 @@ function field(node, name, parent, label) {
             change(node, name, value); wildcardPreview=null;
             if (currentTab === 'wildcards') overlay?.querySelector('.rs-app-wildcard-preview')?.remove();
             if (name === 'character_count') { workspace.characters(); render(); }
-            else if (name.endsWith('_enable') || (node.type === 'RSMultiCharacterReference' &&
-                ['anima_method', 'strength', 'enabled'].includes(name))) { workspace.route(); render(); }
-            else if (name.endsWith('_kind') || ['camera_mode', 'pose_control', 'pose_strength'].includes(name)) render();
+            else if (name.endsWith('_enable') || name.endsWith('_kind') || ['pose_control', 'pose_strength', 'lora_application_mode'].includes(name) || (node.type === 'RSMultiCharacterReference' &&
+                ['anima_method', 'moss_method', 'strength', 'enabled'].includes(name))) { workspace.route(); render(); }
+            else if (workspace.model?.profile === 'moss' && node.type === 'RSMultiCharacterLoRA' &&
+                /^character\d+_lora(?:_strength)?$/.test(name)) { workspace.route(); render(); }
+            else if (name === 'camera_mode') render();
         } catch (error) { report(error); }
     };
     input.addEventListener('change', onChange);
@@ -134,8 +138,9 @@ function modelNotice(parent) {
     if (!cap) return;
     const pose = cap.pose === 'lllite' ? 'Anima LLLite' : cap.pose === 'scene_adapter' ? t('familyAdapter', {family: cap.family}) : t('regionGuidance');
     const reference = cap.reference ? (cap.reference_method === 'frame' ? 'Anima Reference Frame' : t('modelReference')) : t('noReference');
-    const layoutKey = {regional: 'layoutRegional', moss_native: 'layoutMoss'}[cap.layout];
-    el('p', t('modelSummary', {family: cap.family, pose, layout: layoutKey ? t(layoutKey) : cap.layout, reference}), parent, 'rs-app-hint');
+    const layout = widget(workspace.sample(), 'layout_method')?.value ?? cap.layout;
+    const layoutKey = {regional: 'layoutRegional', moss_native: 'layoutMoss'}[layout];
+    el('p', t('modelSummary', {family: cap.family, pose, layout: layoutKey ? t(layoutKey) : layout, reference}), parent, 'rs-app-hint');
     if (cap.note) el('p', modelCapabilityNote(cap, t), parent);
 }
 function refreshValidation() {
@@ -267,7 +272,17 @@ function characters(parent) {
         if (check.checked) {
             const refNode = workspace.node(`ref${i}`);
             referenceImage(workspace.node(`image${i}`), t('referenceImage'), box);
-            fields(refNode, box, ['resolution','strength','anima_method']);
+            fields(refNode, box, ['resolution','strength']);
+            if (workspace.model?.profile === 'moss') {
+                field(refNode, 'moss_method', box, t('mossReferenceMethod'));
+                if (widget(refNode, 'moss_method')?.value === 'snapref_moss') {
+                    field(refNode, 'moss_fidelity', box, t('snaprefFidelity'));
+                } else if (widget(refNode, 'anima_method')?.value !== 'reference_frame') {
+                    field(refNode, 'anima_method', box);
+                }
+            } else {
+                field(refNode, 'anima_method', box);
+            }
             if (['anima', 'anima29'].includes(workspace.model?.profile) &&
                 widget(refNode, 'anima_method')?.value === 'role_kv_v3' &&
                 refNode.inputs?.some(input => input.name === 'pose_image')) {

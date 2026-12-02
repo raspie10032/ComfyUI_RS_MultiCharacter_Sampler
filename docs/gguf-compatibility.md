@@ -23,7 +23,8 @@ GGUF weights stay in their loader's packed representation. The loader still
 dequantizes individual layers during execution; this change does not eliminate
 that cost or promise lower latency. Shared Normal mode retains its existing
 model restrictions: FLUX automatically uses Precision. The selected/effective
-mode and fallback reason remain in metadata.
+mode and fallback reason remain in metadata. Token mode was tested separately
+on native ComfyUI checkpoints. Its behavior with GGUF is unverified.
 
 Points, boxes, masks and prompt controls use the existing model family's
 regional routing. Other execution engines, including Nunchaku, and unrelated

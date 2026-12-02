@@ -7,9 +7,11 @@ queries see only their own text and image region. Negative evaluations keep
 native text, positions and attention. No model method or global is replaced.
 """
 import math
+from contextlib import nullcontext
 
 import torch
 from .resolution_control import separation_for_grid
+from .token_lora import routing_scope
 
 from .routing import (token_groups, BoxGroups, sigma_progress, stepped_common_weight,
                       character_value_gain, hold_decay_spatial_separation)
@@ -102,7 +104,9 @@ class JointRouting:
                     batch = xb.shape[0]*(xb.shape[2] if xb.ndim == 5 else 1)
                     key = (batch, str(xb.device), xb.dtype)
                     if key not in self.pose_kv:
-                        self.pose_kv[key] = _precompute_ref_kv(self.reference_dm, xb, tb, [plan['latent']], {k:v for k,v in options.items() if k != 'optimized_attention_override'})
+                        token_lora = getattr(self, 'token_lora', None)
+                        with token_lora.suspended() if token_lora is not None else nullcontext():
+                            self.pose_kv[key] = _precompute_ref_kv(self.reference_dm, xb, tb, [plan['latent']], {k:v for k,v in options.items() if k != 'optimized_attention_override'})
                     return _forward_with_cached_refs(self.reference_dm, xb, tb, cb, self.pose_kv[key], options)
             refs = [r.to(xb) for r in self.reference_latents] if options['cond_or_uncond'] == [0] else []
             self.reference_lengths = [((r.shape[-2]+patch-1)//patch)*((r.shape[-1]+patch-1)//patch) for r in refs]
@@ -114,7 +118,7 @@ class JointRouting:
                     ref_position_a='beside (right of target)')
             return executor(xb, tb, cb, None, None, options, **kwargs)
         return self.forward(invoke, x, timesteps, context, transformer_options,
-                            ((x.shape[-2]+patch-1)//patch, (x.shape[-1]+patch-1)//patch))
+                            ((x.shape[-2]+patch-1)//patch, (x.shape[-1]+patch-1)//patch), executor.class_obj)
 
     def moss_forward(self, executor, x, timesteps, context, transformer_options=None, **kwargs):
         def invoke(xb, tb, cb, options):
@@ -127,9 +131,9 @@ class JointRouting:
                 from .native_reference import moss_reference_forward
                 return moss_reference_forward(self.reference_dm, xb, tb, cb, refs, options)
             return executor(xb, tb, cb, options, **kwargs)
-        return self.forward(invoke, x, timesteps, context, transformer_options, x.shape[-2:])
+        return self.forward(invoke, x, timesteps, context, transformer_options, x.shape[-2:], executor.class_obj)
 
-    def forward(self, invoke, x, timesteps, context, options, grid):
+    def forward(self, invoke, x, timesteps, context, options, grid, model=None):
         options = options or {}
         kinds = options.get('cond_or_uncond')
         if not kinds or len(kinds) != x.shape[0] or any(k not in (0, 1) for k in kinds):
@@ -170,6 +174,7 @@ class JointRouting:
                 tb = timesteps[batch:batch+1] if timesteps.shape[0] == len(kinds) else timesteps
                 if kind == 1:
                     self.state = None
+                    lengths = [cb.shape[1]]
                 else:
                     pieces = [cb]
                     for c, _ in self.conditions:
@@ -181,7 +186,9 @@ class JointRouting:
                     record['text_lengths'] = lengths
                     self.state = dict(lengths=lengths, groups=groups, image_tokens=grid[0]*grid[1],
                                       common=common, gain=gain, separation=separation, exclusive=exclusive, record=record)
-                outputs.append(invoke(x[batch:batch+1], tb, cb, branch_options))
+                actual = getattr(self, 'unpadded_caption_lengths', None) if kind == 0 else None
+                with routing_scope(self, model, grid, [kind], lengths, actual, tail=self.family == 'FLUX2'):
+                    outputs.append(invoke(x[batch:batch+1], tb, cb, branch_options))
             return torch.cat(outputs, 0)
         finally:
             self.state = previous
@@ -224,6 +231,13 @@ class JointRouting:
             state["record"]["moss_text_positions"] = "independent_caption_tail_aligned"
         text_start = total_image if joint and self.family in ('MOSS', 'FLUX3') else 0
         image_start = 0 if self.family in ('MOSS', 'FLUX3') else total_text
+        token_lora = getattr(self, 'token_lora', None)
+        if joint and token_lora is not None:
+            q_img = q.narrow(seq_dim, image_start, total_image)
+            k_txt = k.narrow(seq_dim, text_start, total_text)
+            qh, kh = (t.transpose(1, 2) if pre_shaped else t.unflatten(-1, (heads, -1))
+                      for t in (q_img, k_txt))
+            token_lora.capture(qh, kh, state['record']['token_grid'])
         text = []
         offset = text_start
         for length in state['lengths']:

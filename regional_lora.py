@@ -26,6 +26,7 @@ class RegionalLoras:
 
         self.hooks, self.clips, self.audit = [], [], []
         self.bypasses = {}
+        self.model_weights = {}
         loaded_files, model_combinations, clip_combinations = {}, {}, {}
         model_map = clip_map = None
         names = set(folder_paths.get_filename_list("loras"))
@@ -53,6 +54,7 @@ class RegionalLoras:
                 loaded_files[name][0].update(load_additional_adapters(weights, model_map))
                 loaded_files[name][1].update(load_additional_adapters(weights, clip_map))
             model_weights, clip_weights = loaded_files[name]
+            self.model_weights[name] = model_weights
             if not ((model_weights and character.lora_strength) or (clip_weights and character.lora_clip_strength)):
                 raise ValueError(f"Character {slot}: LoRA {name!r} has no weights matching the connected model/CLIP. Choose a LoRA for this model family. / 연결한 모델 계열과 맞는 LoRA를 선택해 주세요.")
             if character.lora_strength and any('llm_adapter' in str(key) for key in model_weights):
@@ -125,13 +127,26 @@ class RegionalLoras:
                 if plan is not None:
                     plan.release()
 
-    def condition_pair(self, model, positive, negative, masks, regions, mode="precision"):
+    def condition_pair(self, model, positive, negative, masks, regions, mode="precision", router=None):
         import comfy.hooks
 
         validate_lora_mode(mode)
         self.execution = {"requested": mode, "effective": "none", "fallback_reason": None}
         if not any(self.hooks):
             return positive, negative
+        if mode == "token":
+            from .shared_lora import SharedLoraUnsupported
+            from .token_lora import TokenRegionalLora
+
+            try:
+                token = TokenRegionalLora(self, model, router, masks, regions)
+            except SharedLoraUnsupported as error:
+                self.execution["fallback_reason"] = str(error)
+                logging.info("RS MC Token LoRA uses precision fallback: %s", error)
+            else:
+                token.install(model, router)
+                self.execution["effective"] = "token"
+                return positive, negative
         if mode == "normal" and any(isinstance(region, TextRegion) and hook is not None
                                     for region, hook in zip(regions, self.hooks)):
             self.execution["fallback_reason"] = "Korean text boxes use independent model predictions."

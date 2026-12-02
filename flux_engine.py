@@ -127,11 +127,13 @@ class FluxRouting(JointRouting):
         previous = self.conditions
         if self.family == 'FLUX2':
             self.conditions = [(F.pad(c, (0, 0, max(0, 512-c.shape[1]), 0)), m) for c, m in previous]
+            self.unpadded_caption_lengths = [context.shape[1], *[c.shape[1] for c, _ in previous]]
         try:
             return self.forward(invoke, x, timestep, context, transformer_options,
-                                ((x.shape[-2]+patch-1)//patch, (x.shape[-1]+patch-1)//patch))
+                                ((x.shape[-2]+patch-1)//patch, (x.shape[-1]+patch-1)//patch), executor.class_obj)
         finally:
             self.conditions = previous
+            self.unpadded_caption_lengths = None
 
     def flux3_forward(self, executor, x, timestep, context=None, ref_latents=None,
                       transformer_options=None, txt_states=None, ref_states=None, ref_shapes=None, **kwargs):

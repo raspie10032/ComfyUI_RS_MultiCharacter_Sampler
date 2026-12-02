@@ -811,9 +811,10 @@
         "name": "LoRA 적용 모드",
         "options": {
           "normal": "일반 적용",
-          "precision": "정밀 적용"
+          "precision": "정밀 적용",
+          "token": "토큰 적용"
         },
-        "tooltip": "일반: 지원되는 Anima·SDXL 선형 LoRA는 레이어 계산을 공유해 빠르게 적용합니다. 정밀: 캐릭터 LoRA 설정별로 모델 계산을 분리하며 작은 행렬 최적화는 유지합니다. 기존 동작 호환을 위해 기본값은 정밀입니다. 정밀이 그림 품질을 보장하지는 않습니다. 일반은 캐릭터 세부가 달라질 수 있으며 미지원 모델·LoRA는 정밀로 처리하고 이유를 표시합니다. 캐릭터 모델 LoRA가 없으면 차이가 없습니다. 이 노드의 모든 슬롯에 적용되며 파이프로 전달합니다. 디테일러는 한 캐릭터씩 보정하므로 두 모드 모두 정밀 방식입니다."
+        "tooltip": "토큰 모드는 레이어 계산을 공유하고, 영역 내 캐릭터 문장 어텐션으로 이미지 토큰마다 LoRA 강도를 조절합니다. 일반은 고정 영역 가중치로 계산을 공유하며, 정밀은 LoRA 설정별 예측을 계산합니다. 미지원 조합은 정밀 모드로 처리하고 생성 정보에 이유를 기록합니다. 디테일러는 정밀을 사용합니다."
       }
     },
     "outputs": {
@@ -1086,6 +1087,22 @@
       },
       "pose_image": {
         "name": "포즈 이미지 (Role Ref KV v3)"
+      },
+      "moss_method": {
+        "name": "MOSS 참조 방식",
+        "tooltip": "MOSS-Image 참조를 선택합니다. SnapRef Moss PRE1은 MOSS-Image Base로 학습했습니다.",
+        "options": {
+          "native_edit": "기존 MOSS 편집 참조",
+          "snapref_moss": "SnapRef Moss PRE1"
+        }
+      },
+      "moss_fidelity": {
+        "name": "참조 충실도",
+        "tooltip": "SnapRef Moss 전용. 낮추면 의상 같은 세부 특징에 프롬프트가 더 영향을 줄 수 있습니다."
+      },
+      "reference_mask": {
+        "name": "참조 이미지 마스크",
+        "tooltip": "SnapRef Moss 전용. Load Image의 MASK를 연결하면 흰 부분이 참조에서 빠집니다."
       },
       "anima_method": {
         "name": "Anima 참조 방식",

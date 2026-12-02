@@ -64,10 +64,22 @@ Model licenses are separate. Sources and revisions are in `reference_assets.json
 | **FLUX.2 / FLUX 3** | Native reference latents with per-character routing | Keep source aspect ratio, align to VAE grid and share repeated attention-prior rows. Variant-specific encoders and VAE remain required. |
 | **SD1.5** | Existing IP-Adapter Plus | Unchanged backend; fixed 224px CLIP-Vision grid. Quality is experimental. |
 | **SDXL / Illustrious** | Existing SDXL IP-Adapter Plus | Unchanged backend; fixed encoder grid. Clothing and colors can drift. |
-| **MOSS** | Existing experimental edit-LoRA reference path | Unchanged backend. This update does not add CharRef or claim reference quality improvements for MOSS. |
+| **MOSS** | `native_edit` or `snapref_moss` | Choose `snapref_moss` on all active numbered references to use [SnapRef Moss PRE1](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-PRE1) with MOSS-Image Base and the Flux2 VAE. The verified PRE1 BF16 adapter is downloaded on first use. |
 
-Only `regional` layout accepts this input. `moss_native` rejects active image
-references. Foreign attention patches are not made compatible automatically.
+SnapRef Moss accepts `regional` and `moss_native` layouts. The native layout
+takes box or mask regions. It can also use the MOSS color/depth 3D pose adapter.
+The MOSS `native_edit` method uses `regional`.
+
+Set `moss_fidelity` to 1 to apply the reference only in the positive CFG branch.
+Lower fidelity adds part of the reference to the negative branch, giving the
+prompt more influence over details such as clothing. Connect the `Load Image`
+MASK to `reference_mask` for transparent PNGs. White in the mask excludes
+pixels. With no mask, an RGB image uses the full reference. RS Workspace connects
+the image loader's mask automatically when selecting SnapRef Moss.
+
+Use a single reference backend per sampler. Per-character precision LoRAs and
+the standalone SnapRef Moss MODEL node cannot be combined with numbered SnapRef
+Moss references.
 
 A target region reads its own reference directly; overlaps can read both. Later
 self-attention and the shared scene can still transfer features between people.
@@ -84,7 +96,15 @@ with numbered references. See [Anima adapter controls](anima-reference-frame.md)
 Krea 2는 Identity Edit v2, FLUX는 네이티브 참조**를 사용합니다. Anima는 별도
 모델 어댑터 노드를 연결하지 않아도 전용 가중치를 자동으로 준비합니다.
 **FLUX.1은 Kontext 체크포인트를 직접 선택**하세요. 일반 Dev/Schnell이 자동으로
-Kontext가 되는 것은 아닙니다. MOSS·SD1.5·SDXL 참조 방식은 유지합니다.
+Kontext가 되는 것은 아닙니다.
+
+**MOSS-Image Base에서 SnapRef Moss PRE1 사용하기.** 번호별 이미지 참조 노드의
+`moss_method`를 모두 `snapref_moss`로 맞춥니다. Flux2 VAE가 필요하며, 첫 실행에
+PRE1 BF16 가중치를 확인하고 필요하면 내려받습니다. `moss_fidelity` 기본값은 1입니다.
+낮추면 옷 같은 세부 특징에 프롬프트가 더 영향을 줄 수 있습니다. 투명 PNG는
+Load Image의 MASK를 `reference_mask`에 연결하면 흰 부분이 참조에서 빠집니다.
+RS Workspace는 이 마스크를 자동으로 연결합니다. MOSS 색상·깊이 3D 포즈와
+함께 쓰거나, `regional`로 번호별 참조를 적용할 수 있습니다.
 
 참조 번호는 프롬프트·위치·마스크·LoRA와 같게 맞추세요. 참조끼리 겹치면 특징이
 섞일 수 있습니다. 해상도는 긴 변 기준 64px 단위이며 모델에 따라 실제 내부 토큰
@@ -95,7 +115,7 @@ Kontext가 되는 것은 아닙니다. MOSS·SD1.5·SDXL 참조 방식은 유지
 
 既存の画像参照ノードの接続を維持し、Animaは参照フレーム、Krea 2はIdentity
 Edit v2、FLUXはネイティブ参照へ切り替えます。FLUX.1はKontextモデルを選択して
-ください。MOSS・SD1.5・SDXLの参照方式は維持します。番号をPrompt・Positionと
+ください。MOSS-Image Base では `moss_method=snapref_moss` で SnapRef Moss PRE1 を選べます。番号をPrompt・Positionと
 合わせてください。重なりでは特徴が混ざる場合があります。画像はメタデータに
 含まれず、Detailerには適用しません。
 

@@ -13,6 +13,7 @@ from comfy.patcher_extension import WrappersMP, get_wrappers_with_key
 from .anima_korean_text import KOREAN_BYPASS
 from .interaction import protected_self_bias, exclusive_schedule
 from .resolution_control import separation_for_grid
+from .token_lora import routing_scope
 from .routing import (installed_ops, route_cross, route_self, token_groups,
                       common_weight, stepped_common_weight, character_value_gain, staged_character_gain, spatial_separation, stepped_spatial_separation, hold2_decay_spatial_separation, hold_decay_spatial_separation, release_step2_spatial_separation, sigma_progress, weak_self_bias, sdpa)
 
@@ -22,6 +23,8 @@ MODES = ("identity", "cross", "cross_self", "cross_compact", "cross_exclusive") 
 
 
 class AnimaRouting:
+    family = "Anima"
+
     def __init__(self, conditions, masks, mode, audit, common_tokens, initial_common_prior=0.05, initial_character_gain=1., character_gain_schedule="early_decay", middle_character_gain=1.5, late_character_gain=1.7, initial_spatial_separation=.2, late_spatial_separation=.2, common_weight_schedule="smooth", spatial_separation_schedule="smooth", boundary_hold_steps=3, boundary_decrement=.2, common_after_step3_boost=0., boxes=False):
         self.pose = None
         self.part_cells = None
@@ -221,6 +224,9 @@ class AnimaRouting:
                 if q.shape[1] != size+ref_size:
                     raise ValueError('Reference-frame token layout does not match the target grid.')
                 q, reference_q = q[:, :size], q[:, size:]
+            token_lora = getattr(self, 'token_lora', None)
+            if token_lora is not None:
+                token_lora.capture(q, k, actual_grid)
             if self.pose is not None:
                 from .pose_parts import route_parts
                 result = route_parts(q, k, v, self.groups, lengths, kinds, self.part_cells,
@@ -298,7 +304,9 @@ class AnimaRouting:
             record["self_blocks"].append(transformer_options["block_index"])
             return result
 
-        with installed_ops(model.blocks, cross, spatial if self.mode == "cross_self" or weak_spatial else None):
+        actual_lengths = [self.common_tokens, *self.audit.get('character_text_tokens', lengths[1:])]
+        with installed_ops(model.blocks, cross, spatial if self.mode == "cross_self" or weak_spatial else None), \
+                routing_scope(self, model, actual_grid, kinds, lengths, actual_lengths):
             if snapref is None:
                 result = executor(x, timesteps, joined, *args, **kwargs)
             else:

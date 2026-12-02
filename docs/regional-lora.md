@@ -1,14 +1,81 @@
 # Per-character LoRA — Digeut
 
-Version 0.2.3 exposes **normal / precision** on **RS Character LoRA**.
-The choice travels through the building and character pipes to the sampler, applies
-to every slot, and is saved/restored with image metadata. A description panel below
-the LoRA settings updates with the selected mode in English, Korean or Japanese.
-Precision is the compatibility default for existing workflows. Detailer samples
-one matched character at a time using precision in either mode.
-The description below of independent predictions applies to precision. Normal shares
-intermediate layers for supported Anima/SDXL linear adapters, which changes the
-algorithm. See [mode selection and evidence](shared-lora-experiment.md).
+Choose the application mode on **RS Character LoRA** or in **RS Workspace**.
+The choice travels through the character pipe and is saved in PNG/WebP metadata.
+
+| Mode | Denoising |
+| --- | --- |
+| **Precision** (`precision`, default) | Evaluates each distinct model LoRA setting independently, then blends the predictions with the regional masks. |
+| **Normal** (`normal`) | Shares model layers for supported Anima and SDXL linear LoRAs, using fixed regional weights. See [the shared LoRA comparison](shared-lora-experiment.md). |
+| **Token** (`token`) | Shares model layers and weights adapter deltas with RS region masks and attention to character captions. |
+
+The Detailer continues to apply the matched character's adapter separately for each crop.
+
+### Token application
+
+Token uses the existing RS regional layout. On image projections, the computed mask
+sets the maximum influence of each slot. The sampler estimates relative caption
+affinity on up to four attention heads before regional key restriction, then scales
+the masked adapter delta. Early projections can use the fixed mask until scores
+are available. Text projections receive the adapter for their caption. The
+unconditional CFG branch uses the incoming model without character model adapters.
+These changes can affect character detail and composition.
+
+Token supports matching additive linear LoRA and linear LoKr on Krea 2, Anima,
+MOSS-Image and SDXL, with compatible projection routes for FLUX.1 and FLUX.2.
+An adapter that targets a convolution, timestep modulation or another unsupported
+layer uses Precision when the selected reference method permits it. Generation
+info reports the effective mode and reason. Anima Role K/V requires Normal for
+character LoRAs. Anima SnapRef requires Normal or Token, and SnapRef Moss requires
+Token for character model LoRAs. RS Workspace selects regional layout on MOSS
+when Token is selected with an active character model LoRA. A Precision fallback
+still uses the selected layout.
+When wiring nodes manually, select regional layout to combine numbered SnapRef
+Moss references with character adapters.
+
+### Denoising time across 100 matched prompts and seeds
+
+These are per-mode median times for the 768×512 benchmark below, measured
+after the first step. All modes used the same sampling settings within each model.
+
+| Model | Steps | Precision | Normal | Token |
+| --- | ---: | ---: | ---: | ---: |
+| Krea 2 Turbo FP8 | 8 | 5.36 s | Uses Precision | 2.87 s |
+| Anima Base 1.0 | 16 | 13.30 s | 8.15 s | 7.18 s |
+| MOSS-Image Base INT8 | 12 | 6.51 s | Uses Precision | 3.32 s |
+| SDXL / Illustrious XL | 16 | 5.82 s | 3.58 s | 3.78 s |
+| FLUX.1 | 8 | 7.90 s | Uses Precision | 5.19 s |
+| FLUX.2 Klein 9B | 4 | 2.31 s | Uses Precision | 1.15 s |
+
+These timings apply to the listed checkpoints and adapter combinations. See
+the [original Krea 2 token routing experiment](https://arca.live/b/aiart/190906450).
+
+### Accuracy across 100 matched prompts and seeds
+
+Each model used the same 100 prompt and seed pairs across modes, varying the scene,
+subject spacing, lighting, props and slot assignment. The counts are confirmed
+passes from visual review with mode labels hidden. Indeterminate cases stay in
+the denominator. The character or style name was included in half the prompts.
+
+| Model | Criterion | Precision | Normal | Token |
+| --- | --- | ---: | ---: | ---: |
+| Krea 2 | Two subjects | 96/100 | Uses Precision | 97/100 |
+| Krea 2 | Lara likeness, name included / omitted | 49/50 · 0/50 | Uses Precision | 49/50 · 0/50 |
+| Anima | Two subjects | 99/100 | 99/100 | 100/100 |
+| Anima | Both characters' visible features match | 30/100 | 33/100 | 28/100 |
+| MOSS | Two subjects | 98/100 | Uses Precision | 99/100 |
+| MOSS | Props match their assigned sides | 62/100 | Uses Precision | 81/100 |
+| SDXL | Two subjects | 27/100 | 23/100 | 14/100 |
+| SDXL | Both characters' visible features match | 0/100 | 0/100 | 0/100 |
+| FLUX.1 | Two subjects | 95/100 | Uses Precision | 99/100 |
+| FLUX.2 Klein 9B | Two subjects | 89/100 | Uses Precision | 89/100 |
+| FLUX.2 Klein 9B | Stronger Elsa likeness in the higher-strength slot, name omitted | 38/50 | Uses Precision | 11/50 |
+
+The MOSS test used style and camera adapters. FLUX.1 used two style adapters
+restricted to compatible linear layers. FLUX.2 used one character adapter at
+1.0 and 0.45 in separate slots. Anima's appearance check was indeterminate
+in 67 Precision, 66 Normal and 69 Token images. These results apply to the
+tested configurations. Token is a selectable mode and Precision is the default.
 
 Use **0.1.7 Zeta Fix or later** for Anima with dynamic VRAM. Version 0.1.6 could
 save the correct LoRA selections while applying them to an unused model instance.
@@ -33,7 +100,7 @@ matching local files. This works independently of `use_image_settings`, which co
 generation settings. Missing or incompatible LoRAs report an error rather than being
 silently skipped. Old images/workflows without this extension use `None`.
 
-## How it works and what it costs
+## Precision execution
 
 The sampler keeps its existing character attention routing in each model evaluation.
 Native ComfyUI conditioning hooks evaluate each distinct model-LoRA combination; spatial
@@ -135,6 +202,11 @@ PNG/WebP 메타데이터에 파일명과 두 강도가 저장됩니다. 이미�
 **정밀 적용**은 LoRA 설정별 예측을 분리하고, 지원되는 선형 LoRA는 작은 행렬을 직접
 계산해 반복 가중치 합성 비용을 줄입니다. 기본값과 모드가 없는 기존 이미지는 정밀입니다.
 일반에서 미지원 구성은 이유를 표시하고 정밀로 처리하며, 디테일러는 항상 정밀을 씁니다.
+**토큰 적용**은 RS 영역 안에서 캐릭터 문장에 대한 어텐션을 사용해
+이미지 토큰별 LoRA 강도를 조정합니다. 위의 프롬프트·시드 100쌍 비교에서
+Krea 2·Anima·MOSS·FLUX는 토큰 적용이 가장 빨랐고, SDXL은 일반 적용이
+가장 빨랐습니다. SDXL의 두 인물 유지 성공은 정밀 27장, 일반 23장,
+토큰 14장이었습니다.
 기본 모델 계산을 공유하면 얼굴·의상·구도와 특징 섞임 정도가 달라질 수 있습니다.
 일부 FLUX 선형·양자화 어댑터는 기존 전용 Bypass 경로를 사용하고, 확장 형식과
 그 밖의 구성은 호환되는 기존 경로로 처리합니다. [모드별 시험과 한계](shared-lora-experiment.md).

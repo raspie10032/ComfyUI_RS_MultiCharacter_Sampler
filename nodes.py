@@ -188,14 +188,21 @@ class RSMultiCharacterSampler:
             raise scene_pose_reference_error(family, legacy=True)
         pose_control = validate_model_patches(model, family)
         layout_method = resolve_layout_method(layout_method, family, model.model_options)
+        if (requested_layout == 'auto' and family == 'MOSS' and lora_application_mode == 'token'
+                and any(c.lora_name != 'None' and c.lora_strength for c in pipe.characters)):
+            layout_method = 'regional'
         settings['layout_method'] = layout_method
         from .anima_ref_frame import PLAN, FrameRuntime, FrameImageReference, patch_extra_conds, ReferencePlan, base_block_indices
-        from .image_reference import FrameV2ImageReference, RoleKVImageReference, SnapRefImageReference
+        from .image_reference import (FrameV2ImageReference, MossSnapRefImageReference,
+                                      RoleKVImageReference, SnapRefImageReference)
         refs = [(i, c.reference) for i, c in enumerate(pipe.characters)
                 if c.reference is not None and c.reference.strength > 0]
         role_refs = [(i, ref) for i, ref in refs if isinstance(ref, RoleKVImageReference)]
         snap_refs = [(i, ref) for i, ref in refs if isinstance(ref, SnapRefImageReference)]
+        moss_snap_refs = [(i, ref) for i, ref in refs if isinstance(ref, MossSnapRefImageReference)]
         v2_refs = [(i, ref) for i, ref in refs if isinstance(ref, FrameV2ImageReference)]
+        if moss_snap_refs and (family != 'MOSS' or len(moss_snap_refs) != len(refs)):
+            raise ValueError('SnapRef Moss requires MOSS-Image and snapref_moss on all active image references.')
         if family in ('Krea2', 'MOSS') and (role_refs or snap_refs or v2_refs):
             raise ValueError(f'Choose anima_method=reference_frame on the numbered Image Reference nodes for {family}. / '
                              f'{family} 이미지 참조는 각 번호의 Image Reference에서 anima_method를 reference_frame으로 설정하세요.')
@@ -409,6 +416,7 @@ class RSMultiCharacterSampler:
                 parts=[dict(owner=p['owner'],name=p['name']) for p in pose['parts']])
             settings['body_part_strength'] = pose['strength']
         work = model.clone()
+        routing = None
         if frame_plan is not None:
             if korean and work.is_dynamic():
                 # Bind the reference conditioning patch to the precision sampler's model.
@@ -508,17 +516,30 @@ class RSMultiCharacterSampler:
             work.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, "rs_image_reference", reference_runtime.forward)
         if loras is not None:
             positive, negative = loras.condition_pair(work, positive, negative, masks, pipe.regions,
-                                                     mode=lora_application_mode)
+                                                     mode=lora_application_mode, router=routing)
             if role_refs and loras.execution['effective'] == 'precision':
                 raise ValueError('This character LoRA needs precision hooks, unsupported by Role K/V. / '
                                  '이 LoRA는 정밀 적용이 필요합니다. 참조 방식을 reference_frame으로 바꿔 주세요.')
             if snap_refs and loras.execution['effective'] == 'precision':
-                raise ValueError('SnapRef requires Normal application for character LoRAs. / '
-                                 'SnapRef와 캐릭터 LoRA를 함께 쓸 때는 일반 적용을 선택해 주세요.')
+                raise ValueError('SnapRef requires an adapter compatible with Normal or Token application. / '
+                                 'SnapRef와 캐릭터 LoRA를 함께 쓸 때는 일반 또는 토큰 적용과 호환되는 어댑터를 선택해 주세요.')
+            if moss_snap_refs and loras.execution['effective'] == 'precision':
+                reason = loras.execution['fallback_reason']
+                extra = f' {reason}' if reason else ''
+                raise ValueError(f'SnapRef Moss needs Token mode with regional layout for character LoRAs. A global LoRA is also supported.{extra}')
             audit["regional_loras"] = loras.audit
             audit["lora_application"] = loras.execution
         else:
             audit["lora_application"] = {"requested": lora_application_mode, "effective": "none", "fallback_reason": None}
+        if moss_snap_refs:
+            from .moss_snapref import MossSnapRefRuntime, Reference
+            from .reference_assets import _verified_adapter
+            process = work.get_model_object('process_latent_in')
+            prepared = [Reference.encode(slot, ref, vae, process) for slot, ref in moss_snap_refs]
+            if active_refs := [ref for ref in prepared if ref is not None]:
+                path = _verified_adapter('moss_snapref', unique_id)
+                MossSnapRefRuntime(work.get_model_object('diffusion_model'), active_refs, path,
+                                   masks, boxes, audit, token_lora=getattr(routing, 'token_lora', None)).install(work)
         if frame_plan is not None:
             if frame_plan.backend == 'asymmetric_v2':
                 frame_runtime.model_patcher = work
@@ -561,7 +582,12 @@ class RSMultiCharacterSampler:
         execution = audit["lora_application"]
         ui["text"].append(f"Character LoRA: {execution['requested']} → {execution['effective']}"
                           + (f" ({execution['fallback_reason']})" if execution["fallback_reason"] else ""))
-        if any(c.reference is not None and c.reference.strength > 0 for c in pipe.characters):
+        if 'moss_snapref' in audit:
+            slots = ', '.join(str(i) for i in audit['moss_snapref']['slots'])
+            ui["text"].append(f"SnapRef Moss PRE1 · slots {slots}")
+        elif moss_snap_refs:
+            ui["text"].append("SnapRef Moss PRE1 · no visible reference pixels")
+        elif any(c.reference is not None and c.reference.strength > 0 for c in pipe.characters):
             ui["text"].append("Experimental image reference: supported, not recommended. / 이미지 참조: 실험적 지원, 권장하지 않음. / 画像参照: 実験的対応・非推奨。")
         if role_refs:
             ui['text'].append('Role K/V: balanced regional routing; normal isolation strength schedules are not applied. / '
