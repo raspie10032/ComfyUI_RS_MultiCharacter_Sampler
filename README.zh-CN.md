@@ -4,7 +4,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
-**[1.1.20 Hangeul](docs/release-1.1.20.md)** 在 3D 姿势预览就绪前也能拖动 2D 备用布局框。使用本地模型，无需安装 RS NovelAI 扩展或提供 API 密钥。
+**[1.1.21 Hangeul](docs/release-1.1.21.md)** 新增角色 LoRA 的可选词元应用模式，以及按角色编号设置的 SnapRef Moss PRE1 图像参考。使用本地模型，无需安装 RS NovelAI 扩展或提供 API 密钥。
 
 ## 下载工作流
 
@@ -111,7 +111,7 @@ Krea 2 和 MOSS 的区域支持为实验性。MOSS 使用 ComfyUI 普通 CFG，�
 
 - **精确应用**为默认：每组 LoRA 设置独立预测，受支持路径使用低秩矩阵优化。
 - **普通应用**：受支持的 Anima/SDXL 线性 LoRA 共享层计算，使用固定区域权重。
-- **词元应用**：共享层计算，根据 RS 区域内角色提示词的注意力调整各图像词元的 LoRA 权重。适用于 Krea 2、Anima、MOSS、SDXL 和兼容的 FLUX 线性层。不支持的组合使用精确模式，并在生成信息中记录原因。
+- **词元应用**：共享层计算，根据 RS 区域内角色提示词的注意力调整各图像词元的 LoRA 权重。适用于 Krea 2、Anima、MOSS、SDXL 和兼容的 FLUX 线性层。无法使用词元应用时，如果所选图像参考方式允许精确模式，就切换到精确模式并在生成信息中记录原因。
 - 静态适配器支持 **LoRA、LoCon/Tucker、DoRA、LoHa/DoHa、LoKr/DoKr、GLoRA、OFT/BOFT、IA³ 及匹配的 diff/set 补丁**。打包 INT8/FP8 路径包括 MOSS 的部分 Q/K/V LoRA。复杂适配器可能增加耗时与临时内存。
 
 **GGUF：**连接另行安装的 **ComfyUI-GGUF** 加载器的 MODEL 输出。应用角色 LoRA 时保留压缩权重。FLUX 选择普通模式时会切换到精确模式。[安装与已验证范围](docs/gguf-compatibility.md)

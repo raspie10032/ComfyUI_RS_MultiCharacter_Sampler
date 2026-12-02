@@ -4,7 +4,7 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.20 한글](docs/release-1.1.20.md)**에서는 3D 포즈 미리보기가 준비되기 전에도 2D 대체 배치의 박스를 드래그할 수 있습니다. RS Workspace는 한국어, 영어, 일본어, 중국어 간체와 번체를 지원합니다. 샘플러는 로컬 모델로 실행합니다.
+**[1.1.21 한글](docs/release-1.1.21.md)**에 캐릭터 LoRA의 토큰 적용 모드와 번호별 SnapRef Moss PRE1 이미지 참조가 추가됐습니다. RS Workspace는 한국어, 영어, 일본어, 중국어 간체와 번체를 지원합니다. 샘플러는 로컬 모델로 실행합니다.
 
 ## 워크플로 다운로드
 
@@ -116,7 +116,7 @@ Krea 2·MOSS의 영역 생성은 실험 지원입니다. MOSS는 일반 ComfyUI 
 
 - **정밀 적용**이 기본입니다. LoRA 설정별 예측을 독립 계산하고 지원되는 경우 작은 행렬 최적화를 사용합니다.
 - **일반 적용**은 지원되는 Anima·SDXL 선형 LoRA의 레이어 계산을 공유하고 고정 영역 가중치를 사용합니다.
-- **토큰 적용**은 레이어 계산을 공유하고, RS 영역 안에서 캐릭터 문장에 대한 어텐션에 따라 이미지 토큰별 LoRA 강도를 조절합니다. Krea 2·Anima·MOSS·SDXL과 FLUX의 호환 선형 레이어에 적용됩니다. 지원 범위를 벗어난 어댑터나 배치 조합은 정밀 모드를 사용하며 생성 정보에 이유를 표시합니다. 모드에 따라 인물 디테일과 구도가 달라질 수 있습니다.
+- **토큰 적용**은 레이어 계산을 공유하고, RS 영역 안에서 캐릭터 문장에 대한 어텐션에 따라 이미지 토큰별 LoRA 강도를 조절합니다. Krea 2·Anima·MOSS·SDXL과 FLUX의 호환 선형 레이어에 적용됩니다. 토큰 적용을 쓸 수 없고 선택한 이미지 참조 방식에서 정밀 적용이 가능하면 정밀로 전환하고 생성 정보에 이유를 표시합니다. 모드에 따라 인물 디테일과 구도가 달라질 수 있습니다.
 - **LoRA·LoCon/Tucker·DoRA·LoHa/DoHa·LoKr/DoKr·GLoRA·OFT/BOFT·IA³·차원이 맞는 diff/set 패치**를 지원합니다. MOSS INT8·FP8의 Q/K/V 부분 적용 LoRA도 처리합니다. 복잡한 형식은 시간과 임시 메모리를 더 쓸 수 있습니다.
 
 **GGUF:** 별도로 설치한 **ComfyUI-GGUF** 로더의 MODEL을 연결합니다. 압축 가중치를 유지하면서 캐릭터 LoRA를 적용합니다. FLUX에서 일반을 선택하면 정밀로 전환합니다. [설치 방법과 검증 범위](docs/gguf-compatibility.md)

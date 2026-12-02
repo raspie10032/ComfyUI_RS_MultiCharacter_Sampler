@@ -4,7 +4,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [詳細文件](docs/README.md) · [更新記錄](CHANGELOG.md) · [釋出版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
-**[1.1.20 Hangeul](docs/release-1.1.20.md)** 在 3D 姿勢預覽就緒前也能拖曳 2D 備用配置框。使用本機模型，無需安裝 RS NovelAI 擴充套件或提供 API 金鑰。
+**[1.1.21 Hangeul](docs/release-1.1.21.md)** 新增角色 LoRA 的選用詞元套用模式，以及依角色編號設定的 SnapRef Moss PRE1 圖片參考。使用本機模型，無需安裝 RS NovelAI 擴充套件或提供 API 金鑰。
 
 ## 下載工作流
 
@@ -111,7 +111,7 @@ Krea 2 和 MOSS 的區域支援為實驗性。MOSS 使用 ComfyUI 普通 CFG，�
 
 - **精確套用**為預設：每組 LoRA 設定獨立預測，受支援路徑使用低秩矩陣最佳化。
 - **一般套用**：受支援的 Anima/SDXL 線性 LoRA 共用層計算，並使用固定區域權重。
-- **詞元套用**：共用層計算，依 RS 區域內角色提示詞的注意力調整各圖像詞元的 LoRA 權重。支援 Krea 2、Anima、MOSS、SDXL 與相容的 FLUX 線性層。不支援的組合使用精確模式，並在生成資訊內記錄原因。
+- **詞元套用**：共用層計算，依 RS 區域內角色提示詞的注意力調整各圖像詞元的 LoRA 權重。支援 Krea 2、Anima、MOSS、SDXL 與相容的 FLUX 線性層。無法使用詞元套用時，若所選圖片參考方式允許精確模式，就切換至精確模式並在生成資訊中記錄原因。
 - 靜態介面卡支援 **LoRA、LoCon/Tucker、DoRA、LoHa/DoHa、LoKr/DoKr、GLoRA、OFT/BOFT、IA³ 及匹配的 diff/set 補丁**。打包 INT8/FP8 路徑包括 MOSS 的部分 Q/K/V LoRA。複雜介面卡可能增加耗時與臨時記憶體。
 
 **GGUF：**連接另行安裝的 **ComfyUI-GGUF** 載入器的 MODEL 輸出。套用角色 LoRA 時保留壓縮權重。FLUX 選擇一般模式時會切換至精確模式。[安裝與已驗證範圍](docs/gguf-compatibility.md)

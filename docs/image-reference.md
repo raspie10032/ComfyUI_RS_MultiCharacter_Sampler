@@ -41,7 +41,7 @@ active reference slots. SnapRef modes can differ by slot.
 |---|---|
 | `reference_frame` | Default pilot frame for 2B / 2.9B. |
 | `reference_frame_v2` | Asymmetric rank-64 Ref Adapter for 2B / 2.9B with sample-scoped K/V caching. Supports LLLite on 2B. [Guide](anima-reference-v2.md) |
-| `snapref` / `snapref_char` | SnapRef v2a for 2B / 2.9B. Choose character + style or character mode. Supports LLLite 3D pose on 2B and Normal character LoRAs. [Upstream model](https://huggingface.co/0ppxnhximxr/snapref-v2a) |
+| `snapref` / `snapref_char` | SnapRef v2a for 2B / 2.9B. Choose character + style or character mode. Supports LLLite 3D pose on 2B and compatible character LoRAs in Normal or Token mode. [Upstream model](https://huggingface.co/0ppxnhximxr/snapref-v2a) |
 | `role_kv_v2` / `role_kv_v3` | Role Ref KV BF16 weights for 2B / 2.9B. V3 accepts a separate pose image on the node. [Guide](anima-role-kv.md) |
 | `role_kv` | Legacy v1 for 2B and existing workflows. |
 

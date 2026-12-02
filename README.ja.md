@@ -4,7 +4,7 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.20 Hangeul](docs/release-1.1.20.md)** では、3Dポーズのプレビューが準備できる前でも、2D代替配置のボックスをドラッグできます。ローカルモデルで動作し、RS NovelAI拡張やAPIキーは不要です。
+**[1.1.21 Hangeul](docs/release-1.1.21.md)** では、キャラクターLoRAのトークン適用モードと、番号ごとのSnapRef Moss PRE1画像参照が使えます。ローカルモデルで動作し、RS NovelAI拡張やAPIキーは不要です。
 
 ## ワークフローのダウンロード
 
@@ -109,7 +109,7 @@ Krea 2・MOSSの領域生成は実験的対応です。MOSSは通常のComfyUI C
 
 - **Precision** が既定です。LoRA設定ごとに独立した予測を計算し、対応する場合は小行列の最適化を使います。
 - **Normal** は対応するAnima・SDXL線形LoRAのレイヤー計算を共有し、固定の領域重みを使います。
-- **Token** はレイヤー計算を共有し、RS領域内でキャプションへの注意に応じてLoRAを画像トークンごとに調整します。Krea 2・Anima・MOSS・SDXLとFLUXの対応する線形層で使用できます。非対応の組み合わせはPrecisionを使い、生成情報に理由を記録します。
+- **Token** はレイヤー計算を共有し、RS領域内でキャプションへの注意に応じてLoRAを画像トークンごとに調整します。Krea 2・Anima・MOSS・SDXLとFLUXの対応する線形層で使用できます。Tokenを適用できず、選択した画像参照方式でPrecisionが使える場合は、Precisionに切り替えて生成情報に理由を記録します。
 - **LoRA・LoCon/Tucker・DoRA・LoHa/DoHa・LoKr/DoKr・GLoRA・OFT/BOFT・IA³・形状が一致するdiff/setパッチ**に対応します。MOSS INT8・FP8のQ/K/V部分適用LoRAも処理します。複雑な形式は時間と一時メモリーを多く使う場合があります。
 
 **GGUF:** 別途インストールした **ComfyUI-GGUF** ローダーのMODELを接続します。圧縮した重みを保持して人物別LoRAを適用します。FLUXでNormalを選ぶとPrecisionに切り替わります。[導入方法と検証範囲](docs/gguf-compatibility.md)

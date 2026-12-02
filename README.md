@@ -4,7 +4,7 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.20 Hangeul](docs/release-1.1.20.md)** keeps 2D fallback boxes draggable while the 3D pose preview is unavailable. RS Workspace supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The sampler runs with local models.
+**[1.1.21 Hangeul](docs/release-1.1.21.md)** adds optional Token mode for character LoRAs and numbered SnapRef Moss PRE1 references. RS Workspace supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The sampler runs with local models.
 
 ## Download a workflow
 
@@ -112,7 +112,7 @@ Choose each character's file and model/CLIP strengths in **RS Character LoRA**. 
 
 - **Precision** is the default: independent predictions for each LoRA setting, with factor-only optimization where supported.
 - **Normal** shares layer calculations for supported Anima/SDXL linear LoRAs using fixed region weights.
-- **Token** shares layer calculations and weights adapter deltas by caption attention within each RS region. It supports matching linear adapters on Krea 2, Anima, MOSS and SDXL, plus compatible FLUX layers. Unsupported combinations use Precision and report the reason in generation info. The choice can affect character detail and composition.
+- **Token** shares layer calculations and weights adapter deltas by caption attention within each RS region. It supports matching linear adapters on Krea 2, Anima, MOSS and SDXL, plus compatible FLUX layers. If Token cannot be used and the selected reference method allows Precision, generation uses Precision and reports the reason. The choice can affect character detail and composition.
 - Supported static formats include **LoRA, LoCon/Tucker, DoRA, LoHa/DoHa, LoKr/DoKr, GLoRA, OFT/BOFT, IA³ and matching diff/set patches**. Packed INT8/FP8 paths include partial Q/K/V LoRA on MOSS. Complex adapters can cost more time and temporary memory.
 
 **GGUF:** connect the MODEL output of the separately installed **ComfyUI-GGUF** loader. Regional LoRAs preserve packed weights. On FLUX, Normal falls back to Precision. See [setup and verified scope](docs/gguf-compatibility.md).
