@@ -63,8 +63,8 @@ class NativeModelTests(unittest.TestCase):
             from comfy.ldm.moss_image import model as moss
         except ImportError:
             self.skipTest('ComfyUI does not provide native MOSS-Image')
-        if not hasattr(moss, 'rope_split_half'):
-            self.skipTest('ComfyUI MOSS-Image lacks the split-half RoPE helper')
+        if not hasattr(moss, 'modulate'):
+            self.skipTest('ComfyUI does not provide the MOSS edit/reference block API')
         dm = moss.MOSSImage(dim=32, ffn_dim=64, num_heads=2, num_layers=1, text_dim=16,
                             latent_channels=4, operations=self.ops)
         block = dm.layers[0]
