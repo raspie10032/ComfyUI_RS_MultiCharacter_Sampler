@@ -139,6 +139,98 @@ class JointTests(unittest.TestCase):
                     r.forward(broken,x,t,ctx,{'cond_or_uncond':kinds,'sigmas':torch.tensor([5.])},(2,4))
                 self.assertIsNone(r.state)
 
+    def test_plan_reuse_preserves_attention_bits_and_rebuilds_for_next_step(self):
+        for family in ('Krea2', 'MOSS'):
+            with self.subTest(family=family):
+                r = self.make(family)
+                r.state = None
+                r.settings = {**r.settings, 'boundary_hold_steps': 1}
+                x = torch.randn(1, 4, 2, 4)
+                t = torch.ones(1)
+                context = torch.randn(1, 2, 6)
+                options = {'cond_or_uncond': [0]}
+                q, k, v = [torch.randn(1, 2, 17, 8) for _ in range(3)]
+                v.view(torch.int32)[:, :, 0, :2] = torch.tensor([-(2**31), 0x7f800001], dtype=torch.int32)
+                saved_v = v.view(torch.uint8).clone()
+                kwargs = dict(skip_reshape=True, skip_output_reshape=True, transformer_options={'block_index': 0})
+
+                def execute(results):
+                    def backend(q, k, v, heads, mask, **kwargs):
+                        results.append(tuple((tensor.stride(), tensor.contiguous().view(torch.uint8).clone())
+                                             for tensor in (q, k, v, mask) if tensor is not None))
+                        return q
+                    return r.attention(backend, q, k, v, 2, **kwargs)
+
+                plans, outputs = [], []
+
+                def invoke(xb, *_):
+                    reference, optimized = [], []
+                    state = r.state
+                    # Compare against streaming masks and out-of-place gain.
+                    plan_cache = state.pop('attention_plans')
+                    expected = execute(reference)
+                    state['attention_plans'] = plan_cache
+                    actual = execute(optimized)
+                    self.assertTrue(torch.equal(actual.view(torch.uint8), expected.view(torch.uint8)))
+                    for baseline, cached in zip(reference, optimized, strict=True):
+                        for (stride1, bits1), (stride2, bits2) in zip(baseline, cached, strict=True):
+                            self.assertEqual(stride1, stride2)
+                            self.assertTrue(torch.equal(bits1, bits2))
+                    plan = plan_cache[True][1]
+                    execute([])
+                    self.assertIs(plan_cache[True][1], plan)
+                    with patch.object(j, 'MAX_CACHED_BIAS_BYTES', 0):
+                        plan_cache.clear()
+                        self.assertTrue(torch.equal(execute([]).view(torch.uint8), expected.view(torch.uint8)))
+                        self.assertFalse(plan_cache)
+                    plans.append(plan)
+                    outputs.append(reference)
+                    return xb
+
+                def sample(*_):
+                    for sigma in (10., 1.):
+                        r.forward(invoke, x, t, context, {**options, 'sigmas': torch.tensor([sigma])}, (2, 4))
+
+                r.sample(sample, None, torch.tensor([10., 5., 1., 0.]))
+                self.assertIsNot(plans[0], plans[1])
+                self.assertFalse(torch.equal(outputs[0][-1][-1][1], outputs[1][-1][-1][1]))
+                self.assertTrue(torch.equal(v.view(torch.uint8), saved_v))
+                self.assertIsNone(r.grid_groups)
+
+    def test_text_cache_validates_bit_patterns_and_restores_forward(self):
+        class Embedder(torch.nn.Module):
+            calls = 0
+
+            def forward(self, x, pe, transformer_options=None, mask=None):
+                self.calls += 1
+                return x.clone()
+
+        module = Embedder().eval()
+        model = SimpleNamespace(text_embedder=module)
+        input = torch.ones(1, 2, 3)
+        pe = torch.zeros_like(input)
+        mask = torch.zeros(1, 2)
+        cache, audit = {}, {'text_cache_hits': 0}
+        layout = (0, (1, 1), 'patch-id')
+        with self.assertRaisesRegex(RuntimeError, 'cancelled'):
+            with j.reuse_text(model, 'MOSS', cache, layout, audit):
+                first = module(input, pe, {}, mask)
+                self.assertIs(module(input.clone(), pe=pe.clone(), mask=mask.clone()), first)
+                pe[0, 0, 0] = -0.
+                self.assertIsNot(module(input, pe, {}, mask), first)
+                mask[0, 0] = -0.
+                module(input, pe, {}, mask)
+                raise RuntimeError('cancelled')
+        self.assertEqual(module.calls, 3)
+        self.assertEqual(audit['text_cache_hits'], 1)
+        self.assertNotIn('forward', vars(module))
+        with j.reuse_text(model, 'MOSS', cache, (0, (2,), 'patch-id'), audit):
+            module(input, pe, {}, mask)
+        self.assertEqual(module.calls, 4)
+        with module.register_forward_hook(lambda *args: None):
+            with j.reuse_text(model, 'MOSS', cache, layout, audit):
+                self.assertNotIn('forward', vars(module))
+
     def test_short_schedules_and_engine_metadata_replay(self):
         host=SimpleNamespace(KSampler=SimpleNamespace(SAMPLERS=['euler_ancestral'],SCHEDULERS=['sgm_uniform']))
         with patch.dict(sys.modules,{'comfy.samplers':host}):

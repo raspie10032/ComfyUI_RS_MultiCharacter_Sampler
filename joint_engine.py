@@ -4,12 +4,13 @@
 Separate text encodes stay isolated through the model's text refiners. Joint
 blocks let image queries see common + owning character text; character text
 queries see only their own text and image region. Negative evaluations keep
-native text, positions and attention. No model method or global is replaced.
+native text, positions and attention.
 """
 import math
 from contextlib import nullcontext
 
 import torch
+from .joint_text_cache import reuse_text
 from .resolution_control import separation_for_grid
 from .token_lora import routing_scope
 
@@ -17,7 +18,23 @@ from .routing import (token_groups, BoxGroups, sigma_progress, stepped_common_we
                       character_value_gain, hold_decay_spatial_separation)
 
 
-def moss_caption_positions(tensor, heads, lengths, image_tokens, pre_shaped=False):
+MAX_CACHED_BIAS_BYTES = 64 * 1024**2
+
+
+def _moss_caption_tables(device, dim, lengths):
+    remaining = sum(lengths)
+    omega = 10000. ** (-torch.arange(0, dim//4, 2, device=device, dtype=torch.float64)/(dim//4))
+    tables = {}
+    for length in lengths:
+        remaining -= length
+        if remaining:
+            angle = remaining * omega
+            tables[remaining] = angle.cos().to(torch.float32), angle.sin().to(torch.float32)
+    return tables
+
+
+def moss_caption_positions(tensor, heads, lengths, image_tokens, pre_shaped=False, *,
+                           table_cache=None, pause_malloc_graph=nullcontext):
     """Tail-align each isolated caption before the image on MOSS's f axis.
 
     Native concatenation would put early captions much farther from the image
@@ -31,14 +48,19 @@ def moss_caption_positions(tensor, heads, lengths, image_tokens, pre_shaped=Fals
         raise ValueError('Unsupported MOSS rotary head size.')
     out = x.clone()
     start, stop = dim//8, dim//4
-    omega = 10000. ** (-torch.arange(0, dim//4, 2, device=x.device, dtype=torch.float64)/(dim//4))
-    offset, total = image_tokens, sum(lengths)
-    remaining = total
+    if table_cache is None:
+        tables = _moss_caption_tables(x.device, dim, lengths)
+    else:
+        key = (x.device, dim)
+        if key not in table_cache:
+            with pause_malloc_graph():
+                table_cache[key] = _moss_caption_tables(x.device, dim, lengths)
+        tables = table_cache[key]
+    offset, remaining = image_tokens, sum(lengths)
     for length in lengths:
         remaining -= length
         if remaining:
-            cos = (remaining*omega).cos().to(torch.float32)
-            sin = (remaining*omega).sin().to(torch.float32)
+            cos, sin = tables[remaining]
             a = x[:, offset:offset+length, :, start:stop].float()
             b = x[:, offset:offset+length, :, dim//2+start:dim//2+stop].float()
             out[:, offset:offset+length, :, start:stop] = (a*cos-b*sin).to(x.dtype)
@@ -58,11 +80,20 @@ class JointRouting:
         self.pose_kv = {}
         self.pose_runtime = None
         self.sigmas = self.state = None
+        self.grid_groups = self.text_cache = None
+        self.pause_malloc_graph = nullcontext
 
     def install(self, work):
         from comfy.patcher_extension import WrappersMP
         from .native_reference import attach_native_references
         attach_native_references(self, work)
+        self.base_model = work.model
+        try:
+            from comfy.model_prefetch import pause_malloc_graph
+        except ImportError:
+            pass  # Older ComfyUI releases do not use the allocation graph.
+        else:
+            self.pause_malloc_graph = pause_malloc_graph
         self.pose_runtime = work.model_options.get('rs_pose_runtime')
         self.reference_dm = work.get_model_object('diffusion_model')
         if self.pose_runtime is not None:
@@ -79,6 +110,9 @@ class JointRouting:
 
     def sample(self, executor, *args, **kwargs):
         self.sigmas = args[1].detach().cpu().tolist()[:-1]
+        if self.family in ('Krea2', 'MOSS'):
+            self.grid_groups, self.text_cache = {}, {}
+            self.audit['text_cache_hits'] = 0
         self.audit.update(evaluation_sigmas=self.sigmas, forwards=[], cross_calls=0,
                           self_calls=0, text_refiner_calls=0, restored_forwards=0,
                           spatial_slots=len(self.masks), family=self.family,
@@ -88,6 +122,29 @@ class JointRouting:
         finally:
             self.state = self.sigmas = None
             self.pose_kv.clear()
+            self.grid_groups = self.text_cache = None
+
+    def native_text_scope(self, executor, options):
+        native_module = 'krea2' if self.family == 'Krea2' else 'moss_image'
+        if (self.text_cache is None or executor.class_obj is not self.reference_dm
+                or type(executor.class_obj).__module__ != f'comfy.ldm.{native_module}.model'
+                or not torch.is_inference_mode_enabled() or self.pose_runtime is not None
+                or self.reference_latents or options.get('patches') or options.get('patches_replace')
+                or options.get('callbacks') or options.get('block_index') is not None):
+            return nullcontext()
+        wrappers = options.get('wrappers', {})
+        if (wrappers.get('apply_model') or any(key != 'rs_multicharacter' or len(items) != 1
+                for key, items in wrappers.get('diffusion_model', {}).items())):
+            return nullcontext()
+        patcher = getattr(self.base_model, 'current_patcher', None)
+        if (patcher is None or patcher.current_hooks is not None or patcher.forced_hooks is not None
+                or getattr(patcher, 'weight_wrapper_patches', None)
+                or patcher.model_options.get('model_function_wrapper')):
+            return nullcontext()
+        kind, = options['cond_or_uncond']
+        lengths = tuple(self.state['lengths']) if self.state is not None else ()
+        branch = (kind, lengths, patcher.patches_uuid)
+        return reuse_text(executor.class_obj, self.family, self.text_cache, branch, self.audit)
 
     def krea_forward(self, executor, x, timesteps, context, attention_mask=None,
                      ref_latents=None, transformer_options=None, **kwargs):
@@ -116,7 +173,8 @@ class JointRouting:
                 return krea2_edit_forward(self.reference_dm, xb, tb, cb, refs, options,
                     ref_native=True, pos_mode='stride1', ref_position='beside (right of target)',
                     ref_position_a='beside (right of target)')
-            return executor(xb, tb, cb, None, None, options, **kwargs)
+            with self.native_text_scope(executor, options):
+                return executor(xb, tb, cb, None, None, options, **kwargs)
         return self.forward(invoke, x, timesteps, context, transformer_options,
                             ((x.shape[-2]+patch-1)//patch, (x.shape[-1]+patch-1)//patch), executor.class_obj)
 
@@ -130,7 +188,11 @@ class JointRouting:
                 options['rs_mc_ref_centers']=[(float((self.state['groups'][r['slot']]%ww).float().mean()),float((self.state['groups'][r['slot']]//ww).float().mean())) for r in self.reference_plan]
                 from .native_reference import moss_reference_forward
                 return moss_reference_forward(self.reference_dm, xb, tb, cb, refs, options)
-            return executor(xb, tb, cb, options, **kwargs)
+            ref_latents = kwargs.get('ref_latents')
+            if (ref_latents is not None and len(ref_latents)) or kwargs.get('ref_kv') is not None:
+                return executor(xb, tb, cb, options, **kwargs)
+            with self.native_text_scope(executor, options):
+                return executor(xb, tb, cb, options, **kwargs)
         return self.forward(invoke, x, timesteps, context, transformer_options, x.shape[-2:], executor.class_obj)
 
     def forward(self, invoke, x, timesteps, context, options, grid, model=None):
@@ -158,7 +220,12 @@ class JointRouting:
             config = {**config, 'final_grid': config['final_latent_grid']}
             exclusive, control = separation_for_grid(config, x.shape[-2:],
                 s['initial_spatial_separation'], separation, None)
-        groups = token_groups(self.masks, *grid, x.device, boxes=self.boxes)
+        group_key = (*grid, x.device)
+        groups = self.grid_groups.get(group_key) if self.grid_groups is not None else None
+        if groups is None:
+            groups = token_groups(self.masks, *grid, x.device, boxes=self.boxes)
+            if self.grid_groups is not None:
+                self.grid_groups[group_key] = groups
         self.audit.update(token_grid=list(grid), tokens_per_slot=[len(g) for g in groups])
         record = dict(sigma=sigma, progress=progress, kinds=list(kinds), common_prior=common,
                       character_value_gain=gain, spatial_separation=separation,
@@ -186,6 +253,8 @@ class JointRouting:
                     record['text_lengths'] = lengths
                     self.state = dict(lengths=lengths, groups=groups, image_tokens=grid[0]*grid[1],
                                       common=common, gain=gain, separation=separation, exclusive=exclusive, record=record)
+                    if self.grid_groups is not None:
+                        self.state.update(attention_plans={}, rotary_tables={})
                 actual = getattr(self, 'unpadded_caption_lengths', None) if kind == 0 else None
                 with routing_scope(self, model, grid, [kind], lengths, actual, tail=self.family == 'FLUX2'):
                     outputs.append(invoke(x[batch:batch+1], tb, cb, branch_options))
@@ -227,7 +296,9 @@ class JointRouting:
         if mask is not None:
             raise ValueError('An additional attention mask cannot be combined with joint regional routing.')
         if joint and self.family == "MOSS":
-            q, k = [moss_caption_positions(t, heads, state["lengths"], total_image, pre_shaped) for t in (q,k)]
+            q, k = [moss_caption_positions(t, heads, state['lengths'], total_image, pre_shaped,
+                        table_cache=state.get('rotary_tables'), pause_malloc_graph=self.pause_malloc_graph)
+                    for t in (q, k)]
             state["record"]["moss_text_positions"] = "independent_caption_tail_aligned"
         text_start = total_image if joint and self.family in ('MOSS', 'FLUX3') else 0
         image_start = 0 if self.family in ('MOSS', 'FLUX3') else total_text
@@ -238,11 +309,9 @@ class JointRouting:
             qh, kh = (t.transpose(1, 2) if pre_shaped else t.unflatten(-1, (heads, -1))
                       for t in (q_img, k_txt))
             token_lora.capture(qh, kh, state['record']['token_grid'])
-        text = []
-        offset = text_start
-        for length in state['lengths']:
-            text.append(torch.arange(offset, offset+length, device=q.device))
-            offset += length
+        redux = getattr(self, 'redux_references', ())
+        if redux:
+            text = self.caption_indices(q.device, text_start, state['lengths'])
         # All groups use ComfyUI's selected attention backend. Query/key
         # slicing avoids a dense (all_text + all_image)^2 routing allocation.
         output_shaped = kwargs.get('skip_output_reshape', False)
@@ -251,8 +320,20 @@ class JointRouting:
             else q.new_empty((1, n, heads*q.shape[-1])))
         out_dim = 2 if output_shaped else 1
 
-        def attend(queries, keys, bias=None, values_gain=None):
-            for ref in getattr(self,'redux_references',[]):
+        plans = state.get('attention_plans')
+        calls = None
+        bias_bytes = total_image * (total_image + total_text) * q.element_size() if joint else 0
+        if plans is not None and bias_bytes <= MAX_CACHED_BIAS_BYTES:
+            layout = (q.device, q.dtype)
+            if joint not in plans or plans[joint][0] != layout:
+                with self.pause_malloc_graph():
+                    plans[joint] = layout, tuple(self.attention_calls(state, q, joint, image_start, text_start))
+            calls = plans[joint][1]
+        if calls is None:
+            calls = self.attention_calls(state, q, joint, image_start, text_start)
+
+        for queries, keys, bias, values_gain in calls:
+            for ref in redux:
                 caption=text[ref['slot']+1]
                 nr=ref['conditioning'].shape[1]
                 refkeys=caption[-nr:]
@@ -264,28 +345,52 @@ class JointRouting:
             if values_gain is not None:
                 shape = [1]*values.ndim
                 shape[seq_dim] = len(keys)
-                values = values * values_gain.reshape(shape)
+                gain = values_gain.reshape(shape)
+                if plans is not None and values.dtype == gain.dtype:
+                    # index_select owns this buffer. Multiply every value to
+                    # preserve the original handling of all bit patterns.
+                    values.mul_(gain)
+                else:
+                    values = values * gain
             result = original(q.index_select(seq_dim, queries), k.index_select(seq_dim, keys),
                               values, heads, mask=bias, **kwargs)
             out.index_copy_(out_dim, queries, result)
-
-        if not joint:
-            for tokens in text:
-                attend(tokens, tokens)
+        if joint:
+            state['record']['joint_calls'] += 1
+            self.audit['cross_calls'] += 1
+            self.audit['self_calls'] += 1
+        else:
             state['record']['text_refiner_calls'] += 1
             self.audit['text_refiner_calls'] += 1
-            return out
+        return out
 
+    @staticmethod
+    def caption_indices(device, text_start, lengths):
+        indices = []
+        offset = text_start
+        for length in lengths:
+            indices.append(torch.arange(offset, offset+length, device=device))
+            offset += length
+        return indices
+
+    def attention_calls(self, state, q, joint, image_start, text_start):
+        text = self.caption_indices(q.device, text_start, state['lengths'])
+        if not joint:
+            for tokens in text:
+                yield tokens, tokens, None, None
+            return
+
+        total_image = state['image_tokens']
         images = torch.arange(image_start, image_start+total_image, device=q.device)
         image_groups = [g+image_start for g in state['groups']]
-        attend(text[0], torch.cat((text[0], images)))
+        yield text[0], torch.cat((text[0], images)), None, None
         if isinstance(state['groups'], BoxGroups):
             groups = state['groups']
             for slot, own_images in enumerate(image_groups):
-                attend(text[slot+1], torch.cat((text[slot+1], own_images)))
+                yield text[slot+1], torch.cat((text[slot+1], own_images)), None, None
             for members, queries in groups.cells:
                 if not members:
-                    attend(queries+image_start, torch.cat((text[0], images)))
+                    yield queries+image_start, torch.cat((text[0], images)), None, None
                     continue
                 captions = [text[i+1] for i in members]
                 keys = torch.cat((text[0], *captions, images))
@@ -309,14 +414,11 @@ class JointRouting:
                             bias[:, text_len+indices] = math.log1p(-state['exclusive'])
                 gain = q.new_ones(len(keys))
                 gain[common_len:text_len] = state['gain']
-                attend(queries+image_start, keys, bias, gain)
-            state['record']['joint_calls'] += 1
-            self.audit['cross_calls'] += 1
-            self.audit['self_calls'] += 1
-            return out
+                yield queries+image_start, keys, bias, gain
+            return
         for slot, own_images in enumerate(image_groups):
             own_text = text[slot+1]
-            attend(own_text, torch.cat((own_text, own_images)))
+            yield own_text, torch.cat((own_text, own_images)), None, None
             keys = torch.cat((text[0], own_text, images))
             common_len, char_len = len(text[0]), len(own_text)
             # Preserve total text prior relative to the native image keys.
@@ -330,8 +432,4 @@ class JointRouting:
                 bias[:, common_len+char_len+state['groups'][slot]] = 0
             gain = q.new_ones(len(keys))
             gain[common_len:common_len+char_len] = state['gain']
-            attend(own_images, keys, bias, gain)
-        state['record']['joint_calls'] += 1
-        self.audit['cross_calls'] += 1
-        self.audit['self_calls'] += 1
-        return out
+            yield own_images, keys, bias, gain

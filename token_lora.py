@@ -14,20 +14,24 @@ from .regional_lora import grouped_masks
 from .shared_lora import SharedLoraUnsupported, layer_role
 
 
-def caption_affinity(q, k, lengths, spans):
+def caption_constants(device, head_count, spans):
+    count = min(4, head_count)
+    heads = torch.arange(count, device=device) * head_count // count
+    groups = []
+    for index, (start, stop) in enumerate(spans):
+        row = torch.zeros((stop-start, len(spans)), device=device)
+        row[:, index] = 1 / (stop-start)
+        groups.append(row)
+    return heads, torch.cat(groups)
+
+
+def caption_affinity(q, k, lengths, spans, constants=None):
     """Length-normalized caption mass, before RS restricts attention keys."""
     if sum(lengths) != k.shape[1]:
         raise ValueError("Token LoRA caption layout has changed.")
-    count = min(4, q.shape[2])
-    heads = torch.arange(count, device=q.device) * q.shape[2] // count
-    keys, groups = [], []
-    for index, (start, stop) in enumerate(spans):
-        keys.append(k[:, start:stop])
-        row = torch.zeros((stop-start, len(spans)), device=q.device)
-        row[:, index] = 1 / (stop-start)
-        groups.append(row)
-    keys = torch.cat(keys, dim=1).index_select(2, heads).transpose(1, 2).float().transpose(-1, -2)
-    groups = torch.cat(groups)
+    heads, groups = caption_constants(q.device, q.shape[2], spans) if constants is None else constants
+    keys = torch.cat([k[:, start:stop] for start, stop in spans], dim=1)
+    keys = keys.index_select(2, heads).transpose(1, 2).float().transpose(-1, -2)
     scores = []
     for chunk in q.index_select(2, heads).transpose(1, 2).split(256, dim=2):
         logits = (chunk.float() @ keys) * (1 / math.sqrt(q.shape[-1]))
@@ -193,6 +197,7 @@ class TokenRegionalLora:
         from comfy.patcher_extension import WrappersMP
         model.add_wrapper_with_key(WrappersMP.OUTER_SAMPLE, 'rs_mc_token_lora_cleanup', self.sample)
         router.token_lora = self
+        self.pause_malloc_graph = getattr(router, 'pause_malloc_graph', nullcontext)
         router.audit['token_lora'] = self.audit
         for record in self.loras.audit:
             if record['strength_model'] and record['name'] in self.plan_by_name:
@@ -245,6 +250,8 @@ class TokenRegionalLora:
         self.active = dict(grid=tuple(grid), kinds=tuple(kinds), positive=positive,
                            lengths=lengths, spans=caption_spans(lengths, actual, tail=tail),
                            scores={}, coefficients={})
+        if self.family in ('Krea2', 'MOSS'):
+            self.active['affinity_constants'] = {}
         self.replaced = []
         try:
             for path, (role, parent, adapters) in self.layers.items():
@@ -269,12 +276,25 @@ class TokenRegionalLora:
         positive = state['positive']
         if len(positive) != q.shape[0]:
             q, k = q[list(positive)], k[list(positive)]
-        scores = caption_affinity(q, k, state['lengths'], state['spans'])
+        cache = state.get('affinity_constants')
+        constants = None
+        if cache is not None:
+            layout = (q.device, q.shape[2], torch.get_default_dtype())
+            if layout not in cache:
+                with self.pause_malloc_graph():
+                    cache[layout] = caption_constants(q.device, q.shape[2], state['spans'])
+            constants = cache[layout]
+        scores = caption_affinity(q, k, state['lengths'], state['spans'], constants)
         key = (parent, tuple(grid))
         if key in state['scores']:
             scores = state['scores'][key].lerp(scores, .5)
         state['scores'][key] = scores
-        state['coefficients'].clear()
+        if cache is None:
+            state['coefficients'].clear()
+        else:
+            for coefficient in tuple(state['coefficients']):
+                if coefficient[1] != 'text':
+                    del state['coefficients'][coefficient]
         self.audit['attention_calls'] += 1
 
     def spatial_weights(self, name, grid, parent, device):
@@ -330,7 +350,9 @@ class TokenRegionalLora:
             weights = torch.cat((image, text), dim=1)
         else:
             weights = torch.cat((text, image), dim=1)
-        weights = F.pad(weights, (0, token_count-expected)).to(x)
+        if token_count != expected or self.family not in ('Krea2', 'MOSS'):
+            weights = F.pad(weights, (0, token_count-expected))
+        weights = weights.to(x)
         weights = weights.reshape(*x.shape[:-1], 1)
         state['coefficients'][key] = weights
         return weights
