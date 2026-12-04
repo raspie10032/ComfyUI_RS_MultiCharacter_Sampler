@@ -55,6 +55,8 @@ and limits before generalizing its result.
 
 ## Release history
 
+[Blackwell Anima Boost and RTX 5060 Ti results (1.1.23)](release-1.1.23.md) · [Anima and MOSS Model Boost (1.1.22)](release-1.1.22.md)
+
 Use the [changelog index](../CHANGELOG.md) for versioned changes and the detailed
 notes retained in this directory. [GitHub Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 holds published packages and report attachments.

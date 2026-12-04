@@ -4,7 +4,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [詳細文件](docs/README.md) · [更新記錄](CHANGELOG.md) · [釋出版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
-**[1.1.22 Hangeul](docs/release-1.1.22.md)**為一般和漸進取樣器加入 Anima 與 MOSS 模型加速，並恢復細化器的特寫圖生圖。
+**[1.1.23 Hangeul](docs/release-1.1.23.md)**為一般和漸進取樣器的模型加速加入了更快的 Blackwell Anima 核心。
 
 ## 下載工作流
 

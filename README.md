@@ -4,7 +4,7 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.22 Hangeul](docs/release-1.1.22.md)** includes Model Boost for Anima and MOSS with the regular and progressive samplers, and restores close-up img2img in the detailer.
+**[1.1.23 Hangeul](docs/release-1.1.23.md)** adds faster Blackwell Anima kernels to Model Boost for regular and progressive sampling.
 
 ## Download a workflow
 

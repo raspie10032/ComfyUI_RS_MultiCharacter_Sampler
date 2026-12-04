@@ -4,7 +4,7 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.22 Hangeul](docs/release-1.1.22.md)** では通常・プログレッシブサンプラーに Anima・MOSS のモデル高速化を追加し、ディテーラーのクローズアップ img2img を復元しました。
+**[1.1.23 Hangeul](docs/release-1.1.23.md)** では通常・プログレッシブサンプラーのモデル高速化に Blackwell 用の Anima カーネルを追加しました。
 
 ## ワークフローのダウンロード
 
