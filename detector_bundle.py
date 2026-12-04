@@ -52,11 +52,12 @@ class DetectionBundle:
     bbox_detector: object = None
     sam_model: object = None
     eye_bbox_detector: object = None
+    primary_model_name: str | None = None
 
     def rs_detection_bundle(self):
         return {"version": 1, "segm_detector": self.segm_detector,
                 "bbox_detector": self.bbox_detector, "sam_model": self.sam_model,
-                "eye_bbox_detector": self.eye_bbox_detector}
+                "eye_bbox_detector": self.eye_bbox_detector, "primary_model_name": self.primary_model_name}
 
 
 def detection_bundle(value):
@@ -72,7 +73,8 @@ def detection_bundle(value):
     for name in ("segm_detector", "bbox_detector", "eye_bbox_detector"):
         if fields[name] is not None and not callable(getattr(fields[name], "detect", None)):
             raise ValueError(f"Invalid {name} in shared detector bundle.")
-    return DetectionBundle(**fields)
+    model_name = data.get("primary_model_name")
+    return DetectionBundle(**fields, primary_model_name=model_name if isinstance(model_name, str) else None)
 
 
 class RSMultiCharacterDetectionLoader:
@@ -141,7 +143,8 @@ class RSMultiCharacterDetectionLoader:
             eyes = yolo(eye_bbox_model, 0)
             status = "SEGM (BBOX / SAM skipped)" if segm is not None else "BBOX + SAM" if sam is not None else "BBOX" if bbox is not None else "No region detector: select SEGM or BBOX"
             progress.report(f"Ready: {status}", 1, force=True)
-            return (DetectionBundle(segm, bbox, sam, eyes),)
+            primary_model = face_segm_model if segm is not None else face_bbox_model if bbox is not None else None
+            return (DetectionBundle(segm, bbox, sam, eyes, primary_model_name=primary_model),)
         except Exception as error:
             progress.report("Cancelled" if is_interruption(error) else f"Failed: {error}", force=True, failed=True)
             raise

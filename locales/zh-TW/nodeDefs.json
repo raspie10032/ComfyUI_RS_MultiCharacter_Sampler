@@ -3,6 +3,30 @@
     "display_name": "RS 多角色細節修復",
     "description": "根據原圖和角色管線修復面部。標籤模型僅用於選擇原有提示詞，不會追加標籤。保留匹配不明確的區域，並支援填孔、閉運算和遮罩擴張。處理區域越多，越難保證品質。",
     "inputs": {
+      "close_up_i2i": {
+        "name": "特寫圖生圖",
+        "tooltip": "依指定比例裁切每張配對的人臉，並以圖生圖重繪整個裁切區域。"
+      },
+      "close_up_width": {
+        "name": "特寫寬度"
+      },
+      "close_up_height": {
+        "name": "特寫高度"
+      },
+      "close_up_refine_prompt": {
+        "name": "調整特寫提示詞",
+        "tooltip": "過濾裁切範圍外的構圖與細節，保留臉部、角色與風格描述。"
+      },
+      "auto_detector_prompt": {
+        "name": "依偵測部位加入提示詞"
+      },
+      "detector_prompt_overrides": {
+        "name": "編輯偵測提示詞"
+      },
+      "anima_boost": {
+        "name": "Anima 加速",
+        "tooltip": "在支援的 BF16 Anima 2B 模型上加速局部採樣的 AdaLN 和殘差更新。"
+      },
       "image": {
         "name": "影像",
         "tooltip": "從 PNG/WebP 讀取影像及角色設定。模型、CLIP、VAE 需另行連線。"
@@ -126,6 +150,9 @@
       },
       "3": {
         "name": "區域報告"
+      },
+      "4": {
+        "name": "特寫"
       }
     }
   },
@@ -187,6 +214,10 @@
     "display_name": "RS 多角色取樣器 (Hangeul)",
     "description": "支援 Anima、SD1.5、SDXL、Krea 2、MOSS 和 FLUX。使用 1–10 個獨立角色提示詞及區域。SD1.5 為實驗性支援，人數和外觀分離不穩定。區域只引導提示詞影響，無法保證準確人數或姿勢。處理區域越多，越難保證品質。自動儲存記錄本地生成後設資料，不包含工作流。",
     "inputs": {
+      "anima_boost": {
+        "name": "模型加速",
+        "tooltip": "自動辨識模型。Anima 2B 使用內建 CUDA 核心，MOSS 使用壓縮區域遮罩和 PyTorch SDPA。不符合條件時使用標準路徑。"
+      },
       "layout_method": {
         "name": "佈局方式",
         "tooltip": "auto：啟用 MOSS 3D 姿態適配器時使用原生 JSON，其他情況使用 regional。regional：按區域控制注意力。moss_native：MOSS 原生 JSON。遮罩轉換為外接矩形，不保留輪廓細節；區域強度與邊界設定不生效。"
@@ -1864,6 +1895,10 @@
     "display_name": "RS 漸進解析度採樣器",
     "description": "以部分細節換取大尺寸圖像的取樣速度。起始比例越低，細節損失或構圖變化可能越大，無法保證品質。保留現有多角色功能。1.0使用一般取樣。",
     "inputs": {
+      "anima_boost": {
+        "name": "模型加速",
+        "tooltip": "自動辨識模型。Anima 2B 使用內建 CUDA 核心，MOSS 使用壓縮區域遮罩和 PyTorch SDPA。不符合條件時使用標準路徑。"
+      },
       "layout_method": {
         "name": "佈局方式",
         "tooltip": "regional：按區域控制注意力。moss_native：MOSS 原生 JSON。遮罩轉換為外接矩形，不保留輪廓細節；區域強度與邊界設定不生效。"

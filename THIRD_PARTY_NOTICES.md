@@ -170,3 +170,15 @@ The library conversion helper reads positional samples from
 [open-pose-editor](https://github.com/ZhUyU1997/open-pose-editor), revision
 `8e659f1f1995715621ac3f50d9c34d55faf5296d`. Converted samples and original data
 remain in a user-selected local directory, outside this repository and package.
+
+## Anima Boost
+
+The Blackwell FlashAttention 2 kernel patch inspired the investigation into
+bit-identical generation speedups in RS. Thanks to the author for sharing
+their work. [Original post](https://arca.live/b/hypernetworks/190995511)
+
+The RS block and attention wrappers follow ComfyUI's Predict2 execution order.
+The ComfyUI source credits NVIDIA Cosmos Predict2. [ComfyUI Predict2](https://github.com/Comfy-Org/ComfyUI/blob/a277b5bf213e8a44fa34817b7770b54f86ef4cea/comfy/ldm/cosmos/predict2.py)
+
+The packaged CUDA images are compiled from the RS kernel sources in
+`tools/anima_boost/` using NVIDIA NVRTC and Triton at build time.

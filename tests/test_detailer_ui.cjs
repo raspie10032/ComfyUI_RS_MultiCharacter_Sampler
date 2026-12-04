@@ -10,13 +10,38 @@ function nodeClass(values) { return class {
   computeSize() { return [400,100]; } setSize(size) { this.size=size; } setDirtyCanvas() {}
 }; }
 (async () => {
-  const Detail = nodeClass({denoise:.35,seed:1,control_after_generate:'fixed',autosave:true,show_advanced:false,steps:20,save_format:'PNG',webp_quality:90});
+  const Detail = nodeClass({denoise:.35,seed:1,control_after_generate:'fixed',autosave:true,
+    show_advanced:false,steps:20,crop_factor:3,save_format:'PNG',webp_quality:90,
+    close_up_i2i:false,close_up_width:768,close_up_height:768,close_up_refine_prompt:true,
+    auto_detector_prompt:false,detector_prompt_overrides:'',anima_boost:false});
+  Detail.prototype.addOutput = function (name, type) { this.outputs.push({name, type}); };
   await extension.beforeRegisterNodeDef(Detail,{name:'RSMultiCharacterDetailer'});
   const detail = new Detail(); detail.onNodeCreated(); const widget = name=>detail.widgets.find(w=>w.name===name);
   assert.equal(widget('denoise').type,'combo'); assert.equal(widget('steps').hidden,true);
+  assert.equal(widget('anima_boost').hidden,undefined);
   widget('show_advanced').value=true; widget('show_advanced').callback(); assert.equal(widget('steps').type,'combo'); assert.equal(widget('webp_quality').hidden,true);
   widget('save_format').value='WebP lossy'; widget('save_format').callback(); assert.equal(widget('webp_quality').type,'combo');
-  widget('show_advanced').value=false; detail.onConfigure(); assert.equal(widget('steps').value,20); assert.equal(widget('steps').hidden,true); assert.equal(detail.widgets.length,8);
+  widget('show_advanced').value=false; detail.onConfigure(); assert.equal(widget('steps').value,20); assert.equal(widget('steps').hidden,true);
+  assert.equal(widget('close_up_i2i').hidden,undefined);
+  assert.equal(widget('close_up_width').hidden,true);
+  widget('close_up_i2i').value=true; widget('close_up_i2i').callback();
+  for (const name of ['close_up_width','close_up_height','close_up_refine_prompt','crop_factor']) {
+    assert.equal(widget(name).type,'combo');
+  }
+  detail.outputs=[{name:'image'},{name:'edited_mask'},{name:'character_pipe'},{name:'region_report'}];
+  const interimValues = detail.widgets.slice(0,10).map(w=>w.value);
+  detail.onConfigure({inputs:[{name:'anima_boost'}],widgets_values:interimValues});
+  assert.equal(widget('close_up_i2i').value,false);
+  assert.equal(widget('anima_boost').value,true);
+  assert.equal(detail.outputs[4].name,'close_up');
+  widget('close_up_i2i').value=true;
+  widget('close_up_width').value=1024;
+  detail.outputs[4].links=[100];
+  detail.onConfigure({inputs:[{name:'close_up_i2i'}],widgets_values:detail.widgets.slice(0,15).map(w=>w.value)});
+  assert.equal(widget('close_up_i2i').value,true);
+  assert.equal(widget('close_up_width').value,1024);
+  assert.deepEqual(detail.outputs[4].links,[100]);
+  assert.equal(detail.outputs.length,5);
   const Loader=nodeClass({face_segm_model:'segm/face.pt',show_optional_models:false,face_bbox_model:'bbox/face.pt',sam_model:'sam.pt'});
   await extension.beforeRegisterNodeDef(Loader,{name:'RSMultiCharacterDetectionLoader'});
   const loader=new Loader(); loader.onNodeCreated(); const get=name=>loader.widgets.find(w=>w.name===name);

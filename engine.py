@@ -50,6 +50,8 @@ class AnimaRouting:
         self.sigmas = None
         self.spatial_bias = None
         self.spatial_bias_separation = None
+        self.attention_boost = None
+        self.token_boost = None
         self.role_kv_runtime = None
         self.snapref_runtime = None
         self.korean_text = None
@@ -94,6 +96,10 @@ class AnimaRouting:
                     return executor(*args, **kwargs)
             return executor(*args, **kwargs)
         finally:
+            if self.attention_boost is not None:
+                self.attention_boost.clear()
+            if self.token_boost is not None:
+                self.token_boost.clear()
             self.contexts = self.groups = self.process = self.part_cells = None
             self.korean_contexts = None
             self.spatial_bias = self.sigmas = None
@@ -129,6 +135,14 @@ class AnimaRouting:
         if snapref is not None:
             snapref.prepare_grid(model, x, kinds)
         actual_grid = [s // model.patch_spatial for s in x.shape[-2:]]
+        token_boost = self.token_boost
+        if (token_boost is not None and (options.get('patches') or options.get('patches_replace')
+                or options.get('optimized_attention_override') or snapref is not None or korean_pass)):
+            token_boost = None
+        if token_boost is not None:
+            from .anima_boost_token import TOKEN_BOOST_KEY
+
+            kwargs['transformer_options'] = options = {**options, TOKEN_BOOST_KEY: token_boost}
         if self.groups is None or self.audit.get("token_grid") != actual_grid:
             self.groups = self.part_cells = self.spatial_bias = None
             self.spatial_bias_separation = None
@@ -226,7 +240,10 @@ class AnimaRouting:
                 q, reference_q = q[:, :size], q[:, size:]
             token_lora = getattr(self, 'token_lora', None)
             if token_lora is not None:
-                token_lora.capture(q, k, actual_grid)
+                if token_boost is None:
+                    token_lora.capture(q, k, actual_grid)
+                else:
+                    token_lora.capture(q, k, actual_grid, affinity=token_boost.affinity)
             if self.pose is not None:
                 from .pose_parts import route_parts
                 result = route_parts(q, k, v, self.groups, lengths, kinds, self.part_cells,
@@ -275,6 +292,14 @@ class AnimaRouting:
                 return compact_attention(q, k, v, self.spatial_bias)
             if weak_spatial:
                 reference_slots = options.get('rs_reference_slots', ())
+                if (self.attention_boost is not None and snapref is None and not reference_slots
+                        and not options.get('rs_reference_frame') and not options.get('patches')
+                        and not options.get('patches_replace') and not options.get('optimized_attention_override')):
+                    boosted = self.attention_boost.attend(q, k, v, self.groups, separation, exclusive_separation, record)
+                    if boosted is not None:
+                        self.audit['self_calls'] += 1
+                        record['self_blocks'].append(transformer_options['block_index'])
+                        return boosted
                 bias_key = (separation, exclusive_separation, bool(options.get('rs_reference_frame')), bool(reference_slots), q.shape[1])
                 if self.spatial_bias is None or self.spatial_bias_separation != bias_key:
                     size = actual_grid[0]*actual_grid[1] if options.get('rs_reference_frame') else q.shape[1]

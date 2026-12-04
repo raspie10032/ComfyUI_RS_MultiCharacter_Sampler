@@ -4,7 +4,7 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.21 Hangeul](docs/release-1.1.21.md)** では、キャラクターLoRAのトークン適用モードと、番号ごとのSnapRef Moss PRE1画像参照が使えます。ローカルモデルで動作し、RS NovelAI拡張やAPIキーは不要です。
+**[1.1.22 Hangeul](docs/release-1.1.22.md)** では通常・プログレッシブサンプラーに Anima・MOSS のモデル高速化を追加し、ディテーラーのクローズアップ img2img を復元しました。
 
 ## ワークフローのダウンロード
 
@@ -117,6 +117,18 @@ Krea 2・MOSSの領域生成は実験的対応です。MOSSは通常のComfyUI C
 **ネイティブ量子化:** 対応モデル系列のFP8・INT8圧縮重みを保持し、接続したローダーの演算で人物別LoRAを適用します。利用できるカーネルと画質は量子化モデル・ComfyUI・GPUによって異なります。[形式・検証範囲・制限](docs/quantization-compatibility.md)
 
 **T-LoRA・GLoKr・その他の独自テンソル・レイヤー形状を変更するパッチは、このアダプター経路の対応範囲外です。** モデル・CLIPの制限と数値検証は[形式ガイド](docs/adapter-formats.md)を参照してください。[LoRA設定](docs/regional-lora.md) · [モード比較](docs/shared-lora-experiment.md) · [人物LoRAの検証組み合わせ](docs/character-lora-matrix-20261021.md)
+
+## Anima Boost
+
+Blackwell 向け FlashAttention 2 カーネルパッチの記事をきっかけに、RS でも出力をビット単位で維持しながら生成を高速化できるか検証しました。元記事の筆者に感謝します。 [元記事](https://arca.live/b/hypernetworks/190995511)
+
+RS MultiCharacter Sampler または Progressive Sampler の `anima_boost` をオンにします。RS Workspace の生成設定からも変更できます。既定値はオフです。RS には Linux の NVIDIA SM 8.6・8.9・12.0 向けのコンパイル済みカーネルが含まれています。CUDA が動作する ComfyUI に RS を導入し、スイッチをオンにするだけで使えます。Triton や CUDA Toolkit の追加インストール、ComfyUI の起動フラグは不要です。 GPU、ドライバー、ワークフローによっては高速化が使えない場合があります。その場合は通常のサンプリングで生成します。RTX 30（SM 8.6）はビルドのみ確認済みです。RTX 20 は通常のサンプリングを使います。
+
+**Anima 高速化の必要条件**は Linux、動作する NVIDIA ドライバーと CUDA 対応 PyTorch、SM 8.6・8.9・12.0 の GPU、対応する BF16 Anima です。ComfyUI 0.46.0 で実測しました。[条件と測定結果](docs/release-1.1.22.md)
+
+BF16 Anima 2B の AdaLN と条件を満たす領域セルフアテンションを高速化します。対応する Token LoRA では、画像の Q/K/V・出力投影と FFN の投影を融合し、キャプションのスコアを CUDA Graph で計算します。投影の融合は正の CFG 行 1 つと最大 2 つのランク 32 加算 LoRA に対応します。実際に使われたカーネルは `generation_info` に記録されます。対応条件を満たさない場合は通常の処理を使います。
+
+テキスト条件と投影の重みが同じ間は、1 回のサンプリング内でテキスト K/V 投影を再利用します。標準 `KSampler` で AdaLN の高速化と K/V の再利用を使うには、`Load Diffusion Model → RS Anima Boost → KSampler` の順に `MODEL` を接続します。
 
 ## 配置・マスク・部分補正
 

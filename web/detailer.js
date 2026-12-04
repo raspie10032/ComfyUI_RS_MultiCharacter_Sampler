@@ -49,14 +49,39 @@ function updateLoader(node, clearProgress = false) {
 
 const targets = {
     RSMultiCharacterDetectionLoader: ["show_optional_models", new Set(["face_segm_model", "show_optional_models"])],
-    RSMultiCharacterDetailer: ["show_advanced", new Set(["denoise", "seed", "control_after_generate", "autosave", "show_advanced"])],
+    RSMultiCharacterDetailer: ["show_advanced", new Set(["denoise", "seed", "control_after_generate", "autosave", "show_advanced", "close_up_i2i", "auto_detector_prompt", "anima_boost"])],
 };
+const closeUpFields = new Set(["close_up_width", "close_up_height", "close_up_refine_prompt"]);
+
+function restoreDetailer(node, data) {
+    if (node.outputs?.length === 4) {
+        node.addOutput("close_up", "IMAGE");
+    }
+
+    // The temporary boost-only schema used the first restored close-up slot for its toggle.
+    const widgets = (node.widgets ?? []).filter(widget => widget.serialize !== false);
+    const closeUpIndex = widgets.findIndex(widget => widget.name === "close_up_i2i");
+    const named = data?.widgets_values_named;
+    const positional = data?.widgets_values;
+    if (closeUpIndex < 0 || named && Object.hasOwn(named, "close_up_i2i")) return;
+    const savedCloseUp = data?.inputs?.some(input => input.name === "close_up_i2i");
+    const savedBoost = data?.inputs?.some(input => input.name === "anima_boost");
+    if (savedCloseUp || (!savedBoost && positional?.length !== closeUpIndex + 1)) return;
+    const boost = named?.anima_boost ?? positional?.[closeUpIndex];
+    if (typeof boost === "boolean") {
+        widgets[closeUpIndex].value = false;
+        const widget = widgets.find(widget => widget.name === "anima_boost");
+        if (widget) widget.value = boost;
+    }
+}
 
 function update(node, toggle, basic) {
     const expanded = Boolean(node.widgets?.find(w => w.name === toggle)?.value);
+    const closeUp = Boolean(node.widgets?.find(w => w.name === "close_up_i2i")?.value);
     for (const widget of node.widgets ?? []) {
         if (widget.options?.serialize === false) continue;
-        const hide = (!basic.has(widget.name) &&
+        const hide = closeUpFields.has(widget.name) ? !closeUp : (!basic.has(widget.name) &&
+            !(closeUp && widget.name === "crop_factor") &&
             (!expanded || (widget.name === "webp_quality" &&
             node.widgets.find(w => w.name === "save_format")?.value !== "WebP lossy")));
         if (hide && !widget.rsMcDetailVisible && !widget.type?.startsWith("converted-widget")) {
@@ -84,8 +109,11 @@ app.registerExtension({
         const [toggle, basic] = spec;
         for (const hook of ["onNodeCreated", "onConfigure"]) {
             const previous = nodeType.prototype[hook];
-            nodeType.prototype[hook] = function () {
+            nodeType.prototype[hook] = function (data) {
                 const result = previous?.apply(this, arguments);
+                if (nodeData.name === "RSMultiCharacterDetailer" && hook === "onConfigure") {
+                    restoreDetailer(this, data);
+                }
                 if (nodeData.name === "RSMultiCharacterDetectionLoader" && hook === "onConfigure") {
                     for (const widget of this.widgets ?? []) {
                         if (["face_segm_model", "face_bbox_model", "sam_model"].includes(widget.name) && widget.value === "None") {
@@ -94,7 +122,7 @@ app.registerExtension({
                     }
                 }
                 if (hook === "onNodeCreated") {
-                    for (const name of [toggle, "save_format", ...(nodeData.name === "RSMultiCharacterDetectionLoader" ? modelFields : [])]) {
+                    for (const name of [toggle, "save_format", "close_up_i2i", ...(nodeData.name === "RSMultiCharacterDetectionLoader" ? modelFields : [])]) {
                         const widget = this.widgets?.find(w => w.name === name);
                         if (widget) {
                             const callback = widget.callback;

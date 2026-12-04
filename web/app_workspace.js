@@ -225,11 +225,26 @@ function render() {
     if (currentTab === 'settings') {
         const sample = workspace.sample(), box = section(t('sampling'), panel);
         const primary = ['prompt','negative_prompt','width','height','seed','steps','cfg','sampler_name','scheduler', 'start_scale'];
-        fields(sample, box, primary); advanced(sample, box, primary);
+        fields(sample, box, primary);
+        const profile = workspace.model?.profile;
+        if (profile === 'moss') toggle('mossRegional', t('mossRegional'), box);
+        if (['anima', 'moss'].includes(profile) && widget(sample, 'anima_boost')) {
+            field(sample, 'anima_boost', box, t('modelBoost'));
+            el('p', t('modelBoostWarning'), box, 'rs-app-hint');
+        }
+        const hidden = [...primary, 'anima_boost'];
+        if (profile === 'moss') hidden.push('layout_method');
+        advanced(sample, box, hidden);
         if (workspace.state.globalLora) fields(workspace.node('global_lora'), section(t('globalLora'), panel));
         if (workspace.state.detail) {
             const d = section(t('detailSettings'), panel);
-            fields(workspace.node('detail'), d); fields(workspace.node('detectors'), d);
+            const detail = workspace.node('detail');
+            if (profile === 'anima' && widget(detail, 'anima_boost')) {
+                field(detail, 'anima_boost', d, t('animaBoost'));
+                el('p', t('modelBoostWarning'), d, 'rs-app-hint');
+            }
+            fields(detail, d, (detail.widgets ?? []).map(w => w.name).filter(name => name !== 'anima_boost'));
+            fields(workspace.node('detectors'), d);
             if (workspace.count() <= 1) toggle('tagger', t('matchFaces'), d);
             if (workspace.node('tagger') && workspace.node('detail').inputs.some(input => input.name === 'tagger' && input.link != null)) {
                 el('p', t('taggerHint'), d);

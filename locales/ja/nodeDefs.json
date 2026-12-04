@@ -90,6 +90,30 @@
       },
       "webp_quality": {
         "name": "WebP品質"
+      },
+      "close_up_i2i": {
+        "name": "クローズアップ i2i",
+        "tooltip": "一致した顔ごとに指定の縦横比で切り出し、切り出した画像全体を i2i で描き直します。"
+      },
+      "close_up_width": {
+        "name": "クローズアップの幅"
+      },
+      "close_up_height": {
+        "name": "クローズアップの高さ"
+      },
+      "close_up_refine_prompt": {
+        "name": "クローズアップのプロンプトを調整",
+        "tooltip": "切り出し範囲外の構図や描写を取り除き、顔、人物、スタイルの情報を残します。"
+      },
+      "auto_detector_prompt": {
+        "name": "検出部位別プロンプト"
+      },
+      "detector_prompt_overrides": {
+        "name": "検出プロンプトの編集"
+      },
+      "anima_boost": {
+        "name": "Anima Boost",
+        "tooltip": "対応する BF16 Anima 2B で、補正領域のサンプリング時の AdaLN と残差更新を高速化します。"
       }
     },
     "outputs": {
@@ -104,6 +128,9 @@
       },
       "3": {
         "name": "領域レポート"
+      },
+      "4": {
+        "name": "クローズアップ"
       }
     }
   },
@@ -163,6 +190,10 @@
     "display_name": "RS マルチキャラクターサンプラー (ハングル)",
     "description": "SD1.5 は実験対応で、人数と特徴の分離は不安定です。 Anima / SD1.5 / SDXL / Krea2 / MOSS。独立したキャラクタープロンプトとXY領域を1〜10個使用できます。モデル別の検証範囲はサンプルと検証資料を参照してください。座標はプロンプト領域であり、正確な人数や姿勢を保証しません。処理数が多いほど品質を保証できません。自動保存はワークフローを含まずローカル生成メタデータを保存します。",
     "inputs": {
+      "anima_boost": {
+        "name": "モデル高速化",
+        "tooltip": "モデルを自動判定し、Anima 2B では同梱 CUDA カーネル、MOSS では圧縮した領域マスクと PyTorch SDPA を使います。対応外は標準処理を使います。"
+      },
       "layout_method": {
         "name": "レイアウト処理",
         "tooltip": "auto：MOSSの3Dポーズアダプターが有効ならネイティブJSON、それ以外はregional。regional: 領域別attention制御。moss_native: MOSS専用JSON。マスクは外接矩形に変換され、輪郭は反映されません。領域強度設定は適用しません。"
@@ -1228,6 +1259,10 @@
     "display_name": "RS 段階的解像度サンプラー",
     "description": "細部と引き換えに大きな画像をより速く生成します。開始倍率が低いほど細部の損失や構図変化が増える場合があり、品質は保証されません。既存の複数キャラクタープロンプト・マスク・テキスト・LoRAを利用できます。1.0は通常生成。",
     "inputs": {
+      "anima_boost": {
+        "name": "モデル高速化",
+        "tooltip": "モデルを自動判定し、Anima 2B では同梱 CUDA カーネル、MOSS では圧縮した領域マスクと PyTorch SDPA を使います。対応外は標準処理を使います。"
+      },
       "layout_method": {
         "name": "レイアウト処理",
         "tooltip": "regional: 領域別attention制御。moss_native: MOSS専用JSON。マスクは外接矩形に変換され、輪郭は反映されません。領域強度設定は適用しません。"

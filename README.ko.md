@@ -4,7 +4,7 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.21 한글](docs/release-1.1.21.md)**에 캐릭터 LoRA의 토큰 적용 모드와 번호별 SnapRef Moss PRE1 이미지 참조가 추가됐습니다. RS Workspace는 한국어, 영어, 일본어, 중국어 간체와 번체를 지원합니다. 샘플러는 로컬 모델로 실행합니다.
+**[1.1.22 한글](docs/release-1.1.22.md)**에 일반·프로그레시브 샘플러용 Anima·MOSS 모델 부스트를 추가하고 디테일러의 클로즈업 i2i를 복구했습니다.
 
 ## 워크플로 다운로드
 
@@ -124,6 +124,26 @@ Krea 2·MOSS의 영역 생성은 실험 지원입니다. MOSS는 일반 ComfyUI 
 **네이티브 양자화:** 지원 모델 계열의 FP8·INT8 압축 가중치를 유지하면서 연결한 로더의 연산으로 캐릭터별 LoRA를 적용합니다. 사용 가능한 커널과 화질은 양자화 배포본·ComfyUI·GPU에 따라 달라집니다. [형식·검증 범위·제약](docs/quantization-compatibility.md)
 
 **T-LoRA·GLoKr·그 밖의 사용자 정의 텐서·레이어 크기를 바꾸는 패치는 이번 어댑터 경로의 지원 범위 밖입니다.** 모델·CLIP 제한과 수치 검증은 [어댑터 형식 안내](docs/adapter-formats.md)를 참고하세요. [LoRA 사용법](docs/regional-lora.md) · [모드 비교](docs/shared-lora-experiment.md) · [캐릭터 LoRA 시험 조합](docs/character-lora-matrix-20261021.md)
+
+## 모델 부스트
+
+블랙웰용 FlashAttention 2 커널 패치 글을 보고 RS에서도 출력 비트를 유지하며 생성 시간을 줄일 수 있는지 실험했습니다. 계기를 만들어주신 원글 작성자께 감사드립니다. [원글](https://arca.live/b/hypernetworks/190995511)
+
+RS Workspace → 생성 설정에서 **모델 부스트**을 켭니다. 일반·프로그레시브 RS 샘플러는 연결된 MODEL의 계열에 따라 부스트를 선택합니다. 기존 워크플로를 위해 입력 이름은 `anima_boost`이며 기본값은 꺼짐입니다. 별도 Triton·CUDA Toolkit 설치와 ComfyUI 실행 플래그는 필요 없습니다.
+
+**Anima 부스트 최소 조건**은 Linux, 정상 작동하는 NVIDIA 드라이버와 CUDA용 PyTorch, SM 8.6·8.9·12.0 GPU, 호환 BF16 Anima입니다. ComfyUI는 **0.46.0 이상**을 기준으로 안내합니다. 실측 환경은 0.46.0, PyTorch 2.14.0+cu130, 드라이버 620.70.06입니다. [조건·속도표](docs/release-1.1.22.md)
+
+RTX 20~50 시리즈에서 스위치를 켤 수 있습니다. **GPU·드라이버·워크플로에 따라 가속이 작동하지 않을 수 있습니다.** Anima는 Linux용 CUDA 커널 SM 8.6·8.9·12.0을 포함합니다. 실기에서 검증한 카드는 RTX 4070 Ti SUPER·RTX 5060 Ti이며, SM 8.6(RTX 30)은 빌드까지만 확인했습니다. RTX 20은 기본 샘플링으로 생성합니다. 적용 단계와 폴백 사유는 `generation_info`에서 확인할 수 있습니다.
+
+너비 2048인 블록을 28·40·52개 갖는 호환 BF16 Anima의 AdaLN·잔차 계산을 융합합니다. 영역 셀프 어텐션은 SM 8.6·8.9에서 이미지 토큰 3,072–6,144개, SM 12.0에서 2,204–6,144개에 시도하며 텐서 배치별 첫 출력을 PyTorch와 비트 단위로 비교합니다. 조건을 만족하는 Token LoRA에서는 이미지 Q/K/V·출력 투영과 FFN의 두 투영을 융합하고, 캡션 점수는 CUDA Graph로 계산합니다. 투영 융합은 이미지 토큰 3,072–4,608개(16의 배수), 양성 CFG 행 1개, rank 32 가산 LoRA 최대 2개를 지원합니다. 실행된 커널은 `generation_info`에 표시합니다. 미지원 환경, 활성 이미지 참조·포즈 제어, 동적 모델의 정밀 LoRA는 기본 경로를 사용합니다.
+
+**MOSS-Image**는 각 영역의 마스크를 한 행만 저장하고 기존 PyTorch SDPA에 전달합니다. 하드웨어 BF16을 지원하는 NVIDIA CUDA(SM 8.0 이상)와 RS 지역 레이아웃이 필요합니다. 첫 호출의 출력을 일반 마스크와 비트 단위로 비교하고, 일치한 텐서 배치에 적용합니다. RS Workspace에서 MOSS 기본 배치를 쓰고 있다면 생성 설정에서 **RS 영역별 배치 사용**을 켜면 됩니다. 네이티브 레이아웃과 활성 참조·포즈 제어는 기본 경로를 사용합니다. 실제 적용 여부와 폴백은 `generation_info`의 `routing_audit.moss_boost`에 표시됩니다.
+
+Anima 부스트는 한 번의 샘플링 안에서 텍스트 조건과 가중치가 같은 K/V 투영을 재사용합니다. 생성은 `generation_info`, 디테일러는 영역 보고서에 재사용 횟수를 기록합니다.
+
+일반 `KSampler`에서 AdaLN·잔차 융합과 텍스트 K/V 재사용을 쓰려면 `Load Diffusion Model → RS Anima Boost → KSampler` 순서로 `MODEL`을 연결합니다.
+
+**RS 멀티캐릭터 디테일러**의 `anima_boost`는 생성 샘플러와 별도로 켭니다. RS Workspace에서는 생성 설정의 디테일러 항목에 있습니다. 보정 영역의 샘플링에서 AdaLN·잔차를 가속하고, 영역 보고서에 커널 실행 여부를 기록합니다. 동적 모델에서 정밀 LoRA를 적용하는 영역은 기본 경로를 사용합니다.
 
 ## 배치·마스크·부분 보정
 

@@ -18,6 +18,7 @@ function createNode(type) {
     pose_control:'auto',pose_strength:1,pose_start:0,pose_end:1,layout_method:'auto',width:1024,height:1024,cfg:4,filename_prefix:'ComfyUI',prompt:'keep common prompt',value:'',lora_name:'None',name:'anima_3dpose_6200.safetensors'
   });
   if(type==='RSUnifiedCameraControl') values.camera_mode='merged_lora_only';
+  if(['RSMultiCharacterSampler','RSMultiCharacterProgressiveSampler','RSMultiCharacterDetailer'].includes(type)) values.anima_boost=false;
   if(type==='RSMultiCharacterLoRA') values.lora_application_mode='precision';
   if(type==='RSMultiCharacterReference') Object.assign(values,{anima_method:'reference_frame',moss_method:'native_edit',moss_fidelity:1,enabled:true,strength:1});
   for(let i=1;i<=10;i++) Object.assign(values,{['character'+i+'_kind']:'character',['character'+i+'_enable']:true,['character'+i+'_lora']:'None',['character'+i+'_lora_strength']:1});
@@ -45,6 +46,9 @@ function model(profile,preset,pose){return {id:profile,name:profile,profile,pres
 const anima=model('anima','anima_points','lllite'),moss=model('moss','moss_base','scene_adapter'),krea=model('krea2','krea2','scene_adapter');
 function closure(){const prompt={};for(const n of graph.nodes){const inputs=Object.fromEntries(n.widgets.map(w=>[w.name,w.value]));for(const input of n.inputs)if(input.link!=null){const l=graph.links[input.link];inputs[input.name]=[String(l.origin_id),l.origin_slot];}prompt[n.id]={class_type:n.type,inputs};}return ancestorPrompt(prompt,w.node('save').id);}
 w.select(anima);w.state.globalLora=true;setValue(w.sample(),'cfg',3.75);const scene=widget(w.node('pose'),'scene_json').value;
+setValue(w.sample(),'anima_boost',true);
+w.switchSampler(true);assert.equal(widget(w.sample(),'anima_boost').value,true);
+w.switchSampler(false);
 w.state.camera=true;w.route();assert.equal(widget(w.node('common_prompt'),'value').value,widget(w.sample(),'prompt').value,'camera must receive the common scene caption');
 const samplerModelLink = () => graph.links[w.sample().inputs.find(i=>i.name==='model').link];
 assert.equal(samplerModelLink().origin_id,w.node('camera').id);
@@ -52,10 +56,25 @@ assert.equal(samplerModelLink().origin_slot,3);
 w.state.camera=false;w.route();assert.equal(samplerModelLink().origin_id,w.node('checkpoint').id);
 w.state.camera=true;w.route();
 w.select(moss);assert.equal(w.state.globalLora,false);setValue(w.sample(),'cfg',1.5);
+assert.equal(widget(w.sample(),'anima_boost').value,false);
+setValue(w.sample(),'anima_boost',true);w.route();
+assert.equal(widget(w.sample(),'layout_method').value,'moss_native','boost preserves the selected layout');
+w.state.mossRegional=true;w.route();w.switchSampler(true);
+assert.equal(closure()[w.sample().id].inputs.anima_boost,true);
+assert.equal(closure()[w.sample().id].inputs.layout_method,'regional');
+w.switchSampler(false);
 w.select(anima);assert.equal(w.state.globalLora,true);assert.equal(widget(w.sample(),'cfg').value,3.75);assert.equal(widget(w.node('pose'),'scene_json').value,scene);
+assert.equal(closure()[w.sample().id].inputs.anima_boost,true);
 w.state.detail=true;w.route();assert(Object.values(closure()).some(n=>n.class_type==='RSMultiCharacterTaggerLoader'),'multiple characters automatically require matching');
+assert.equal(closure()[w.node('detail').id].inputs.anima_boost,false,'sampler boost is independent of detailer boost');
+setValue(w.node('detail'),'anima_boost',true);
 setValue(w.node('detail'),'cfg',3.5);w.select(moss);assert.equal(widget(w.node('detail'),'cfg').value,presets.find(p=>p.id===moss.preset).settings.cfg);
+assert.equal(widget(w.sample(),'anima_boost').value,true);
+assert.equal(widget(w.sample(),'layout_method').value,'regional');
+w.state.mossRegional=false;w.route();
+assert.equal(closure()[w.node('detail').id].inputs.anima_boost,false);
 w.select(anima);assert.equal(widget(w.node('detail'),'cfg').value,3.5,'detail settings restore for their model');
+assert.equal(closure()[w.node('detail').id].inputs.anima_boost,true);
 setValue(w.node('prompt'),'character_count',1);w.route();assert(!Object.values(closure()).some(n=>n.class_type==='RSMultiCharacterTaggerLoader'),'unused matching is excluded from one-character execution');
 w.state.detail=false;w.state.refs={3:true};w.route();assert(!Object.values(closure()).some(n=>n.class_type==='RSMultiCharacterReference'),'hidden slots must not execute');
 assert.equal(executionNodes(graph,w.node('save').id).length,Object.keys(closure()).length,'widget callbacks follow only active ancestors');

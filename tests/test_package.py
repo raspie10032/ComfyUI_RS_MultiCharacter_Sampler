@@ -8,6 +8,7 @@ import tomllib
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import numpy as np
 from PIL import Image
@@ -135,6 +136,109 @@ class PackageTests(unittest.TestCase):
                                     engine=family+'-spatial-alpha-1')
             restored = m.pipe_from_record(record)
             self.assertEqual(json.loads(restored.generation_json)['settings']['flux_guidance'], 2.7)
+
+    def test_anima_boost_is_optional_for_regular_and_progressive_sampling(self):
+        boost = importlib.import_module(pkg.__name__ + '.anima_boost')
+        host = SimpleNamespace(KSampler=SimpleNamespace(SAMPLERS=['euler_ancestral'], SCHEDULERS=['sgm_uniform']))
+        with patch.dict(sys.modules, {'comfy.samplers': host}):
+            for key in ('RSMultiCharacterSampler', 'RSMultiCharacterProgressiveSampler'):
+                sampler = pkg.NODE_CLASS_MAPPINGS[key]
+                inputs = sampler.INPUT_TYPES()
+                self.assertNotIn('anima_boost', inputs['required'])
+                self.assertEqual(inputs['optional']['anima_boost'][0], 'BOOLEAN')
+                self.assertIs(inputs['optional']['anima_boost'][1]['default'], False)
+                width = inputs['required']['width'][1]['default']
+                height = inputs['required']['height'][1]['default']
+                self.assertTrue(boost.supports_image_tokens((width // 16) * (height // 16)))
+
+    def test_anima_text_kv_reserves_cfg_batch_memory_and_cleans_up(self):
+        text_kv = importlib.import_module(pkg.__name__ + '.anima_boost_text')
+        options = {}
+        extra_args = {'model_options': {'transformer_options': options}}
+        noise = SimpleNamespace(is_cuda=True, shape=(1, 16, 1, 96, 144), device=torch.device('cuda:0'))
+        patcher = SimpleNamespace(get_free_memory=lambda _: 1024 * 1024 * 1024, get_all_callbacks=lambda _: [])
+        requested_shapes = []
+
+        def memory_required(shape):
+            requested_shapes.append(shape)
+            return 512 * 1024 * 1024
+
+        guider = SimpleNamespace(model_patcher=patcher, inner_model=SimpleNamespace(memory_required=memory_required),
+                                 conds={'positive': [{}], 'negative': [{}]})
+        host = SimpleNamespace(CallbacksMP=SimpleNamespace(ON_PREPARE_STATE='prepare', ON_APPLY_HOOKS='apply'))
+        seen = []
+
+        def sample(*_):
+            seen.append(options.get(text_kv.TEXT_KV_KEY))
+            raise RuntimeError('interrupted')
+
+        with torch.inference_mode(), patch.dict(sys.modules, {'comfy.patcher_extension': host}):
+            with self.assertRaisesRegex(RuntimeError, 'interrupted'):
+                text_kv.sample_text_kv(sample, guider, range(3), extra_args, None, noise)
+            patcher.get_free_memory = lambda _: 2 * 1024 * 1024 * 1024
+            with self.assertRaisesRegex(RuntimeError, 'interrupted'):
+                text_kv.sample_text_kv(sample, guider, range(3), extra_args, None, noise)
+        self.assertEqual(requested_shapes, [(2, 16, 1, 96, 144)] * 2)
+        self.assertIsNone(seen[0])
+        self.assertIsInstance(seen[1], text_kv.TextKV)
+        self.assertNotIn(text_kv.TEXT_KV_KEY, options)
+
+    def test_anima_boost_packages_cuda_images_for_all_bundled_architectures(self):
+        cuda = importlib.import_module(pkg.__name__ + '.anima_boost_cuda')
+        with ZipFile(cuda.BUNDLE) as bundle:
+            manifest = json.loads(bundle.read('manifest.json'))
+            self.assertEqual(set(manifest), {'86', '89', '120'})
+            for arch, entries in manifest.items():
+                self.assertIn('attention-full', entries)
+                self.assertIn('attention-tail', entries)
+                self.assertEqual('attention-staged' in entries, arch == '89')
+                names = {'adaln', *entries}
+                for projection in ('linear', 'ffn_up', 'ffn_down'):
+                    for adapters in range(3):
+                        for tail in range(2):
+                            self.assertIn(f'projection-{projection}-{adapters}-{tail}', entries)
+                for name in names:
+                    self.assertTrue(bundle.read(f'{arch}/{name}.cubin').startswith(b'\x7fELF'))
+
+    def test_anima_boost_uses_only_matching_architectures_and_leaves_the_switch_available(self):
+        boost = importlib.import_module(pkg.__name__ + '.anima_boost')
+        model = SimpleNamespace(load_device=torch.device('cuda:0'))
+        with patch.object(boost.sys, 'platform', 'linux'), patch.object(torch.version, 'hip', None), \
+                patch.object(torch.cuda, 'is_available', return_value=True), \
+                patch.object(torch.cuda, 'get_device_capability') as capability:
+            for sm in ((8, 6), (8, 9), (12, 0)):
+                capability.return_value = sm
+                self.assertEqual(boost.boost_capability(model.load_device), sm)
+            for sm in ((7, 5), (12, 1)):
+                capability.return_value = sm
+                with self.assertLogs(boost.log, 'WARNING') as warnings:
+                    self.assertIs(boost.RSAnimaBoost().patch(model)[0], model)
+                self.assertIn('using standard sampling', warnings.output[0])
+
+    def test_anima_boost_falls_back_when_packaged_kernel_cannot_load(self):
+        boost = importlib.import_module(pkg.__name__ + '.anima_boost')
+        cuda = importlib.import_module(pkg.__name__ + '.anima_boost_cuda')
+        self.addCleanup(boost._backend.cache_clear)
+        boost._backend.cache_clear()
+        with patch.object(torch.cuda, 'get_device_capability', return_value=(12, 0)), \
+                patch.object(cuda, 'load_adaln', side_effect=FileNotFoundError('kernel bundle')) as load:
+            device = torch.device('cuda:0')
+            with self.assertLogs(boost.log, 'WARNING'):
+                self.assertIsNone(boost._backend(device))
+            self.assertIsNone(boost._backend(device))
+            load.assert_called_once_with(device)
+
+    def test_anima_projection_uses_the_cubin_for_the_selected_gpu(self):
+        cuda = importlib.import_module(pkg.__name__ + '.anima_boost_cuda')
+        x = torch.zeros((1, 128, 4), dtype=torch.bfloat16)
+        weight = x.new_zeros((256, 4))
+        with patch.object(torch.cuda, 'device'), patch.object(torch.cuda, 'current_stream'), \
+                patch.object(cuda, '_load_kernel') as load:
+            for sm, arch, grid in (((8, 6), '86', (2, 1, 1)), ((8, 9), '89', (1, 1, 1)),
+                                    ((12, 0), '120', (2, 1, 1))):
+                cuda.project(x, weight, kind='qkv', capability=sm)
+                load.assert_called_with(x.device, arch, 'projection-linear-0-0')
+                self.assertEqual(load.return_value.call_args.args[0], grid)
 
     def test_lora_mode_belongs_to_lora_node_and_is_saved_in_png_and_webp(self):
         from dataclasses import replace

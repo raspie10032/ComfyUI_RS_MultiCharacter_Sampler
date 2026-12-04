@@ -4,7 +4,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [詳細文件](docs/README.md) · [更新記錄](CHANGELOG.md) · [釋出版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
-**[1.1.21 Hangeul](docs/release-1.1.21.md)** 新增角色 LoRA 的選用詞元套用模式，以及依角色編號設定的 SnapRef Moss PRE1 圖片參考。使用本機模型，無需安裝 RS NovelAI 擴充套件或提供 API 金鑰。
+**[1.1.22 Hangeul](docs/release-1.1.22.md)**為一般和漸進取樣器加入 Anima 與 MOSS 模型加速，並恢復細化器的特寫圖生圖。
 
 ## 下載工作流
 
@@ -119,6 +119,18 @@ Krea 2 和 MOSS 的區域支援為實驗性。MOSS 使用 ComfyUI 普通 CFG，�
 **原生量化：**在支援的模型系列中保留 FP8／INT8 壓縮權重，使用所連接載入器的運算套用角色 LoRA。可用核心與畫質取決於量化模型、ComfyUI 和 GPU。[格式、驗證範圍與限制](docs/quantization-compatibility.md)
 
 **T-LoRA、GLoKr、其他自訂張量及改變形狀的補丁不在此介面卡路徑的支援範圍內。** 模型/CLIP 限制和數值檢查見[介面卡格式指南](docs/adapter-formats.md)。另見 [LoRA 配置](docs/regional-lora.md)、[模式比較](docs/shared-lora-experiment.md)和[角色 LoRA 測試矩陣](docs/character-lora-matrix-20261021.md)。
+
+## Anima 加速
+
+受到 Blackwell FlashAttention 2 核心修補文章啟發，我們測試了 RS 能否在輸出逐位一致的情況下縮短生成時間。感謝原文作者。 [原文](https://arca.live/b/hypernetworks/190995511)
+
+在 RS MultiCharacter Sampler 或 Progressive Sampler 中啟用 `anima_boost`，也可在 RS Workspace 的生成設定中開啟。預設關閉。RS 內建 Linux NVIDIA SM 8.6、8.9、12.0 的預先編譯核心。在 CUDA 可用的 ComfyUI 中安裝 RS 後，開啟開關即可使用。無須另外安裝 Triton 或 CUDA Toolkit，也無須設定 ComfyUI 啟動參數。 加速功能取決於 GPU、驅動程式和工作流程。無法加速時會使用標準取樣生成。RTX 30（SM 8.6）僅驗證了編譯。RTX 20 使用標準取樣。
+
+**Anima 加速條件**為 Linux、可用的 NVIDIA 驅動與 CUDA 版 PyTorch、SM 8.6/8.9/12.0 的 GPU，以及相容的 BF16 Anima。實測使用 ComfyUI 0.46.0。[條件與測速](docs/release-1.1.22.md)
+
+可加速 BF16 Anima 2B 的 AdaLN 和符合條件的區域自注意力。符合條件的 Token LoRA 也會融合圖像 Q/K/V、輸出投影與 FFN 投影，並透過 CUDA Graph 計算提示詞分數。投影融合支援一個正向 CFG 列及最多兩個秩為 32 的加性 LoRA。`generation_info` 會記錄實際執行的核心。未滿足加速條件時使用一般路徑。
+
+同一次採樣中，文字條件和投影權重相同時會重用文字 K/V 投影。若要在標準 `KSampler` 中使用 AdaLN 加速和 K/V 重用，請透過 `MODEL` 連接埠依序連接 `Load Diffusion Model → RS Anima Boost → KSampler`。
 
 ## 佈局、遮罩與區域性修復
 

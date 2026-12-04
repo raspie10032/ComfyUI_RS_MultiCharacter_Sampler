@@ -70,7 +70,10 @@ class DetailerTests(unittest.TestCase):
         self.pipe = c.CharacterPipe((c.Character("1girl, (black hair:1.2)", "hat"), c.Character("1girl, blonde hair", "glasses")), "cafe", "bad anatomy")
         self.image = torch.rand(1, 48, 64, 3)
         self.host = NS(KSampler=NS(SAMPLERS=["euler_ancestral"], SCHEDULERS=["sgm_uniform"]))
-        self.host_patch = temporary_modules({"comfy.samplers": self.host})
+        self.host_patch = temporary_modules({
+            "comfy.samplers": self.host,
+            "comfy_execution.graph": NS(ExecutionBlocker=lambda message: NS(message=message)),
+        })
         self.host_patch.__enter__()
         self.sample_calls = []
 
@@ -83,13 +86,16 @@ class DetailerTests(unittest.TestCase):
         options.update(changes)
         def sample(crop, mask, **kw):
             self.sample_calls.append((crop.clone(), mask.clone(), kw))
+            if kw.get("boost") is not None:
+                kw["boost"]["adaln_calls"] = 3
             return torch.zeros_like(crop), (768, 768)
         with patch.object(d, "_sample_crop", side_effect=sample):
             return d.RSMultiCharacterDetailer().detail(**options)
 
     def test_original_prompts_seed_wrap_frozen_crops_disjoint_edit_and_outside_pixels(self):
         result = self.run_detail()
-        out, mask, pipe, report = result["result"]
+        out, mask, pipe, report, close_up = result["result"]
+        self.assertIsNone(close_up.message)
         self.assertEqual(json.loads(report)["edited"], 2)
         self.assertEqual(self.sample_calls[0][2]["positive"], "cafe, 1girl, (black hair:1.2)")
         self.assertEqual(self.sample_calls[1][2]["negative"], "bad anatomy, glasses")
@@ -107,7 +113,7 @@ class DetailerTests(unittest.TestCase):
 
     def test_ambiguous_regions_retry_then_preserve_source(self):
         tagger = FakeTagger(True)
-        out, mask, _, report = self.run_detail(tagger=tagger)["result"]
+        out, mask, _, report, _ = self.run_detail(tagger=tagger)["result"]
         self.assertTrue(torch.equal(out, self.image))
         self.assertEqual(mask.sum(), 0)
         self.assertEqual(tagger.calls, 2)
@@ -126,9 +132,161 @@ class DetailerTests(unittest.TestCase):
         result = self.run_detail(character_pipe=c.CharacterPipe((c.Character("person"),)), tagger=None)
         self.assertEqual(json.loads(result["result"][3])["edited"], 2)
 
+    def test_boost_reports_only_sampled_regions(self):
+        result = self.run_detail(anima_boost=True, max_regions=1)
+        report = json.loads(result["result"][3])
+        self.assertEqual(report["regions"][0]["anima_boost"], {"adaln_calls": 3})
+        self.assertNotIn("anima_boost", report["regions"][1])
+        detail = json.loads(result["result"][2].generation_json)["detail_history"][-1]
+        self.assertTrue(detail["settings"]["anima_boost"])
+        self.assertIn("1/1 crops", result["ui"]["text"][-1])
+
+    def test_close_up_runs_unmasked_img2img_and_returns_exact_size_batch(self):
+        vae = NS(spacial_compression_encode=lambda: 8)
+        samples = []
+
+        def sample(pixels, **settings):
+            samples.append((pixels, settings))
+            settings["boost"]["adaln_calls"] += 3
+            return pixels
+
+        with patch.object(d, "_sample_pixels", side_effect=sample):
+            result = self.run_detail(close_up_i2i=True, close_up_width=193, close_up_height=257, vae=vae, anima_boost=True)
+        image, mask, _, raw_report, close_ups = result["result"]
+        self.assertIs(image, self.image)
+        self.assertFalse(mask.any())
+        self.assertEqual(self.sample_calls, [])
+        self.assertEqual(close_ups.shape, (2, 257, 193, 3))
+        self.assertEqual(samples[0][1]["positive"], "close-up, face focus, 1girl, (black hair:1.2)")
+        report = json.loads(raw_report)
+        self.assertEqual(report["close_up_size"], [193, 257])
+        self.assertEqual(report["regions"][0]["anima_boost"], {"adaln_calls": 3})
+        self.assertIn("2/2 crops", result["ui"]["text"][-1])
+        self.assertEqual([region["close_up_index"] for region in report["regions"]], [1, 2])
+        self.assertEqual([region["crop"] for region in report["regions"]], [[0, 0, 36, 48], [19, 0, 55, 48]])
+        for index, (pixels, settings) in enumerate(samples):
+            self.assertEqual(pixels.shape, (1, 272, 208, 3))
+            self.assertNotIn("noise_mask", settings)
+            left, top, right, bottom = report["regions"][index]["crop"]
+            expected = d._resize(self.image[:, top:bottom, left:right], (257, 193)).clamp(0, 1)[0]
+            torch.testing.assert_close(pixels[0, 7:264, 7:200], expected)
+            torch.testing.assert_close(close_ups[index], expected)
+
+    def test_close_up_refines_conditioning_by_actual_crop_after_matching(self):
+        pipe = c.CharacterPipe((
+            c.Character('alpha, (black hair, black pants:1.25), blue eyes, silver necklace, red shirt, smile', "hat"),
+            c.Character("beta, blonde hair", "glasses"),
+        ), '2girls, full body, sky, lush greenery, from below, soft lighting, artist:example, "keep, sky, intact"',
+            "bad anatomy")
+
+        vae = NS(spacial_compression_encode=lambda: 8)
+        tagger = NS(score=lambda images: [{"red_shirt": .9}, {"blonde_hair": .95}][:len(images)])
+        with patch.object(d, "_sample_pixels", side_effect=lambda pixels, **_: pixels) as sample:
+            for factor, width, height, refine in (
+                (1.0, 128, 128, True), (3.0, 128, 128, True),
+                (1.0, 128, 512, True), (1.0, 128, 128, False),
+            ):
+                with self.subTest(factor=factor, size=(width, height), refine=refine):
+                    sample.reset_mock()
+                    result = self.run_detail(character_pipe=pipe, vae=vae, tagger=tagger, close_up_i2i=True,
+                        crop_factor=factor, close_up_width=width, close_up_height=height,
+                        close_up_refine_prompt=refine)
+                    positive = sample.call_args_list[0].kwargs["positive"]
+                    self.assertIn("alpha", positive)
+                    self.assertNotIn("beta", positive)
+                    includes_shoulders = factor > 1 or height > width or not refine
+                    self.assertIn("blue eyes", positive)
+                    self.assertIn("smile", positive)
+                    self.assertEqual("silver necklace" in positive, includes_shoulders)
+                    self.assertEqual("red shirt" in positive, includes_shoulders)
+                    self.assertEqual("lush greenery" in positive, factor > 1 or not refine)
+                    self.assertEqual("full body" in positive, not refine)
+                    self.assertEqual("2girls" in positive, not refine)
+                    self.assertIn("(black hair:1.25)" if refine else "(black hair, black pants:1.25)", positive)
+                    self.assertIn('from below, soft lighting, artist:example, "keep, sky, intact"', positive)
+                    self.assertEqual(sample.call_args_list[0].kwargs["negative"], "bad anatomy, hat")
+                    self.assertEqual(result["result"][2].prompt, pipe.prompt)
+
+    def test_close_up_keeps_body_details_as_crop_expands_but_drops_wider_framing(self):
+        face = (240, 100, 280, 140)
+        prompt = "close-up of her smiling face, eye focus, wide shot, necklace, denim jacket, black pants, shoes"
+        for factor, expected in (
+            (1, "close-up of her smiling face, eye focus"),
+            (3, "close-up of her smiling face, eye focus, necklace, denim jacket"),
+            (8, "close-up of her smiling face, eye focus, necklace, denim jacket, black pants"),
+        ):
+            with self.subTest(factor=factor):
+                crop = d._close_up_frame(face, 640, 480, factor, 1)
+                self.assertEqual(d.refine_close_up_prompt(prompt, face, crop), expected)
+
+    def test_close_up_refines_converted_nai_groups_and_preserves_negative(self):
+        pipe = c.CharacterPipe((c.Character("1girl, 1.2::full body, brown eyes::, -1::glasses ::", "hat"),),
+                               "masterpiece, close-up, white background", "bad anatomy", "NovelAI")
+        vae = NS(spacial_compression_encode=lambda: 8)
+        with patch.object(d, "_sample_pixels", side_effect=lambda pixels, **_: pixels) as sample:
+            self.run_detail(character_pipe=pipe, vae=vae, close_up_i2i=True, crop_factor=1, tagger=None)
+        self.assertEqual(sample.call_args.kwargs["positive"],
+                         "close-up, face focus, masterpiece, white background, 1girl, (brown eyes:1.2)")
+        self.assertEqual(sample.call_args.kwargs["negative"], "bad anatomy, hat, glasses")
+
+    def test_close_up_frames_edge_faces_and_pads_only_if_the_face_cannot_fit(self):
+        for bbox, aspect, rect in (
+            ((180, 1, 200, 21), .5, (160, 0, 200, 80)),
+            ((2, 75, 34, 96), 2, (0, 58, 84, 100)),
+            ((0, 10, 120, 90), .25, (0, -190, 120, 290)),
+        ):
+            with self.subTest(bbox=bbox, aspect=aspect):
+                self.assertEqual(d._close_up_frame(bbox, 200, 100, 2, aspect), rect)
+
+        image = torch.linspace(0, 1, 100)[None, :, None, None].expand(1, 100, 200, 3)
+        vae = NS(spacial_compression_encode=lambda: 8)
+        with patch.object(d, "_sample_pixels", side_effect=lambda pixels, **_: pixels):
+            close_up, size = d._sample_close_up(image, (0, -190, 120, 290), 128, 512, vae=vae)
+        self.assertEqual(size, (128, 512))
+        expected = d._resize(image[:, :, :120], (106, 128)).clamp(0, 1)
+        torch.testing.assert_close(close_up[:, 203:309], expected)
+        torch.testing.assert_close(close_up[:, :203], expected[:, :1].expand(-1, 203, -1, -1))
+        torch.testing.assert_close(close_up[:, 309:], expected[:, -1:].expand(-1, 203, -1, -1))
+
+    def test_close_up_with_no_detection_blocks_only_close_up_output(self):
+        result = self.run_detail(close_up_i2i=True, detectors=b.DetectionBundle(FakeDetector([])))
+        image, _, _, report, close_up = result["result"]
+        self.assertIs(image, self.image)
+        self.assertEqual(json.loads(report)["status"], "no_detections")
+        self.assertIsNone(close_up.message)
+
+    def test_autosave_separates_detail_image_and_each_close_up(self):
+        with tempfile.TemporaryDirectory() as temp:
+            def save_path(prefix, output):
+                subfolder, filename = prefix.replace("%year%-%month%-%day%", "2026-11-17").rsplit("/", 1)
+                folder = Path(output) / subfolder
+                folder.mkdir(parents=True, exist_ok=True)
+                return str(folder), filename, 1, subfolder, prefix
+
+            folders = NS(get_save_image_path=save_path, get_output_directory=lambda: temp)
+            vae = NS(spacial_compression_encode=lambda: 8)
+            with temporary_modules({"folder_paths": folders}), \
+                 patch.object(d, "_sample_pixels", side_effect=lambda pixels, **_: pixels):
+                detail = self.run_detail(autosave=True)
+                close_up = self.run_detail(autosave=True, close_up_i2i=True, vae=vae,
+                                           close_up_width=129, close_up_height=137)
+                empty = self.run_detail(autosave=True, close_up_i2i=True, detectors=b.DetectionBundle(FakeDetector([])))
+
+            self.assertNotIn("images", empty["ui"])
+            self.assertEqual([item["subfolder"] for item in detail["ui"]["images"]], ["2026-11-17/detailer"])
+            self.assertEqual([item["subfolder"] for item in close_up["ui"]["images"]], ["2026-11-17/close_up"] * 2)
+            self.assertEqual(sorted(path.name for path in (Path(temp) / "2026-11-17" / "close_up").iterdir()),
+                             ["RS_MC_close_up_00001_.png", "RS_MC_close_up_00002_.png"])
+            for index, item in enumerate(close_up["ui"]["images"], start=1):
+                with Image.open(Path(temp) / item["subfolder"] / item["filename"]) as saved:
+                    self.assertEqual(saved.size, (129, 137))
+                    record = json.loads(saved.info["Comment"])
+                    self.assertEqual((record["width"], record["height"]), saved.size)
+                    self.assertEqual(record["rs_close_up"]["close_up_index"], index)
+
     def test_invalid_inputs_fail_before_detection_or_sampling(self):
         for change in ({"tagger":None}, {"detectors":b.DetectionBundle()}, {"denoise":0}, {"denoise":float("nan")},
-                       {"steps":True}, {"seed":-1}, {"max_regions":65}, {"fill_holes":"false"},
+                       {"steps":True}, {"seed":-1}, {"max_regions":65}, {"fill_holes":"false"}, {"anima_boost":"false"},
                        {"image":self.image.repeat(2,1,1,1)}, {"sampler_name":"missing"}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.run_detail(**change)
@@ -149,7 +307,7 @@ class DetailerTests(unittest.TestCase):
         with patch.object(b, "available_models", return_value=([b.DEFAULT_SEGM], [])), \
              patch.object(b, "provider", return_value=Provider), patch.object(b, "ensure_detection_model") as download:
             bundle, = b.RSMultiCharacterDetectionLoader().load(face_bbox_model="invalid-unused", sam_model="invalid-unused")
-            self.assertEqual(bundle, b.DetectionBundle("segm"))
+            self.assertEqual(bundle, b.DetectionBundle("segm", primary_model_name=b.DEFAULT_SEGM))
             self.assertEqual(loaded, [b.DEFAULT_SEGM])
             download.assert_called_once()
             download.reset_mock()
@@ -249,6 +407,64 @@ class DetailerTests(unittest.TestCase):
             self.assertEqual(observed[0][0]["samples"].ndim,5 if video else 4)
             self.assertEqual(observed[0][0]["noise_mask"].ndim,3)
             self.assertEqual(observed[0][1]["denoise"],.25)
+
+    def test_crop_boost_counts_on_a_private_clone_of_an_upstream_boost(self):
+        boost_module = importlib.import_module(pkg + ".anima_boost")
+
+        class Model:
+            def __init__(self):
+                self.model_options = {"transformer_options": {}}
+
+            def get_wrappers(self, _, key):
+                return [True] if key == boost_module.BOOST_KEY else []
+
+            def clone(self):
+                return Model()
+
+        class VAE:
+            def spacial_compression_encode(self): return 8
+            def encode(self, pixels): return pixels.movedim(-1, 1)
+            def decode(self, latent): return latent.movedim(1, -1)
+
+        def sample(sample_model, *args, **kwargs):
+            self.assertIsNot(sample_model, model)
+            sample_model.model_options["transformer_options"][boost_module.COUNT_ADALN]()
+            return (args[-1],)
+
+        model, audit = Model(), {"adaln_calls": 0}
+        clip = NS(tokenize=lambda text: text, encode_from_tokens_scheduled=lambda tokens: tokens)
+        wrappers = NS(WrappersMP=NS(DIFFUSION_MODEL="diffusion_model"))
+        with temporary_modules({"nodes": NS(common_ksampler=sample), "comfy.patcher_extension": wrappers}), \
+             patch.object(boost_module, "patch_anima_boost", return_value=model):
+            d._sample_crop(self.image, torch.ones(48, 64), model=model, clip=clip, vae=VAE(),
+                           positive="face", negative="bad", seed=1, steps=20, cfg=4., sampler_name="euler_ancestral",
+                           scheduler="sgm_uniform", denoise=.25, guide_size=128, max_size=256, boost=audit)
+        self.assertEqual(audit, {"adaln_calls": 1})
+        self.assertEqual(model.model_options, {"transformer_options": {}})
+
+    def test_native_delegate_cleanup_preserves_unrelated_object_patches(self):
+        boost_module = importlib.import_module(pkg + ".anima_boost")
+
+        def boosted_forward(): pass
+
+        def custom_forward(): pass
+
+        setattr(boosted_forward, boost_module.BOOST_KEY, True)
+        removed, removed_callbacks = [], []
+        model = NS(object_patches={"block0": boosted_forward, "block1": custom_forward},
+                   model=object(), get_wrappers=lambda *_: [True],
+                   remove_wrappers_with_key=lambda *args: removed.append(args),
+                   remove_callbacks_with_key=lambda *args: removed_callbacks.append(args))
+        wrappers = NS(DIFFUSION_MODEL="diffusion_model", SAMPLER_SAMPLE="sampler_sample")
+        host = NS(WrappersMP=wrappers, CallbacksMP=NS(ON_CLONE="on_clone"))
+        with temporary_modules({"comfy.patcher_extension": host}):
+            boost_module._remove_boost_from_delegate(NS(model=model.model), model)
+            self.assertEqual(model.object_patches, {"block0": boosted_forward, "block1": custom_forward})
+            boost_module._remove_boost_from_delegate(NS(model=object()), model)
+        self.assertEqual(model.object_patches, {"block1": custom_forward})
+        self.assertEqual(removed, [("diffusion_model", boost_module.BOOST_KEY),
+                                   ("sampler_sample", boost_module.BOOST_KEY)])
+        self.assertEqual(removed_callbacks, [("on_clone", boost_module.BOOST_KEY)])
 
     def test_matching_recognizes_literal_hair_phrases_without_rewriting_prompts(self):
         matching=importlib.import_module(pkg + ".detailer_matching")

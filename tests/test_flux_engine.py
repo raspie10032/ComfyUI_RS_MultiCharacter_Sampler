@@ -14,6 +14,19 @@ defaults = importlib.import_module(pkg + '.nodes').DEFAULTS
 
 
 class PositionTests(unittest.TestCase):
+    def test_flux_text_cache_is_available_across_sampling_runs(self):
+        for family in ('FLUX1', 'FLUX2', 'FLUX3'):
+            routing = f.FluxRouting(family, [], torch.empty(0), defaults, {})
+
+            def execute(*args):
+                self.assertEqual(routing.text_cache, {})
+                routing.text_cache['caption'] = object()
+                return 'sampled'
+
+            for _ in range(2):
+                self.assertEqual(routing.sample(execute, None, torch.tensor([1., 0.])), 'sampled')
+                self.assertEqual(routing.text_cache, {})
+
     def test_flux3_diffusers_lora_names_preserve_native_fused_offsets(self):
         fused = ('diffusion_model.content_mode_blocks.image.0.qkv.weight', (0, 8, 8))
         mapping = {

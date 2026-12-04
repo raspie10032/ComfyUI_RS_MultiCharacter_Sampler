@@ -89,6 +89,16 @@ const messages = {
     ],
     interactionSettings: ["Relax interaction boundaries", "상호작용 경계 해제", "キャラクター間の境界を緩める", "放宽角色间的边界", "放寬角色間的邊界"],
     sampling: ["Global prompts and generation settings", "공통 프롬프트와 생성 설정", "共通プロンプトと生成設定", "全局提示词与生成设置", "全域提示詞與生成設定"],
+    animaBoost: ["Anima Boost", "Anima 부스트", "Anima Boost", "Anima 加速", "Anima 加速"],
+    modelBoost: ["Model Boost", "모델 부스트", "モデル高速化", "模型加速", "模型加速"],
+    modelBoostWarning: [
+        "Acceleration may be unavailable for your GPU, driver or workflow. Generation uses standard sampling in that case.",
+        "GPU·드라이버·워크플로에 따라 가속이 작동하지 않을 수 있습니다. 이 경우 기본 샘플링으로 생성합니다.",
+        "GPU、ドライバー、ワークフローによっては高速化が使えない場合があります。その場合は通常のサンプリングで生成します。",
+        "加速功能取决于 GPU、驱动和工作流。无法加速时会使用标准采样生成。",
+        "加速功能取決於 GPU、驅動程式和工作流程。無法加速時會使用標準取樣生成。",
+    ],
+    mossRegional: ["Use RS regional layout", "RS 영역별 배치 사용", "RS の領域別配置を使う", "使用 RS 分区布局", "使用 RS 分區配置"],
     detailSettings: [
         "Face detailing with the generation model and character pipe",
         "얼굴 보정 · 생성 모델과 캐릭터 파이프 자동 연결",

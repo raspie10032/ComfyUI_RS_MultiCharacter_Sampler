@@ -107,6 +107,8 @@ class RSMultiCharacterSampler:
                 "tooltip": "Embedded guidance for FLUX.1 Dev / FLUX.2 Dev; separate from CFG. Schnell, Klein and FLUX 3 ignore this value. FLUX 3 Base uses ordinary CFG."}),
             "korean_text_pack": (["Off", *pack_names()], {"default": "Off",
                 "tooltip": "Anima only. Applies the Korean pack to active text boxes whose literal text contains Hangul. The beta pack downloads on first use."}),
+            "anima_boost": ("BOOLEAN", {"default": False, "label_on": "Model Boost", "label_off": "Standard",
+                "tooltip": "Selects the boost for the connected model. Acceleration depends on your GPU, driver and workflow. If unavailable, generation uses standard sampling."}),
         }, "hidden": {"workflow_prompt": "PROMPT", "unique_id": "UNIQUE_ID"}}
 
     RETURN_TYPES = ("IMAGE", "LATENT", PIPE_TYPE, "STRING")
@@ -122,7 +124,7 @@ class RSMultiCharacterSampler:
                  use_image_settings=False, region_feather=.04, initial_common_prior=.05,
                  common_after_step3_boost=.1, initial_character_gain=1.7, initial_spatial_separation=.9,
                  boundary_hold_steps=3, boundary_decrement=.2, workflow_prompt=None, unique_id=None,
-                 layout_method="auto", flux_guidance=3.5, korean_text_pack="Off"):
+                 layout_method="auto", flux_guidance=3.5, korean_text_pack="Off", anima_boost=False):
         import comfy.model_management
         import comfy.sample
         import comfy.utils
@@ -546,6 +548,53 @@ class RSMultiCharacterSampler:
             work.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, 'rs_ref_frame', frame_runtime.forward)
         if role_refs:
             work.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, 'rs_anima_role_kv', role_runtime.forward)
+        boost_fallback = None
+        if family == 'Anima' and (frame_plan or role_refs or snap_refs or pose_control or reference_plan or pose is not None):
+            boost_fallback = 'reference or pose control is active'
+        elif (family == 'Anima' and audit['lora_application']['effective'] == 'precision'
+              and getattr(work, 'is_dynamic', lambda: False)()):
+            boost_fallback = 'dynamic model with Precision LoRA'
+        if boost_fallback:
+            from .anima_boost import remove_anima_boost
+
+            remove_anima_boost(work)
+        if anima_boost and family == 'Anima':
+            boost = audit['anima_boost'] = dict.fromkeys(('adaln_calls', 'attention_calls', 'staged_attention_calls',
+                'qkv_calls', 'output_calls', 'ffn_up_calls', 'ffn_down_calls', 'affinity_calls'), 0)
+            if boost_fallback:
+                boost['fallback_reason'] = boost_fallback
+            else:
+                from .anima_boost import (BOOST_KEY, COUNT_ADALN, RegionalAttentionBoost,
+                                          boost_unavailable_reason, patch_anima_boost)
+                from .anima_boost_text import TEXT_KV_AUDIT
+
+                def count_adaln():
+                    boost['adaln_calls'] += 1
+
+                work.model_options.setdefault('transformer_options', {}).update({COUNT_ADALN: count_adaln,
+                                                                                 TEXT_KV_AUDIT: lambda: boost})
+                patch_anima_boost(work, clone=False)
+                if work.get_wrappers(WrappersMP.DIFFUSION_MODEL, BOOST_KEY):
+                    routing.attention_boost = RegionalAttentionBoost(work.load_device, boost)
+                    if token_lora := getattr(routing, 'token_lora', None):
+                        from .anima_boost_token import TokenBoost
+
+                        routing.token_boost = TokenBoost(token_lora, routing.attention_boost.capability, boost)
+                else:
+                    boost['fallback_reason'] = boost_unavailable_reason(work.load_device)
+        elif anima_boost and family == 'MOSS':
+            from .moss_boost import MossAttentionBoost
+
+            boost = audit['moss_boost'] = dict(compact_attention_calls=0, dense_fallback_calls=0,
+                                               verified_layouts=0, rejected_layouts=0)
+            if routing is None:
+                boost['fallback_reason'] = 'requires regional layout'
+            elif refs or routing.reference_latents or pose_control or routing.pose_runtime is not None:
+                boost['fallback_reason'] = 'reference or pose control is active'
+            else:
+                routing.moss_boost = MossAttentionBoost(work.load_device, boost)
+        elif anima_boost:
+            audit['model_boost'] = {'fallback_reason': f'no boost for {family}'}
         latent = torch.zeros((1, 4, settings["height"] // 8, settings["width"] // 8), device=comfy.model_management.intermediate_device())
         if family in ("SD1.5", "SDXL"):
             # Already 4-channel H/8 x W/8; older ComfyUI has no ratio keyword.
@@ -572,6 +621,20 @@ class RSMultiCharacterSampler:
             ui['text'].append('3D pose: ' + (f"{family} adapter / 자세 어댑터 적용" if pipe_pose_status['applied']
                 else 'masks only / 영역 마스크만 사용: ' + pipe_pose_status['reason']))
         ui["text"].append(f"Layout: {requested_layout} → {layout_method}")
+        if anima_boost and family == 'Anima':
+            stages = [label for key, label in (('attention_calls', 'regional self-attention'), ('adaln_calls', 'AdaLN'),
+                      ('qkv_calls', 'Q/K/V projection'), ('output_calls', 'output projection'),
+                      ('ffn_up_calls', 'FFN up'), ('ffn_down_calls', 'FFN down'), ('affinity_calls', 'caption CUDA Graph'),
+                      ('text_kv_hits', 'text K/V reuse')) if boost.get(key)]
+            ui['text'].append('Anima Boost: ' + (' + '.join(stages) if stages else
+                              'standard path · ' + boost.get('fallback_reason', 'kernel unavailable for this run')))
+        elif anima_boost and family == 'MOSS':
+            stages = 'compact regional PyTorch SDPA' if boost['compact_attention_calls'] else 'standard path'
+            if boost.get('fallback_reason'):
+                stages += ' · ' + boost['fallback_reason']
+            ui['text'].append('MOSS Boost: ' + stages)
+        elif anima_boost:
+            ui['text'].append(f'Model Boost: standard path · no boost for {family}')
         if korean:
             ui["text"].append("Korean text box slots: " + ", ".join(str(i) for i in audit["korean_text"]["slots"]))
         if native_prompt is not None:

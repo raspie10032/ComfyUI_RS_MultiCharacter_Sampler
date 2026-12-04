@@ -4,7 +4,7 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.21 Hangeul](docs/release-1.1.21.md)** adds optional Token mode for character LoRAs and numbered SnapRef Moss PRE1 references. RS Workspace supports English, Korean, Japanese, Simplified Chinese and Traditional Chinese. The sampler runs with local models.
+**[1.1.22 Hangeul](docs/release-1.1.22.md)** includes Model Boost for Anima and MOSS with the regular and progressive samplers, and restores close-up img2img in the detailer.
 
 ## Download a workflow
 
@@ -120,6 +120,26 @@ Choose each character's file and model/CLIP strengths in **RS Character LoRA**. 
 **Native quantization:** packed FP8/INT8 regional LoRAs use the connected loader’s native operations across supported model families. Kernel availability and image quality depend on the quantized release, ComfyUI and GPU. See [formats, tests and limits](docs/quantization-compatibility.md).
 
 **T-LoRA, GLoKr, other custom tensor types and shape-changing patches are outside the adapter path's supported scope.** Model/CLIP restrictions and numerical checks are documented in the [adapter format guide](docs/adapter-formats.md). See also [LoRA setup](docs/regional-lora.md), [mode comparisons](docs/shared-lora-experiment.md) and [tested character-LoRA combinations](docs/character-lora-matrix-20261021.md).
+
+## Model Boost
+
+Thanks to the author of the Blackwell FlashAttention 2 kernel patch. Their post inspired us to investigate bit-identical generation speedups in RS. [Original post](https://arca.live/b/hypernetworks/190995511)
+
+Enable **Model Boost** in RS Workspace → Settings. The regular and progressive RS samplers choose the boost from the connected model family. The input keeps its `anima_boost` name for saved workflows and defaults to off. Boosts need no separate Triton or CUDA Toolkit installation or ComfyUI startup flag.
+
+**Minimum for Anima Boost:** Linux, CUDA PyTorch with a working NVIDIA driver, a bundled GPU architecture (SM 8.6, 8.9 or 12.0), and a compatible BF16 Anima model. Use ComfyUI **0.46.0 or newer** as the starting point. The published tests used 0.46.0, PyTorch 2.14.0+cu130 and driver 620.70.06. [Requirements and timings](docs/release-1.1.22.md)
+
+The switch is available on RTX 20–50. **Acceleration may be unavailable on your GPU, driver or workflow.** Anima includes Linux CUDA kernels for SM 8.6, 8.9 and 12.0. The RTX 4070 Ti SUPER and RTX 5060 Ti were tested on hardware. SM 8.6 (RTX 30) is build-tested only. RTX 20 uses standard sampling. Check `generation_info` to see which stages ran or why the boost fell back.
+
+The Anima kernels fuse AdaLN and residual updates for compatible BF16 checkpoints with 28, 40 or 52 blocks of width 2048. Regional self-attention tries 3,072–6,144 image tokens on SM 8.6/8.9 and 2,204–6,144 on SM 12.0. Its first output for each tensor layout is checked against PyTorch efficient SDPA. Eligible Token LoRA workflows also fuse image Q/K/V, output and FFN projections and replay caption affinity using a CUDA Graph. Projection fusion supports 3,072–4,608 image tokens in multiples of 16, with up to two rank-32 additive LoRAs and one positive CFG row. `generation_info` records which kernels ran. Unsupported configurations, active image references or pose control, and dynamic Precision LoRA use the standard path.
+
+**MOSS-Image** stores one bias row per region and feeds it to the existing PyTorch SDPA kernel. This boost requires NVIDIA CUDA with hardware BF16 (SM 8.0 or newer) and an RS regional layout. Each tensor layout must pass a bitwise check against the dense bias on its first call. If the Workspace is using MOSS native layout, enable **Use RS regional layout** in Settings. Native layout and active references or pose controls use the standard path. `generation_info` records compact attention calls and fallbacks in `routing_audit.moss_boost`.
+
+Anima Boost reuses text K/V projections within a sampling run while the conditioning and projection weights match. RS records reuse in `generation_info` or the detailer's `region_report`.
+
+For standard `KSampler`, connect `Load Diffusion Model → RS Anima Boost → KSampler` through the `MODEL` ports. The node enables fused AdaLN and residual updates along with text K/V reuse.
+
+**RS MultiCharacter Detailer** has its own `anima_boost` switch, also available in RS Workspace Settings under Detailer. It accelerates AdaLN and residual updates during masked crop sampling. Each crop's `region_report` records whether a kernel ran. Crops with dynamic Precision LoRA use the standard path.
 
 ## Placement, masks and local detailing
 

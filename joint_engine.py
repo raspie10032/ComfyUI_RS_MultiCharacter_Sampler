@@ -82,6 +82,7 @@ class JointRouting:
         self.sigmas = self.state = None
         self.grid_groups = self.text_cache = None
         self.pause_malloc_graph = nullcontext
+        self.moss_boost = None
 
     def install(self, work):
         from comfy.patcher_extension import WrappersMP
@@ -122,7 +123,10 @@ class JointRouting:
         finally:
             self.state = self.sigmas = None
             self.pose_kv.clear()
-            self.grid_groups = self.text_cache = None
+            if self.moss_boost is not None:
+                self.moss_boost.layouts.clear()
+            if self.family in ('Krea2', 'MOSS'):
+                self.grid_groups = self.text_cache = None
 
     def native_text_scope(self, executor, options):
         native_module = 'krea2' if self.family == 'Krea2' else 'moss_image'
@@ -322,15 +326,19 @@ class JointRouting:
 
         plans = state.get('attention_plans')
         calls = None
-        bias_bytes = total_image * (total_image + total_text) * q.element_size() if joint else 0
+        boost = self.moss_boost
+        compact = joint and not redux and boost is not None and boost.supports(original, q)
+        groups = state['groups']
+        bias_rows = (len(groups.cells) if isinstance(groups, BoxGroups) else len(groups)) if compact else total_image
+        bias_bytes = bias_rows * (total_image + total_text) * q.element_size() if joint else 0
         if plans is not None and bias_bytes <= MAX_CACHED_BIAS_BYTES:
-            layout = (q.device, q.dtype)
+            layout = (q.device, q.dtype, compact)
             if joint not in plans or plans[joint][0] != layout:
                 with self.pause_malloc_graph():
-                    plans[joint] = layout, tuple(self.attention_calls(state, q, joint, image_start, text_start))
+                    plans[joint] = layout, tuple(self.attention_calls(state, q, joint, image_start, text_start, compact))
             calls = plans[joint][1]
         if calls is None:
-            calls = self.attention_calls(state, q, joint, image_start, text_start)
+            calls = self.attention_calls(state, q, joint, image_start, text_start, compact)
 
         for queries, keys, bias, values_gain in calls:
             for ref in redux:
@@ -352,8 +360,11 @@ class JointRouting:
                     values.mul_(gain)
                 else:
                     values = values * gain
-            result = original(q.index_select(seq_dim, queries), k.index_select(seq_dim, keys),
-                              values, heads, mask=bias, **kwargs)
+            route_q, route_k = q.index_select(seq_dim, queries), k.index_select(seq_dim, keys)
+            if compact and bias is not None and bias.stride(0) == 0:
+                result = boost.attention(original, route_q, route_k, values, heads, bias, **kwargs)
+            else:
+                result = original(route_q, route_k, values, heads, mask=bias, **kwargs)
             out.index_copy_(out_dim, queries, result)
         if joint:
             state['record']['joint_calls'] += 1
@@ -373,7 +384,7 @@ class JointRouting:
             offset += length
         return indices
 
-    def attention_calls(self, state, q, joint, image_start, text_start):
+    def attention_calls(self, state, q, joint, image_start, text_start, compact=False):
         text = self.caption_indices(q.device, text_start, state['lengths'])
         if not joint:
             for tokens in text:
@@ -397,7 +408,7 @@ class JointRouting:
                 common_len = len(text[0])
                 text_len = common_len + sum(len(t) for t in captions)
                 mass = common_len / (1 + state['common'])
-                bias = q.new_zeros((len(queries), len(keys)))
+                bias = q.new_zeros((1 if compact else len(queries), len(keys)))
                 bias[:, :common_len] = -torch.inf if state['common'] == 0 else math.log(state['common']*mass/common_len)
                 offset = common_len
                 for tokens in captions:
@@ -414,7 +425,7 @@ class JointRouting:
                             bias[:, text_len+indices] = math.log1p(-state['exclusive'])
                 gain = q.new_ones(len(keys))
                 gain[common_len:text_len] = state['gain']
-                yield queries+image_start, keys, bias, gain
+                yield queries+image_start, keys, bias.expand(len(queries), -1) if compact else bias, gain
             return
         for slot, own_images in enumerate(image_groups):
             own_text = text[slot+1]
@@ -424,7 +435,7 @@ class JointRouting:
             # Preserve total text prior relative to the native image keys.
             # Length-normalization only apportions it between the two captions.
             mass = common_len/(1+state['common'])
-            bias = q.new_zeros((len(own_images), len(keys)))
+            bias = q.new_zeros((1 if compact else len(own_images), len(keys)))
             bias[:, :common_len] = -torch.inf if state['common'] == 0 else math.log(state['common']*mass/common_len)
             bias[:, common_len:common_len+char_len] = math.log(mass/char_len)
             if state['separation']:
@@ -432,4 +443,4 @@ class JointRouting:
                 bias[:, common_len+char_len+state['groups'][slot]] = 0
             gain = q.new_ones(len(keys))
             gain[common_len:common_len+char_len] = state['gain']
-            yield own_images, keys, bias, gain
+            yield own_images, keys, bias.expand(len(own_images), -1) if compact else bias, gain

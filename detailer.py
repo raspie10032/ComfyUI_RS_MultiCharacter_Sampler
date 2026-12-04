@@ -1,19 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Local masked img2img with original character prompts and immutable crops."""
+"""Local detail correction and close-up img2img with original character prompts."""
 import json
 import math
-from pathlib import Path
+from dataclasses import replace
 from types import SimpleNamespace
 
 import torch
 import torch.nn.functional as F
 
 from .characters import CharacterPipe, PIPE_TYPE
+from .close_up_prompt import refine_close_up_prompt
 from .detection import RepairedDetector, _detect, _context_crop, _crop_box, _native_crop_mask
 from .detector_bundle import DetectionBundle, detection_bundle
+from .detector_prompts import append_prompt, detector_prompt, parse_detector_prompt_overrides
 from .detailer_matching import Match, match_characters, selected_prompts
 from .image_utils import tensor_to_pil, validate_single_image
-from .metadata import FORMATS, captions, graph_assets, object_json, save_image, validate_format, text_region_records
+from .metadata import FORMATS, autosave_images, captions, graph_assets, object_json, validate_format, text_region_records
 from .runtime_control import check_interrupted
 from .regional_lora import RegionalLoras, active_lora, lora_records
 
@@ -38,8 +40,8 @@ def _resize(image, size):
 
 
 def _sample_crop(crop, mask, *, model, clip, vae, positive, negative, seed, steps, cfg,
-                 sampler_name, scheduler, denoise, guide_size, max_size, lora_hook=None, lora_runtime=None):
-    from nodes import common_ksampler
+                 sampler_name, scheduler, denoise, guide_size, max_size, lora_hook=None, lora_runtime=None,
+                 boost=None):
     check_interrupted()
     height, width = crop.shape[1:3]
     ratio = int(vae.spacial_compression_encode())
@@ -48,6 +50,15 @@ def _sample_crop(crop, mask, *, model, clip, vae, positive, negative, seed, step
     nh, nw = [max(multiple, int(v * scale) // multiple * multiple) for v in (height, width)]
     pixels = _resize(crop, (nh, nw)).clamp(0, 1)
     noise_mask = F.interpolate(mask[None, None].float(), size=(nh, nw), mode="nearest")[:, 0]
+    decoded = _sample_pixels(pixels, model=model, clip=clip, vae=vae, positive=positive, negative=negative,
+        seed=seed, steps=steps, cfg=cfg, sampler_name=sampler_name, scheduler=scheduler, denoise=denoise,
+        noise_mask=noise_mask, lora_hook=lora_hook, lora_runtime=lora_runtime, boost=boost)
+    return _resize(decoded.to(crop), (height, width)).clamp(0, 1), (nw, nh)
+
+
+def _sample_pixels(pixels, *, model, clip, vae, positive, negative, seed, steps, cfg,
+                   sampler_name, scheduler, denoise, noise_mask=None, lora_hook=None, lora_runtime=None, boost=None):
+    from nodes import common_ksampler
     positive_cond = clip.encode_from_tokens_scheduled(clip.tokenize(positive))
     negative_cond = clip.encode_from_tokens_scheduled(clip.tokenize(negative))
     latent = vae.encode(pixels)
@@ -63,14 +74,95 @@ def _sample_crop(crop, mask, *, model, clip, vae, positive, negative, seed, step
             lora_runtime.install(model)
         positive_cond = comfy.hooks.set_hooks_for_conditioning(positive_cond, lora_hook)
         negative_cond = comfy.hooks.set_hooks_for_conditioning(negative_cond, lora_hook)
+    if lora_hook is not None and getattr(model, "is_dynamic", lambda: False)():
+        from .anima_boost import remove_anima_boost
+
+        remove_anima_boost(model)
+        if boost is not None:
+            boost["fallback_reason"] = "dynamic model with Precision LoRA"
+    elif boost is not None:
+        from comfy.patcher_extension import WrappersMP
+        from .anima_boost import BOOST_KEY, COUNT_ADALN, boost_unavailable_reason, patch_anima_boost
+        from .anima_boost_text import TEXT_KV_AUDIT
+
+        patched = patch_anima_boost(model, clone=lora_hook is None)
+        if patched.get_wrappers(WrappersMP.DIFFUSION_MODEL, BOOST_KEY):
+            if patched is model and lora_hook is None:
+                patched = model.clone()
+
+            def count_adaln():
+                boost["adaln_calls"] += 1
+
+            transformer_options = patched.model_options.setdefault("transformer_options", {})
+            transformer_options[COUNT_ADALN] = count_adaln
+            transformer_options[TEXT_KV_AUDIT] = lambda: boost
+            model = patched
+        else:
+            boost["fallback_reason"] = boost_unavailable_reason(model.load_device)
+    latent_input = {"samples": latent}
+    if noise_mask is not None:
+        latent_input["noise_mask"] = noise_mask
     sampled = common_ksampler(model, seed, steps, cfg, sampler_name, scheduler, positive_cond,
-                             negative_cond, {"samples": latent, "noise_mask": noise_mask}, denoise=denoise)[0]
+                             negative_cond, latent_input, denoise=denoise)[0]
+    if boost is not None and not boost["adaln_calls"]:
+        boost.setdefault("fallback_reason", "kernel unavailable for this crop")
     decoded = vae.decode(sampled["samples"])
     if decoded.ndim == 5 and decoded.shape[1] == 1:
         decoded = decoded.flatten(0, 1)
     if decoded.ndim != 4 or decoded.shape[0] != 1 or decoded.shape[-1] != 3 or not torch.isfinite(decoded).all():
         raise ValueError("VAE must decode one finite RGB image. / VAE 출력이 정상적인 RGB 이미지 한 장이 아닙니다.")
-    return _resize(decoded.to(crop), (height, width)).clamp(0, 1), (nw, nh)
+    return decoded
+
+
+def _close_up_frame(bbox, image_width, image_height, crop_factor, aspect):
+    left, top, right, bottom = bbox
+    x0, y0, x1, y1 = _crop_box((math.floor(left), math.floor(top), math.ceil(right), math.ceil(bottom)),
+                                image_width, image_height)
+    if x1 <= x0 or y1 <= y0:
+        return x0, y0, x1, y1
+
+    face_height = max(y1 - y0, (x1 - x0) / aspect)
+    fit_height = min(image_height, image_width / aspect)
+    frame_height = max(face_height, min(face_height * crop_factor, fit_height))
+    frame_width, frame_height = round(frame_height * aspect), round(frame_height)
+    left = _frame_start(x0 + x1, frame_width, image_width)
+    top = _frame_start(y0 + y1, frame_height, image_height)
+    return left, top, left + frame_width, top + frame_height
+
+
+def _frame_start(center_twice, extent, image_extent):
+    edge = image_extent - extent
+    start = (center_twice - extent) // 2
+    return min(max(start, min(0, edge)), max(0, edge))
+
+
+def _sample_close_up(image, rect, width, height, **sampling):
+    x0, y0, x1, y1 = rect
+    image_height, image_width = image.shape[1:3]
+    left, top, right, bottom = _crop_box(rect, image_width, image_height)
+    crop = image[:, top:bottom, left:right]
+
+    # Only extend the image if the face cannot fit the requested ratio within the source.
+    crop_left = min(width - 1, round((left - x0) * width / (x1 - x0)))
+    crop_top = min(height - 1, round((top - y0) * height / (y1 - y0)))
+    crop_right = max(crop_left + 1, round((right - x0) * width / (x1 - x0)))
+    crop_bottom = max(crop_top + 1, round((bottom - y0) * height / (y1 - y0)))
+    pixels = _resize(crop, (crop_bottom - crop_top, crop_right - crop_left)).clamp(0, 1)
+
+    # Pad for the latent grid while leaving the requested framing and scale intact.
+    multiple = math.lcm(16, int(sampling["vae"].spacial_compression_encode()))
+    align_w, align_h = (-width) % multiple, (-height) % multiple
+    align_left, align_top = align_w // 2, align_h // 2
+    pad = (crop_left + align_left, width - crop_right + align_w - align_left,
+           crop_top + align_top, height - crop_bottom + align_h - align_top)
+    if any(pad):
+        pixels = F.pad(pixels.movedim(-1, 1), pad, mode="replicate").movedim(1, -1)
+    sample_width, sample_height = width + align_w, height + align_h
+    decoded = _sample_pixels(pixels, **sampling).to(image)
+    if decoded.shape[1:3] != (sample_height, sample_width):
+        raise ValueError("The VAE must preserve the aligned spatial size for close-up img2img.")
+    decoded = decoded[:, align_top:align_top + height, align_left:align_left + width]
+    return decoded.clamp(0, 1), (sample_width, sample_height)
 
 
 def _validate(settings):
@@ -87,7 +179,7 @@ def _validate(settings):
     for key, choices in (("sampler_name", KSampler.SAMPLERS), ("scheduler", KSampler.SCHEDULERS)):
         if settings[key] not in choices:
             raise ValueError(f"Unavailable {key}: {settings[key]!r}. Select an installed option.")
-    for key in ("fill_holes", "closing"):
+    for key in ("fill_holes", "closing", "anima_boost"):
         if type(settings[key]) is not bool:
             raise ValueError(f"{key} must be true or false.")
 
@@ -100,7 +192,8 @@ def detail_record(pipe, width, height, settings, assets, report):
     history = local.get("detail_history", [])
     if not isinstance(history, list):
         raise ValueError("Invalid detail history in character metadata.")
-    local["detail_history"] = [*history, {"engine": "local-masked-img2img-v1", "settings": settings,
+    engine = "local-close-up-img2img-v1" if settings.get("close_up_i2i") else "local-masked-img2img-v1"
+    local["detail_history"] = [*history, {"engine": engine, "settings": settings,
         "assets": assets, "image_size": [width, height], "report": report}]
     from .region_mask import mask_records
     local["character_masks"] = mask_records(pipe)
@@ -166,10 +259,22 @@ class RSMultiCharacterDetailer:
             "match_crop_factor": ("FLOAT", {"default": 2., "min": 1., "max": 4., "step": .1}),
             "save_format": (FORMATS, {"default": "PNG"}),
             "webp_quality": ("INT", {"default": 90, "min": 1, "max": 100}),
+            "close_up_i2i": ("BOOLEAN", {"default": False,
+                "tooltip": "Frame each matched face at the chosen width-to-height ratio, redraw it with full-crop img2img, and send it to close_up."}),
+            "close_up_width": ("INT", {"default": 768, "min": 128, "max": 2048, "step": 1}),
+            "close_up_height": ("INT", {"default": 768, "min": 128, "max": 2048, "step": 1}),
+            "close_up_refine_prompt": ("BOOLEAN", {"default": True,
+                "tooltip": "Keep face, identity and style cues. Filter wider framing and details outside the actual face crop."}),
+            "auto_detector_prompt": ("BOOLEAN", {"default": False,
+                "tooltip": "Add a positive and negative prompt preset for the detected region, such as face, eyes or hands."}),
+            "detector_prompt_overrides": ("STRING", {"default": "", "multiline": True,
+                "tooltip": 'Optional JSON keyed by face, eyes, hands, hair, clothing, skin, person or the exact detector name. Example: {"eyes": {"positive": "clean eyelids"}}. Use an empty prompt to disable that suffix.'}),
+            "anima_boost": ("BOOLEAN", {"default": False, "label_on": "Anima Boost", "label_off": "Standard",
+                "tooltip": "Experimental BF16 Anima crop acceleration. If unavailable for your GPU, driver or workflow, crops use standard sampling."}),
         }, "hidden": {"workflow_prompt": "PROMPT", "unique_id": "UNIQUE_ID"}}
 
-    RETURN_TYPES = ("IMAGE", "MASK", PIPE_TYPE, "STRING")
-    RETURN_NAMES = ("image", "edited_mask", "character_pipe", "region_report")
+    RETURN_TYPES = ("IMAGE", "MASK", PIPE_TYPE, "STRING", "IMAGE")
+    RETURN_NAMES = ("image", "edited_mask", "character_pipe", "region_report", "close_up")
     FUNCTION = "detail"
     CATEGORY = "RS MultiCharacter"
     OUTPUT_NODE = True
@@ -177,7 +282,9 @@ class RSMultiCharacterDetailer:
         "the same MODEL/CLIP/VAE (including LoRA), Detection Loader and Tagger Loader. Each crop uses one original "
         "character prompt. Ambiguous matches are skipped. SEGM has priority over BBOX/SAM. "
         "Fills small holes/notches, adds dilation and feathers inside disjoint masks. "
-        "Autosave keeps generation metadata and appends detail history without a workflow. "
+        "Optional detector prompts add target-specific instructions to the matched character prompt. "
+        "Close-up i2i mode frames each face at the chosen aspect ratio and redraws the entire crop on close_up. "
+        "Autosave writes to YYYY-MM-DD/detailer/ or YYYY-MM-DD/close_up/ and keeps generation metadata and detail history. "
         "More regions do not guarantee quality. / 처리수가 많을수록 품질을 보장하지 못합니다.")
 
     def detail(self, image, model, clip, vae, character_pipe, detectors, denoise=.25, seed=0, autosave=True,
@@ -185,14 +292,25 @@ class RSMultiCharacterDetailer:
                scheduler="sgm_uniform", guide_size=768, max_size=1024, max_regions=10, bbox_threshold=.3,
                crop_factor=3., dilation=8, fill_holes=True, closing=True, mask_feather=8,
                match_min_score=.25, match_min_margin=.08, match_crop_factor=2., save_format="PNG",
-               webp_quality=90, workflow_prompt=None, unique_id=None):
+               webp_quality=90, workflow_prompt=None, unique_id=None,
+               close_up_i2i=False, close_up_width=768, close_up_height=768, close_up_refine_prompt=True,
+               auto_detector_prompt=False, detector_prompt_overrides="", anima_boost=False):
         if getattr(model, 'model_options', {}).get('rs_anima_ref_frame_plan') is not None:
             raise ValueError('Reference-frame trial applies to RS generation only. Connect the original model to the detailer. / 디테일러에는 참조 어댑터 이전 모델을 연결해 주세요.')
         settings = {k: v for k, v in locals().items() if k in (
             "denoise", "seed", "steps", "cfg", "sampler_name", "scheduler", "guide_size", "max_size", "max_regions",
             "bbox_threshold", "crop_factor", "dilation", "fill_holes", "closing", "mask_feather",
-            "match_min_score", "match_min_margin", "match_crop_factor")}
+            "match_min_score", "match_min_margin", "match_crop_factor", "anima_boost")}
         _validate(settings)
+        if auto_detector_prompt:
+            overrides = parse_detector_prompt_overrides(detector_prompt_overrides)
+            settings.update(auto_detector_prompt=True, detector_prompt_overrides=overrides)
+        if close_up_i2i:
+            for key, dimension in (("close_up_width", close_up_width), ("close_up_height", close_up_height)):
+                if type(dimension) is not int or not 128 <= dimension <= 2048:
+                    raise ValueError(f"{key} must be an integer from 128 to 2048.")
+            settings.update(close_up_i2i=True, close_up_width=close_up_width, close_up_height=close_up_height,
+                            close_up_refine_prompt=close_up_refine_prompt)
         validate_single_image(image)
         validate_format(save_format, webp_quality)
         if not isinstance(character_pipe, CharacterPipe):
@@ -210,9 +328,13 @@ class RSMultiCharacterDetailer:
         prompt, negative, chars = _prompts(character_pipe)
         source = tensor_to_pil(image)
         width, height = source.size
-        repaired = RepairedDetector(detectors, closing=closing, fill_holes=fill_holes, dilation=dilation)
         progress.report("Detecting regions…", force=True)
-        regions = _detect(repaired, image, bbox_threshold, dilation, crop_factor)
+        if close_up_i2i:
+            detector = detectors.segm_detector if detectors.segm_detector is not None else detectors.bbox_detector
+            regions = _detect(detector, image, bbox_threshold, 0, crop_factor)
+        else:
+            repaired = RepairedDetector(detectors, closing=closing, fill_holes=fill_holes, dilation=dilation)
+            regions = _detect(repaired, image, bbox_threshold, dilation, crop_factor)
         regions.sort(key=lambda s: ((s.bbox[0] + s.bbox[2]) / 2, (s.bbox[1] + s.bbox[3]) / 2))
         count = min(len(regions), max_regions)
         matches = [Match(0, 1., 1., "single_character") for _ in regions]
@@ -231,29 +353,50 @@ class RSMultiCharacterDetailer:
                     raise ValueError("Tagger retry returned the wrong number of regions.")
                 for i, score in zip(uncertain, scores):
                     matches[i] = match_characters(score, chars, match_min_score, match_min_margin)
-        out, used, items = image.clone(), torch.zeros_like(image[..., 0]), []
+        out = image if close_up_i2i else image.clone()
+        used, items, close_ups = torch.zeros_like(image[..., 0]), [], []
         loras = None
         for i, (seg, match) in enumerate(zip(regions, matches)):
             check_interrupted()
-            rect = _crop_box(seg.crop_region, width, height)
+            if close_up_i2i:
+                rect = _close_up_frame(seg.bbox, width, height, crop_factor, close_up_width / close_up_height)
+            else:
+                rect = _crop_box(seg.crop_region, width, height)
             item = {"region": i+1, "bbox": list(map(float, seg.bbox)), "crop": list(rect),
                 "character": (match.character_index+1 if match.character_index is not None and i < count else None),
                 "status": "skipped", "reason": match.reason if i < count else "max_regions",
                 "score": match.score if i < count else None, "margin": match.margin if i < count else None,
-                "tight_crop_retried": i in retried, "mask_repair": seg.repair_report}
+                "tight_crop_retried": i in retried, "mask_repair": getattr(seg, "repair_report", None)}
             items.append(item)
             if i >= count or match.character_index is None:
                 continue
-            owns = _native_crop_mask(seg, rect) > .5
-            if not owns.any():
-                item["reason"] = "empty_mask"
-                continue
             x0, y0, x1, y1 = rect
-            crop = image[:, y0:y1, x0:x1, :].clone()
+            if x1 <= x0 or y1 <= y0:
+                item["reason"] = "empty_crop"
+                continue
+            if not close_up_i2i:
+                owns = _native_crop_mask(seg, rect) > .5
+                if not owns.any():
+                    item["reason"] = "empty_mask"
+                    continue
             positive, uc = selected_prompts(prompt, negative, chars, match)
+            extra_positive = ""
+            target = None
+            if auto_detector_prompt:
+                (extra_positive, extra_negative), item["detector_prompt"] = detector_prompt(
+                    detectors.primary_model_name, getattr(seg, "label", None), overrides)
+                target = item["detector_prompt"]["target"]
+                uc = append_prompt(uc, extra_negative)
+            if close_up_i2i:
+                face_target = target in (None, "face")
+                if close_up_refine_prompt and face_target:
+                    source_crop = _crop_box(rect, width, height)
+                    positive = refine_close_up_prompt(positive, seg.bbox, source_crop)
+                framing = "close-up, face focus" if face_target else "close-up"
+                positive = f"{framing}, {positive}" if positive else framing
+            positive = append_prompt(positive, extra_positive)
             region_seed = (seed + i) % (1 << 64)
             progress.report(f"Region {i+1}/{count} → character {item['character']}", i/max(1, count), force=True)
-            mask = torch.from_numpy(owns.copy()).to(crop.device)
             lora_options = {}
             if active_lora(character_pipe.characters[match.character_index]):
                 if loras is None:
@@ -261,9 +404,22 @@ class RSMultiCharacterDetailer:
                 lora_options = {"lora_hook": loras.hooks[match.character_index], "lora_runtime": loras}
                 item["lora"] = lora_records(character_pipe)[match.character_index]
             crop_clip = loras.clips[match.character_index] if loras else clip
-            edited, size = _sample_crop(crop, mask, model=model, clip=crop_clip, vae=vae,
-                positive=positive, negative=uc, seed=region_seed, steps=steps, cfg=cfg,
-                sampler_name=sampler_name, scheduler=scheduler, denoise=denoise, guide_size=guide_size, max_size=max_size, **lora_options)
+            boost = {"adaln_calls": 0} if anima_boost else None
+            if boost is not None:
+                item["anima_boost"] = boost
+            sampling = dict(model=model, clip=crop_clip, vae=vae, negative=uc, seed=region_seed,
+                            steps=steps, cfg=cfg, sampler_name=sampler_name, scheduler=scheduler,
+                            denoise=denoise, boost=boost, **lora_options)
+            if close_up_i2i:
+                close_up, size = _sample_close_up(image, rect, close_up_width, close_up_height, positive=positive, **sampling)
+                close_ups.append(close_up)
+                item.update(status="close_up", seed=region_seed, sample_size=list(size),
+                            positive=positive, negative=uc, close_up_index=len(close_ups))
+                continue
+            crop = image[:, y0:y1, x0:x1, :].clone()
+            mask = torch.from_numpy(owns.copy()).to(crop.device)
+            edited, size = _sample_crop(crop, mask, positive=positive, guide_size=guide_size,
+                                        max_size=max_size, **sampling)
             alpha = torch.from_numpy(inside_alpha(owns, mask_feather)).to(crop)[None, ..., None]
             target = out[:, y0:y1, x0:x1, :]
             out[:, y0:y1, x0:x1, :] = torch.where(mask[None, ..., None], crop*(1-alpha)+edited*alpha, target)
@@ -271,24 +427,38 @@ class RSMultiCharacterDetailer:
             item.update(status="edited", seed=region_seed, sample_size=list(size),
                         positive=positive, negative=uc, mask_pixels=int(owns.sum()))
         edited_count = sum(r["status"] == "edited" for r in items)
-        report = {"status": "completed" if edited_count else "no_detections" if not regions else "no_confident_matches",
-                  "detected": len(regions), "edited": edited_count, "skipped": len(regions)-edited_count, "regions": items}
+        completed = edited_count + len(close_ups)
+        report = {"status": "completed" if completed else "no_detections" if not regions else "no_confident_matches",
+                  "detected": len(regions), "edited": edited_count, "skipped": len(regions)-completed, "regions": items}
+        if close_up_i2i:
+            report.update(close_ups=len(close_ups), close_up_size=[close_up_width, close_up_height])
         record = detail_record(character_pipe, width, height, settings, graph_assets(workflow_prompt, unique_id), report)
-        enriched = CharacterPipe(character_pipe.characters, character_pipe.prompt, character_pipe.negative_prompt,
-                                 character_pipe.syntax, json.dumps(record["rs_multicharacter"], ensure_ascii=True, allow_nan=False),
-                                 text_regions=character_pipe.text_regions, lora_application_mode=character_pipe.lora_application_mode,
-                                 interaction_json=character_pipe.interaction_json,
-            character_syntax=character_pipe.character_syntax, nai_settings_json=character_pipe.nai_settings_json)
+        generation_json = json.dumps(record["rs_multicharacter"], ensure_ascii=True, allow_nan=False)
+        enriched = replace(character_pipe, generation_json=generation_json)
         text = f"{edited_count}/{len(regions)} regions corrected · {report['skipped']} preserved"
+        if close_up_i2i:
+            text = f"{len(close_ups)}/{len(regions)} close-ups generated · {report['skipped']} skipped"
         ui = {"text": [text], "rs_mc_report": [report]}
+        if anima_boost and completed:
+            boosted_count = sum(bool(item.get("anima_boost", {}).get("adaln_calls")) for item in items)
+            ui["text"].append(f"Anima Boost: {boosted_count}/{completed} crops with AdaLN acceleration")
         if autosave:
-            import folder_paths
-            folder, filename, counter, subfolder, _ = folder_paths.get_save_image_path(
-                "RS_MultiCharacter/RS_MC_detail", folder_paths.get_output_directory(), width, height)
             try:
-                path = save_image(tensor_to_pil(out), Path(folder)/f"{filename}_{counter:05}_.png", record, save_format, webp_quality)
+                if not close_up_i2i:
+                    ui["images"] = autosave_images("detailer/RS_MC_detail",
+                        [(tensor_to_pil(out), record)], save_format, webp_quality)
+                elif close_ups:
+                    regions = (item for item in items if item["status"] == "close_up")
+                    crops = ((tensor_to_pil(crop), {**record, "width": close_up_width, "height": close_up_height,
+                                                   "rs_close_up": region})
+                             for crop, region in zip(close_ups, regions, strict=True))
+                    ui["images"] = autosave_images("close_up/RS_MC_close_up", crops, save_format, webp_quality)
             except (OSError, ValueError) as error:
                 raise RuntimeError(f"Detailing finished, but autosave failed: {error}") from error
-            ui["images"] = [{"filename": path.name, "subfolder": subfolder, "type": "output"}]
         progress.report(text, 1., force=True)
-        return {"ui": ui, "result": (out, used, enriched, json.dumps(report, ensure_ascii=False, allow_nan=False))}
+        if close_ups:
+            close_up_output = torch.cat(close_ups)
+        else:
+            from comfy_execution.graph import ExecutionBlocker
+            close_up_output = ExecutionBlocker(None)
+        return {"ui": ui, "result": (out, used, enriched, json.dumps(report, ensure_ascii=False, allow_nan=False), close_up_output)}

@@ -158,6 +158,18 @@ def save_image(image, path, record, save_format="PNG", quality=90):
     return path
 
 
+def autosave_images(filename_prefix, images_and_records, save_format, quality):
+    import folder_paths
+
+    folder, filename, counter, subfolder, _ = folder_paths.get_save_image_path(
+        f"%year%-%month%-%day%/{filename_prefix}", folder_paths.get_output_directory())
+    saved = []
+    for index, (image, record) in enumerate(images_and_records, start=counter):
+        path = save_image(image, Path(folder) / f"{filename}_{index:05}_.png", record, save_format, quality)
+        saved.append({"filename": path.name, "subfolder": subfolder, "type": "output"})
+    return saved
+
+
 def read_record(image):
     fields = {k: image.info[k] for k in ("Comment", "rs_nai", "rs_detailer_regions", "rs_nai_inset") if k in image.info}
     exif = image.getexif()
@@ -341,6 +353,7 @@ def graph_assets(prompt, unique_id):
              "CLIPLoader": ("clip_name", "type", "device"), "VAELoader": ("vae_name",),
              "RSAnimaCameraMultiLoRA": ("strength_model",),
              "RSAnimaKoreanTextLoader": ("pack", "lora_strength"),
+             "RSAnimaBoost": (),
              "RSUnifiedCameraControl": ("camera_mode", "enabled"),
              "LoraLoaderModelOnly": ("lora_name", "strength_model"),
              "LoraLoader": ("lora_name", "strength_model", "strength_clip")}

@@ -6,6 +6,7 @@ versions and downloadable assets, see [GitHub Releases](https://github.com/raspi
 
 | Version | Main change | Details |
 | --- | --- | --- |
+| **1.1.22 Hangeul** | Include Model Boost for Anima and MOSS, and restore detailer close-up img2img. | [Release notes and benchmark](docs/release-1.1.22.md) |
 | **1.1.21 Hangeul** | Add optional Token mode for character LoRAs and numbered SnapRef Moss PRE1 image references. | [Release notes](docs/release-1.1.21.md) |
 | **1.1.20 Hangeul** | Keep 2D fallback boxes editable while the 3D pose preview is unavailable. | [Release notes](docs/release-1.1.20.md) |
 | **1.1.19 Hangeul** | Fix 2D fallback box dragging and live coordinate previews in the all-in-one workflow. | [Release notes](docs/release-1.1.19.md) |

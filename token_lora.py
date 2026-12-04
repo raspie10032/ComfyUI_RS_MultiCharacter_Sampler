@@ -31,13 +31,17 @@ def caption_affinity(q, k, lengths, spans, constants=None):
         raise ValueError("Token LoRA caption layout has changed.")
     heads, groups = caption_constants(q.device, q.shape[2], spans) if constants is None else constants
     keys = torch.cat([k[:, start:stop] for start, stop in spans], dim=1)
-    keys = keys.index_select(2, heads).transpose(1, 2).float().transpose(-1, -2)
+    return selected_caption_affinity(q.index_select(2, heads), keys.index_select(2, heads), groups)
+
+
+def selected_caption_affinity(q, k, groups, *, out=None):
+    keys = k.transpose(1, 2).float().transpose(-1, -2)
     scores = []
-    for chunk in q.index_select(2, heads).transpose(1, 2).split(256, dim=2):
+    for chunk in q.transpose(1, 2).split(256, dim=2):
         logits = (chunk.float() @ keys) * (1 / math.sqrt(q.shape[-1]))
         mass = (logits - logits.amax(dim=-1, keepdim=True)).exp() @ groups
         scores.append((mass / mass.sum(-1, keepdim=True).clamp_min(1e-12)).mean(1))
-    return torch.cat(scores, dim=1)
+    return torch.cat(scores, dim=1, out=out)
 
 
 def caption_spans(lengths, actual=None, *, tail=False):
@@ -267,7 +271,7 @@ class TokenRegionalLora:
                 self.restore_module(module, state)
             self.active, self.replaced = previous, previous_modules
 
-    def capture(self, q, k, grid, parent=None):
+    def capture(self, q, k, grid, parent=None, *, affinity=caption_affinity):
         state = self.active
         if state is None:
             return
@@ -284,7 +288,7 @@ class TokenRegionalLora:
                 with self.pause_malloc_graph():
                     cache[layout] = caption_constants(q.device, q.shape[2], state['spans'])
             constants = cache[layout]
-        scores = caption_affinity(q, k, state['lengths'], state['spans'], constants)
+        scores = affinity(q, k, state['lengths'], state['spans'], constants)
         key = (parent, tuple(grid))
         if key in state['scores']:
             scores = state['scores'][key].lerp(scores, .5)

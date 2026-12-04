@@ -90,6 +90,30 @@
       },
       "webp_quality": {
         "name": "WebP 품질"
+      },
+      "close_up_i2i": {
+        "name": "클로즈업 i2i",
+        "tooltip": "매칭된 얼굴마다 지정한 비율로 잘라낸 뒤 크롭 전체를 이미지 투 이미지로 다시 그립니다."
+      },
+      "close_up_width": {
+        "name": "클로즈업 너비"
+      },
+      "close_up_height": {
+        "name": "클로즈업 높이"
+      },
+      "close_up_refine_prompt": {
+        "name": "클로즈업 프롬프트 정리",
+        "tooltip": "크롭 밖의 구도와 세부 묘사를 걸러내고, 얼굴과 인물·스타일 묘사를 살립니다."
+      },
+      "auto_detector_prompt": {
+        "name": "감지 부위별 프롬프트"
+      },
+      "detector_prompt_overrides": {
+        "name": "감지 프롬프트 편집"
+      },
+      "anima_boost": {
+        "name": "Anima 부스트",
+        "tooltip": "지원하는 BF16 Anima 2B에서 보정 영역을 샘플링할 때 AdaLN과 잔차 계산을 가속합니다."
       }
     },
     "outputs": {
@@ -104,6 +128,9 @@
       },
       "3": {
         "name": "영역 보고서"
+      },
+      "4": {
+        "name": "클로즈업"
       }
     }
   },
@@ -163,6 +190,10 @@
     "display_name": "RS 멀티캐릭터 샘플러 (한글)",
     "description": "SD1.5는 실험 지원이며 캐릭터 수와 외형 분리가 불안정합니다. Anima / SD1.5 / SDXL / Krea2 / MOSS. 독립 캐릭터 프롬프트와 XY 영역을 1~10개 사용합니다. 모델별 시험 범위는 예제와 검증 문서를 확인해 주세요. 좌표는 프롬프트 영역이며 정확한 인원·자세를 보장하지 않습니다. 처리수가 많을수록 품질을 보장하지 못합니다. 자동 저장은 워크플로 없이 로컬 생성 메타데이터를 기록합니다.",
     "inputs": {
+      "anima_boost": {
+        "name": "모델 부스트",
+        "tooltip": "연결된 모델을 감지해 Anima 2B는 내장 CUDA 커널, MOSS는 지역 어텐션의 압축 마스크와 PyTorch SDPA를 사용합니다. 조건이 맞지 않으면 기본 경로를 사용합니다."
+      },
       "layout_method": {
         "name": "레이아웃 처리",
         "tooltip": "auto: MOSS 3D 포즈 어댑터가 활성화되면 네이티브 JSON, 나머지는 regional. regional: 영역별 attention 제어. moss_native: MOSS 전용 JSON. 마스크는 외곽 사각형으로 변환되며 세부 모양은 반영되지 않습니다. 영역 강도 설정은 적용하지 않습니다."
@@ -1228,6 +1259,10 @@
     "display_name": "RS 점진적 해상도 샘플러",
     "description": "큰 해상도를 더 빠르게 샘플링하는 대신 디테일을 일부 희생합니다. 낮은 시작 배율은 디테일 손실·구도 변화가 커질 수 있어 품질을 보장하지 못합니다. 기존 멀티캐릭터 프롬프트·마스크·텍스트·LoRA를 사용합니다. 1.0은 일반 생성입니다.",
     "inputs": {
+      "anima_boost": {
+        "name": "모델 부스트",
+        "tooltip": "연결된 모델을 감지해 Anima 2B는 내장 CUDA 커널, MOSS는 지역 어텐션의 압축 마스크와 PyTorch SDPA를 사용합니다. 조건이 맞지 않으면 기본 경로를 사용합니다."
+      },
       "layout_method": {
         "name": "레이아웃 처리",
         "tooltip": "regional: 영역별 attention 제어. moss_native: MOSS 전용 JSON. 마스크는 외곽 사각형으로 변환되며 세부 모양은 반영되지 않습니다. 영역 강도 설정은 적용하지 않습니다."

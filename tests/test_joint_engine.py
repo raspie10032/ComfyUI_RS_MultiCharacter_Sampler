@@ -41,6 +41,67 @@ class JointTests(unittest.TestCase):
                      record=dict(joint_calls=0,text_refiner_calls=0))
         return r
 
+    def test_moss_compact_bias_preserves_every_mask_value(self):
+        for boxes in (False, True):
+            with self.subTest(boxes=boxes):
+                r = self.make('MOSS')
+                if boxes:
+                    r.masks[0, :, 2] = 1
+                    r.state['groups'] = j.token_groups(r.masks, 2, 4, boxes=True)
+                    r.state['exclusive'] = .75
+                q = torch.zeros(1, 17, 16, dtype=torch.bfloat16)
+                dense = list(r.attention_calls(r.state, q, True, 0, 8))
+                compact = list(r.attention_calls(r.state, q, True, 0, 8, compact=True))
+                self.assertEqual(len(compact), len(dense))
+                for actual, expected in zip(compact, dense, strict=True):
+                    for a, b in zip(actual, expected, strict=True):
+                        torch.testing.assert_close(a, b, atol=0, rtol=0)
+                    bias = actual[2]
+                    if bias is not None:
+                        self.assertEqual(bias.untyped_storage().nbytes(), bias.shape[1] * bias.element_size())
+
+    def test_moss_compact_attention_rejects_a_bit_mismatch_and_reuses_the_decision(self):
+        MossAttentionBoost = importlib.import_module(pkg + '.moss_boost').MossAttentionBoost
+        audit = dict(compact_attention_calls=0, dense_fallback_calls=0,
+                     verified_layouts=0, rejected_layouts=0)
+        boost = MossAttentionBoost('cpu', audit)
+        q = torch.zeros(1, 2, 8, dtype=torch.bfloat16)
+        bias = q.new_zeros((1, 2)).expand(2, -1)
+        strides = []
+
+        def attention(q, k, v, heads, mask):
+            strides.append(mask.stride(0))
+            return torch.full_like(q, -0. if mask.stride(0) == 0 else 0.)
+
+        for _ in range(2):
+            result = boost.attention(attention, q, q, q, 1, bias)
+            self.assertTrue(torch.equal(result.view(torch.int16), q.view(torch.int16)))
+        self.assertEqual(strides, [2, 0, 2])
+        self.assertEqual(audit['rejected_layouts'], 1)
+        self.assertEqual(audit['dense_fallback_calls'], 2)
+
+    def test_moss_compact_attention_falls_back_after_a_verified_layout_stops_working(self):
+        MossAttentionBoost = importlib.import_module(pkg + '.moss_boost').MossAttentionBoost
+        audit = dict(compact_attention_calls=0, dense_fallback_calls=0,
+                     verified_layouts=0, rejected_layouts=0)
+        boost = MossAttentionBoost('cpu', audit)
+        q = torch.zeros(1, 2, 8, dtype=torch.bfloat16)
+        bias = q.new_zeros((1, 2)).expand(2, -1)
+        compact_supported = True
+
+        def attention(q, k, v, heads, mask):
+            if not compact_supported and not mask.is_contiguous():
+                raise RuntimeError('compact bias unavailable')
+            return q
+
+        self.assertIs(boost.attention(attention, q, q, q, 1, bias), q)
+        compact_supported = False
+        for _ in range(2):
+            self.assertIs(boost.attention(attention, q, q, q, 1, bias), q)
+        self.assertEqual(audit['compact_attention_calls'], 1)
+        self.assertEqual(audit['dense_fallback_calls'], 2)
+        self.assertEqual(audit['rejected_layouts'], 1)
+
     def test_matches_dense_joint_reference_for_both_token_orders_and_layouts(self):
         torch.manual_seed(49)
         for family in ('Krea2','MOSS'):

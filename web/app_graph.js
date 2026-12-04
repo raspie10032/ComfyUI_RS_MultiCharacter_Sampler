@@ -134,15 +134,25 @@ export class Workspace {
             if (method) saved[role] = {moss_method: method.value, moss_fidelity: widget(this.node(role), 'moss_fidelity')?.value ?? 1};
         }
         saved.globalEnabled = !!this.state.globalLora;
+        if (this.model?.profile === 'moss') saved.mossRegional = !!this.state.mossRegional;
         this.state.perModel[this.state.modelId] = saved;
     }
     select(model) {
         this.remember(); this.state.modelId = model.id; this.model = model;
         const saved = this.state.perModel[model.id];
+        this.state.mossRegional = model.profile === 'moss' && !!saved?.mossRegional;
         const preset = this.presets.find(p => p.id === model.preset);
         if (!preset) throw new WorkspaceError('missingPreset', {preset: model.preset});
-        for (const role of ['sampler', 'progressive']) for (const [key, value] of Object.entries(preset.settings)) setValue(this.node(role), key, value);
-        if (this.node('detail')) for (const key of ['steps','cfg','sampler_name','scheduler']) if (key in preset.settings) setValue(this.node('detail'), key, preset.settings[key]);
+        for (const role of ['sampler', 'progressive']) {
+            const sampler = this.node(role);
+            for (const [key, value] of Object.entries(preset.settings)) setValue(sampler, key, value);
+            setValue(sampler, 'anima_boost', false);
+        }
+        const detail = this.node('detail');
+        if (detail) {
+            for (const key of ['steps','cfg','sampler_name','scheduler']) if (key in preset.settings) setValue(detail, key, preset.settings[key]);
+            setValue(detail, 'anima_boost', false);
+        }
         if (!saved) {
             setValue(this.node('global_lora'), 'strength_model', 1); setValue(this.node('global_lora'), 'strength_clip', 1);
             const loras = this.node('loras');
@@ -289,7 +299,8 @@ export class Workspace {
                     widget(prompt, `character${i}_kind`)?.value !== 'text' &&
                     file && file !== 'None' && Number(widget(loras, `character${i}_lora_strength`)?.value);
             });
-        setValue(sampler, 'layout_method', mossToken || (refs.length && !snapRefPose) ? 'regional' : cap.layout);
+        const mossRegional = model.profile === 'moss' && this.state.mossRegional;
+        setValue(sampler, 'layout_method', mossRegional || mossToken || (refs.length && !snapRefPose) ? 'regional' : cap.layout);
         let image = [sampler, 0];
         if (this.state.detail) {
             const firstDetail = !this.node('detail');
