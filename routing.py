@@ -83,7 +83,8 @@ def token_groups(masks, height, width, device=None, boxes=False):
     return BoxGroups(groups, cells, (codes == 0).nonzero().flatten().to(device))
 
 
-def box_cross(q, k, v, groups, lengths, kinds, weights, character_gain, include_common, common_tokens):
+def box_cross(q, k, v, groups, lengths, kinds, weights, character_gain, include_common, common_tokens, *, attend=None):
+    attend = attend or sdpa
     offsets = [0]
     for length in lengths:
         offsets.append(offsets[-1] + length)
@@ -99,7 +100,7 @@ def box_cross(q, k, v, groups, lengths, kinds, weights, character_gain, include_
     for batch, kind in enumerate(kinds):
         qb, kb, vb = q[batch:batch+1], k[batch:batch+1], v[batch:batch+1]
         if kind == 1:
-            result[batch:batch+1] = sdpa(qb, kb[:, :lengths[0]], vb[:, :lengths[0]])
+            result[batch:batch+1] = attend(qb, kb[:, :lengths[0]], vb[:, :lengths[0]])
             continue
         if kind != 0:
             raise ValueError("Unsupported CFG condition kind")
@@ -121,7 +122,7 @@ def box_cross(q, k, v, groups, lengths, kinds, weights, character_gain, include_
                     # Share total character prior equally, independent of text length.
                     bias_parts.append(q.new_full((stop-start,), math.log(weights[1] / (len(members)*(stop-start)))))
             bias = torch.cat(bias_parts)[None, :] if weights is not None else None
-            result[batch:batch+1, indices] = sdpa(qb[:, indices], torch.cat(keys, 1), torch.cat(values, 1), bias)
+            result[batch:batch+1, indices] = attend(qb[:, indices], torch.cat(keys, 1), torch.cat(values, 1), bias)
     return result
 
 
@@ -133,7 +134,7 @@ def sdpa(q, k, v, bias=None):
     ).transpose(1, 2).flatten(2)
 
 
-def route_cross(q, k, v, groups, text_lengths, kinds, include_common=True, weights=None, common_tokens=None, character_gain=1.):
+def route_cross(q, k, v, groups, text_lengths, kinds, include_common=True, weights=None, common_tokens=None, character_gain=1., *, attend=None):
     """Positive: common text + owning character. Negative: original text only.
 
     Common text remains globally available, but is not a spatial/person slot.
@@ -147,9 +148,10 @@ def route_cross(q, k, v, groups, text_lengths, kinds, include_common=True, weigh
         raise ValueError("Text key/value layout mismatch")
     if not math.isfinite(character_gain) or not 1 <= character_gain <= 3:
         raise ValueError("Character value gain must be finite and in [1, 3]")
+    attend = attend or sdpa
     if isinstance(groups, BoxGroups):
         return box_cross(q, k, v, groups, text_lengths, kinds, weights,
-                         character_gain, include_common, common_tokens)
+                         character_gain, include_common, common_tokens, attend=attend)
     offsets = [text_lengths[0]]
     for length in text_lengths[1:]:
         offsets.append(offsets[-1] + length)
@@ -157,7 +159,7 @@ def route_cross(q, k, v, groups, text_lengths, kinds, include_common=True, weigh
     for batch, kind in enumerate(kinds):
         qb, kb, vb = q[batch:batch+1], k[batch:batch+1], v[batch:batch+1]
         if kind == 1:
-            result[batch:batch+1] = sdpa(qb, kb[:, :text_lengths[0]], vb[:, :text_lengths[0]])
+            result[batch:batch+1] = attend(qb, kb[:, :text_lengths[0]], vb[:, :text_lengths[0]])
         elif kind == 0:
             for slot, indices in enumerate(groups):
                 common_end = text_lengths[0] if include_common else 0
@@ -183,7 +185,7 @@ def route_cross(q, k, v, groups, text_lengths, kinds, include_common=True, weigh
                     # Do not approximate zero with epsilon or empty text.
                     bias[:common_end] = -torch.inf if weights[0] == 0 else math.log(weights[0] / common_end)
                     bias[common_end:] = math.log(weights[1] / text_lengths[slot+1])
-                result[batch:batch+1, indices] = sdpa(qb[:, indices], keys, values, None if bias is None else bias[None, :])
+                result[batch:batch+1, indices] = attend(qb[:, indices], keys, values, None if bias is None else bias[None, :])
         else:
             raise ValueError("Unsupported CFG condition kind")
     return result

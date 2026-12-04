@@ -192,6 +192,17 @@ class PackageTests(unittest.TestCase):
                 self.assertIn('attention-full', entries)
                 self.assertIn('attention-tail', entries)
                 self.assertEqual('attention-staged' in entries, arch == '89')
+                for variant in ('full', 'tail'):
+                    self.assertEqual(f'attention-blackwell-{variant}' in entries, arch == '120')
+                self.assertEqual({'text-tile-flags-16', 'text-tile-flags-32',
+                                  'text-attention-flash', 'text-attention-masked'} <= entries.keys(), arch == '120')
+                for batch in (1, 2):
+                    for tokens in (1849, 2809, 4096):
+                        for projection in ('tma-qk-rope', 'tma-ffn-1', 'tma-ffn-2'):
+                            name = f'{projection}-{batch}-{tokens}'
+                            self.assertEqual(name in entries, arch == '120')
+                            if name in entries:
+                                self.assertEqual(len(entries[name]['tensor_maps']), 2)
                 names = {'adaln', *entries}
                 for projection in ('linear', 'ffn_up', 'ffn_down'):
                     for adapters in range(3):

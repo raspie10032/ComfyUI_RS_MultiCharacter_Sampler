@@ -98,6 +98,8 @@ class AnimaRouting:
         finally:
             if self.attention_boost is not None:
                 self.attention_boost.clear()
+                if self.attention_boost.text_attention is not None:
+                    self.attention_boost.text_attention.clear()
             if self.token_boost is not None:
                 self.token_boost.clear()
             self.contexts = self.groups = self.process = self.part_cells = None
@@ -249,8 +251,14 @@ class AnimaRouting:
                 result = route_parts(q, k, v, self.groups, lengths, kinds, self.part_cells,
                                      len(self.groups), self.pose['strength'], weights, gain, self.pose.get('bank_ids'))
             else:
+                text_boost = self.attention_boost.text_attention if (
+                    self.attention_boost is not None and reference_q is None and token_boost is None
+                    and self.role_kv_runtime is None and self.snapref_runtime is None
+                    and not any(options.get(key) for key in ('patches', 'patches_replace', 'optimized_attention_override'))
+                ) else None
                 result = route_cross(q, k, v, self.groups, lengths, kinds,
-                                     include_common=self.mode != "cross_exclusive", weights=weights, character_gain=gain)
+                                     include_common=self.mode != "cross_exclusive", weights=weights, character_gain=gain,
+                                     attend=text_boost.attend if text_boost is not None else None)
             self.audit["cross_calls"] += 1
             record["cross_blocks"].append(transformer_options["block_index"])
             if reference_q is not None:

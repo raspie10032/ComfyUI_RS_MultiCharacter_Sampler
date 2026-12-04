@@ -16,10 +16,12 @@ BUNDLE = Path(__file__).with_name("anima_boost_kernels.zip")
 _pointer = ct.c_void_p
 _int = ct.c_int
 _uint = ct.c_uint
+_uint64 = ct.c_uint64
 _parameters = _pointer * 5
 _adaln_args = Struct("@7Qif")
 _attention_args = Struct("@6Q11i2Q")
 _projection_args = Struct("@10Q4i2Q")
+_tensor_map_args = Struct("<128sIIQQ")
 
 
 def _check(function, *arguments):
@@ -66,10 +68,11 @@ def _load_module(driver, arch, name):
 
 
 class _Kernel:
-    def __init__(self, driver, module, symbol, threads, shared):
+    def __init__(self, driver, module, symbol, threads, shared, tensor_maps=()):
         self.function = _pointer()
         self.threads = threads
         self.shared = shared
+        self.tensor_maps = tensor_maps
         self.launch = driver.cuLaunchKernel
         _check(driver.cuModuleGetFunction, ct.byref(self.function), module, symbol.encode())
         if shared > 48 * 1024:
@@ -99,6 +102,46 @@ def _load_kernel(device, arch, name):
     except Exception:
         driver.cuModuleUnload(module)
         raise
+
+
+@lru_cache(maxsize=1)
+def _encode_tensor_map():
+    encode = _driver().cuTensorMapEncodeTiled
+    encode.argtypes = [_pointer, _int, _uint, _pointer, ct.POINTER(_uint64), ct.POINTER(_uint64),
+                       ct.POINTER(_uint), ct.POINTER(_uint), _int, _int, _int, _int]
+    encode.restype = _int
+    return encode
+
+
+@lru_cache(maxsize=2048)
+def _tensor_map(pointer, rows, cols, tile_rows, tile_cols, swizzle):
+    storage = ct.create_string_buffer(128 + 63)
+    address = (ct.addressof(storage) + 63) & ~63
+    # CUDA expects the inner dimension first. The map uses BF16, no interleave
+    # or special OOB fill, and 128 B L2 promotion, as in the build compiler.
+    _check(_encode_tensor_map(), address, 9, 2, pointer,
+           (_uint64 * 2)(cols, rows), (_uint64 * 1)(2 * cols),
+           (_uint * 2)(tile_cols, tile_rows), (_uint * 2)(1, 1),
+           0, swizzle, 2, 0)
+    return _tensor_map_args.pack(ct.string_at(address, 128), rows, cols, cols, 1)
+
+
+def blackwell_tma(inputs, weight, name, output, epilogue):
+    n, k = weight.shape
+    m = inputs.numel() // k
+    with torch.cuda.device(inputs.device):
+        kernel = _load_kernel(inputs.device, "120", name)
+        input_layout, weight_layout = kernel.tensor_maps
+        # The second 128 B map starts at byte 192 due to its 64 B alignment.
+        arguments = (_tensor_map(inputs.data_ptr(), m, k, *input_layout["tile"], input_layout["swizzle"])
+                     + bytes(40)
+                     + _tensor_map(weight.data_ptr(), n, k, *weight_layout["tile"], weight_layout["swizzle"])
+                     + epilogue)
+        tile_m, _ = input_layout["tile"]
+        tile_n, _ = weight_layout["tile"]
+        grid = ((m + tile_m - 1) // tile_m * (n // tile_n), 1, 1)
+        kernel(grid, torch.cuda.current_stream(inputs.device).cuda_stream, arguments)
+    return output
 
 
 def _validate(normalize, device):
@@ -150,11 +193,10 @@ def load_adaln(device):
     return normalize
 
 
-def masked_attention(q, k, v, cells, priors, capability, *, staged=False):
+def masked_attention(q, k, v, cells, priors, capability, *, variant):
     batch, heads, tokens, width = q.shape
     output = q.new_empty((batch, tokens, heads, width))
     arch = str(capability[0] * 10 + capability[1])
-    variant = "staged" if staged else ("full" if tokens % 128 == 0 else "tail")
     kernel = _load_kernel(q.device, arch, f"attention-{variant}")
     query_tile = kernel.threads // 2
     grid = ((tokens + query_tile - 1) // query_tile, heads, batch)

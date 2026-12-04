@@ -564,14 +564,19 @@ class RSMultiCharacterSampler:
             if boost_fallback:
                 boost['fallback_reason'] = boost_fallback
             else:
-                from .anima_boost import (BOOST_KEY, COUNT_ADALN, RegionalAttentionBoost,
+                from .anima_boost import (BOOST_KEY, COUNT_ADALN, COUNT_BLACKWELL, RegionalAttentionBoost,
                                           boost_unavailable_reason, patch_anima_boost)
                 from .anima_boost_text import TEXT_KV_AUDIT
 
                 def count_adaln():
                     boost['adaln_calls'] += 1
 
+                def count_blackwell(kernel, tokens):
+                    counts = boost.setdefault(f'{kernel}_by_tokens', {})
+                    counts[tokens] = counts.get(tokens, 0) + 1
+
                 work.model_options.setdefault('transformer_options', {}).update({COUNT_ADALN: count_adaln,
+                                                                                 COUNT_BLACKWELL: count_blackwell,
                                                                                  TEXT_KV_AUDIT: lambda: boost})
                 patch_anima_boost(work, clone=False)
                 if work.get_wrappers(WrappersMP.DIFFUSION_MODEL, BOOST_KEY):

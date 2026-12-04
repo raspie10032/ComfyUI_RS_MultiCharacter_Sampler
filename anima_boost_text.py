@@ -97,44 +97,60 @@ class _TextEntry:
         self.bits = bits.clone()
         self.outputs = {}
 
-    def project(self, layer, x, project, ops):
+    def project(self, layer, x, project, ops, *, key_norm=None):
+        def compute():
+            result = project(layer, x)
+            return result if key_norm is None else key_norm(result.unflatten(-1, (16, 128)))
+
+        scale = key_norm.weight if key_norm is not None else None
+        if key_norm is not None and (
+                scale is None or getattr(key_norm, 'weight_function', None)
+                or getattr(key_norm, 'bias_function', None) or getattr(key_norm, 'weight_lowvram_function', None)
+                or getattr(key_norm, 'comfy_force_forward', False) or 'forward_comfy_cast_weights' in vars(key_norm)):
+            return compute()
+        norm_version = None if scale is None else scale._version
+        norm_key = (key_norm, norm_version, None if key_norm is None else key_norm.eps)
+
         if type(layer) not in (ops.disable_weight_init.Linear, ops.manual_cast.Linear):
-            return project(layer, x)
+            return compute()
         weight = layer.weight
         if (layer.bias is not None or weight is None
                 or (weight.device != x.device and not (weight.device.type == 'cpu' and layer.comfy_cast_weights))
                 or weight.dtype != x.dtype or layer.weight_function or layer.bias_function
                 or getattr(layer, 'weight_lowvram_function', None) or 'forward_comfy_cast_weights' in vars(layer)
                 or layer._forward_hooks or layer._forward_pre_hooks):
-            return project(layer, x)
+            return compute()
 
         binding = vars(layer).get('forward')
         adapter_key = None
         if binding is not None:
             if not isinstance(binding, partial) or len(binding.args) != 4 or binding.keywords:
-                return project(layer, x)
+                return compute()
             router = getattr(binding.func, '__self__', None)
             original, adapters, role, parent = binding.args
             if (type(router) is not TokenRegionalLora or binding.func.__func__ is not TokenRegionalLora.linear
                     or role != 'text' or getattr(original, '__func__', None) is not type(layer).forward
                     or router.active is None):
-                return project(layer, x)
+                return compute()
             state = router.active
             # Text LoRA coefficients depend on caption ownership and strength.
             # Image coefficients use the fresh query and are outside this cache.
             adapter_key = (id(router), tuple((name, id(adapter)) for name, adapter in adapters), parent,
                            state['positive'], tuple(state['lengths']), tuple(router.slots))
         elif getattr(layer, 'comfy_force_forward', False):
-            return project(layer, x)
+            return compute()
 
         version = None if weight.is_inference() else weight._version
         cached = self.outputs.get(layer)
-        if cached is not None and cached[0] is weight and cached[1:3] == (version, adapter_key):
+        if (cached is not None and cached[0] is weight and cached[1:4] == (version, adapter_key, norm_key)
+                and cached[4] is scale):
             if self.audit is not None:
                 self.audit['text_kv_hits'] = self.audit.get('text_kv_hits', 0) + 1
-            return cached[3]
-        result = project(layer, x)
-        self.outputs[layer] = (weight, version, adapter_key, result)
+                if key_norm is not None:
+                    self.audit['text_k_norm_hits'] = self.audit.get('text_k_norm_hits', 0) + 1
+            return cached[5]
+        result = compute()
+        self.outputs[layer] = (weight, version, adapter_key, norm_key, scale, result)
         if self.audit is not None:
             self.audit['text_kv_projections'] = self.audit.get('text_kv_projections', 0) + 1
         return result

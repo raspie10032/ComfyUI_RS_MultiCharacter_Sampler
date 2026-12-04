@@ -46,11 +46,17 @@ def _reduction(interleaved=False):
 
 
 @g.jit
+def _split_columns(x, ROWS: gl.constexpr):
+    return gl.split(x.reshape(ROWS, 2, 64).permute((0, 2, 1)))
+
+
+@g.jit
 def _masked_attention(
     Q, K, V, Cells, Priors, Out,
     N, QB, QH, QS, KB, KH, KS, VB, VH, VS, PS,
     H: gl.constexpr, SCALE: gl.constexpr, WARPS: gl.constexpr, FULL_TILE: gl.constexpr,
     WARP_BASES: gl.constexpr, REDUCTION: gl.constexpr, CONSTRAINTS: gl.constexpr,
+    SPLIT_OPERANDS: gl.constexpr,
 ):
     tile, head, batch = gl.program_id(0), gl.program_id(1), gl.program_id(2)
     width: gl.constexpr = 128
@@ -68,14 +74,22 @@ def _masked_attention(
     query_row = tile * rows + gl.arange(0, rows, layout=gl.SliceLayout(1, image))
     query_depth = gl.arange(0, width, layout=gl.SliceLayout(0, image))
     key_column = gl.arange(0, width, layout=gl.SliceLayout(0, key))
-    key_depth = gl.arange(0, width, layout=gl.SliceLayout(1, key))
-    value_row = gl.arange(0, width, layout=gl.SliceLayout(1, image))
+    operand_width: gl.constexpr = 64 if SPLIT_OPERANDS else width
+    key_depth = gl.arange(0, operand_width, layout=gl.SliceLayout(1, key))
+    value_row = gl.arange(0, operand_width, layout=gl.SliceLayout(1, image))
     prior_row = tile * rows + gl.arange(0, rows, layout=gl.SliceLayout(1, ordered))
     prior_column = gl.arange(0, width, layout=gl.SliceLayout(0, ordered))
-    cell = gl.load(Cells + prior_row, prior_row < N, 0)
-    q = gl.load(Q + batch * QB + head * QH + query_row[:, None] * QS + query_depth[None, :],
-                query_row[:, None] < N, 0)
-    q = gl.convert_layout(q, dot_a)
+    query_ptr = Q + batch * QB + head * QH + query_row[:, None] * QS + query_depth[None, :]
+    if SPLIT_OPERANDS and FULL_TILE:
+        cell = gl.load(Cells + prior_row)
+        q = gl.load(query_ptr)
+    else:
+        cell = gl.load(Cells + prior_row, prior_row < N, 0)
+        q = gl.load(query_ptr, query_row[:, None] < N, 0)
+    if SPLIT_OPERANDS:
+        query_parts = _split_columns(gl.convert_layout(q, ordered), rows)
+    else:
+        q = gl.convert_layout(q, dot_a)
     key_ptr = K + batch * KB + head * KH + key_column[None, :] * KS + key_depth[:, None]
     value_ptr = V + batch * VB + head * VH + value_row[:, None] * VS + query_depth[None, :]
     previous_max = gl.full((rows,), float('-inf'), gl.float32, gl.SliceLayout(1, ordered))
@@ -85,12 +99,26 @@ def _masked_attention(
 
     for tile_start in range(gl.cdiv(N, width)):
         start = tile_start * width
-        k = gl.load(key_ptr + start * KS, (key_column[None, :] + start) < N, 0)
-        if not FULL_TILE:
-            value = gl.load(value_ptr + start * VS, (value_row[:, None] + start) < N, 0)
-        scores = mma_v2(q, gl.convert_layout(k, dot_b), zeros)
-        prior = gl.load(Priors + cell[:, None] * PS + prior_column[None, :] + start,
-                        (prior_column[None, :] + start) < N, float('-inf'))
+        key_mask = key_column[None, :] + start < N
+        if SPLIT_OPERANDS:
+            # The score tile still covers 128 keys. Slice only the contraction axis
+            # so fewer BF16 operands stay live during each tensor-core operation.
+            scores = zeros
+            for part in gl.static_range(2):
+                ptr = key_ptr + start * KS + part * operand_width
+                k = gl.load(ptr) if FULL_TILE else gl.load(ptr, key_mask, 0)
+                scores = mma_v2(gl.convert_layout(query_parts[part], dot_a),
+                                gl.convert_layout(k, dot_b), scores)
+        else:
+            k = gl.load(key_ptr + start * KS, key_mask, 0)
+            if not FULL_TILE:
+                value = gl.load(value_ptr + start * VS, value_row[:, None] + start < N, 0)
+            scores = mma_v2(q, gl.convert_layout(k, dot_b), zeros)
+        prior_ptr = Priors + cell[:, None] * PS + prior_column[None, :] + start
+        if SPLIT_OPERANDS and FULL_TILE:
+            prior = gl.load(prior_ptr)
+        else:
+            prior = gl.load(prior_ptr, prior_column[None, :] + start < N, float('-inf'))
         scores = (gl.convert_layout(scores, ordered) * SCALE + prior.to(gl.float32)) * 1.4426950408889634
         maximum = gl.maximum(previous_max, gl.max(scores, 1))
         working_max = gl.where(maximum == float('-inf'), 0., maximum)
@@ -105,10 +133,20 @@ def _masked_attention(
         first = gl.full((rows, 1), 0, gl.int32, row_layout)
         denominator = gl.convert_layout(gl.gather(reduced, first, 1).reshape(rows), gl.SliceLayout(1, ordered))
         numerator *= gl.convert_layout(factor, gl.SliceLayout(1, mma))[:, None]
-        if FULL_TILE:
-            value = gl.load(value_ptr + start * VS)
-        numerator = mma_v2(gl.convert_layout(weights.to(gl.bfloat16), dot_a),
-                           gl.convert_layout(value, dot_b), numerator)
+        weights_bf16 = weights.to(gl.bfloat16)
+        if SPLIT_OPERANDS:
+            probabilities = _split_columns(weights_bf16, rows)
+            for part in gl.static_range(2):
+                value_start = start + part * operand_width
+                ptr = value_ptr + value_start * VS
+                value = gl.load(ptr) if FULL_TILE else gl.load(ptr, value_row[:, None] + value_start < N, 0)
+                numerator = mma_v2(gl.convert_layout(probabilities[part], dot_a),
+                                   gl.convert_layout(value, dot_b), numerator)
+        else:
+            if FULL_TILE:
+                value = gl.load(value_ptr + start * VS)
+            numerator = mma_v2(gl.convert_layout(weights_bf16, dot_a),
+                               gl.convert_layout(value, dot_b), numerator)
         previous_max = maximum
 
     inverse = gl.div_rn(1., gl.where(denominator == 0., 1., denominator))
