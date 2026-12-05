@@ -182,3 +182,7 @@ The ComfyUI source credits NVIDIA Cosmos Predict2. [ComfyUI Predict2](https://gi
 
 The packaged CUDA images are compiled from the RS kernel sources in
 `tools/anima_boost/` using NVIDIA NVRTC and Triton at build time.
+
+## MOSS Boost CUDA kernels
+
+The AdaLN and SiTU kernels in `tools/moss_boost/` adapt NVIDIA CUDA device primitives from [Comfy Org's comfy-kitchen 0.2.41](https://github.com/Comfy-Org/comfy-kitchen). The modified sources retain their Apache-2.0 headers. The Apache-2.0 terms are reproduced in [the bundled license text](ANIMA-IP-ADAPTER-LICENSE). The build combines MOSS's RMS modulation or SiTU with the existing ConvRot transform and INT8 quantization. Other MOSS Torch operations use the installed ComfyUI runtime.

@@ -148,7 +148,9 @@ class JointRouting:
         kind, = options['cond_or_uncond']
         lengths = tuple(self.state['lengths']) if self.state is not None else ()
         branch = (kind, lengths, patcher.patches_uuid)
-        return reuse_text(executor.class_obj, self.family, self.text_cache, branch, self.audit)
+        boost = self.moss_boost is not None and self.moss_boost.active
+        return reuse_text(executor.class_obj, self.family, self.text_cache, branch, self.audit,
+                          relax_moss_pe_layout=boost, cache_moss_rope=boost)
 
     def krea_forward(self, executor, x, timesteps, context, attention_mask=None,
                      ref_latents=None, transformer_options=None, **kwargs):
@@ -195,7 +197,10 @@ class JointRouting:
             ref_latents = kwargs.get('ref_latents')
             if (ref_latents is not None and len(ref_latents)) or kwargs.get('ref_kv') is not None:
                 return executor(xb, tb, cb, options, **kwargs)
-            with self.native_text_scope(executor, options):
+            boost = self.moss_boost
+            scope = nullcontext() if boost is None else boost.forward_scope(
+                self, executor.class_obj, xb, options)
+            with scope, self.native_text_scope(executor, options):
                 return executor(xb, tb, cb, options, **kwargs)
         return self.forward(invoke, x, timesteps, context, transformer_options, x.shape[-2:], executor.class_obj)
 
@@ -270,6 +275,11 @@ class JointRouting:
     def attention(self, original, q, k, v, heads, mask=None, **kwargs):
         state = self.state
         if state is None:
+            boost = self.moss_boost
+            if boost is not None and boost.active and mask is None and boost.supports(original, q):
+                candidate = boost.kernel_attention(original, q, k, v, heads, None, **kwargs)
+                if candidate is not None:
+                    return candidate
             return original(q, k, v, heads, mask=mask, **kwargs)
         options = kwargs.get('transformer_options', {})
         pre_shaped = kwargs.get('skip_reshape', False)
@@ -300,9 +310,11 @@ class JointRouting:
         if mask is not None:
             raise ValueError('An additional attention mask cannot be combined with joint regional routing.')
         if joint and self.family == "MOSS":
-            q, k = [moss_caption_positions(t, heads, state['lengths'], total_image, pre_shaped,
-                        table_cache=state.get('rotary_tables'), pause_malloc_graph=self.pause_malloc_graph)
-                    for t in (q, k)]
+            already_rotated = state.pop("moss_rotated_qk", None)
+            if already_rotated is None or (q is not already_rotated[0] or k is not already_rotated[1]):
+                q, k = [moss_caption_positions(t, heads, state['lengths'], total_image, pre_shaped,
+                            table_cache=state.get('rotary_tables'), pause_malloc_graph=self.pause_malloc_graph)
+                        for t in (q, k)]
             state["record"]["moss_text_positions"] = "independent_caption_tail_aligned"
         text_start = total_image if joint and self.family in ('MOSS', 'FLUX3') else 0
         image_start = 0 if self.family in ('MOSS', 'FLUX3') else total_text
@@ -340,6 +352,7 @@ class JointRouting:
         if calls is None:
             calls = self.attention_calls(state, q, joint, image_start, text_start, compact)
 
+        shared_keys = shared_kv = None
         for queries, keys, bias, values_gain in calls:
             for ref in redux:
                 caption=text[ref['slot']+1]
@@ -349,22 +362,31 @@ class JointRouting:
                 if bias is None:bias=q.new_zeros((1,len(keys)))
                 else:bias=bias.clone()
                 bias[:,selected]+=math.log(ref['strength']*max(1,len(caption)-nr)/nr)
-            values = v.index_select(seq_dim, keys)
-            if values_gain is not None:
-                shape = [1]*values.ndim
-                shape[seq_dim] = len(keys)
-                gain = values_gain.reshape(shape)
-                if plans is not None and values.dtype == gain.dtype:
-                    # index_select owns this buffer. Multiply every value to
-                    # preserve the original handling of all bit patterns.
-                    values.mul_(gain)
-                else:
-                    values = values * gain
-            route_q, route_k = q.index_select(seq_dim, queries), k.index_select(seq_dim, keys)
-            if compact and bias is not None and bias.stride(0) == 0:
-                result = boost.attention(original, route_q, route_k, values, heads, bias, **kwargs)
+            route_q = q.index_select(seq_dim, queries)
+            if keys is shared_keys:
+                route_k, values = shared_kv
+                boost.count("shared_kv_calls")
             else:
-                result = original(route_q, route_k, values, heads, mask=bias, **kwargs)
+                route_k = k.index_select(seq_dim, keys)
+                values = v.index_select(seq_dim, keys)
+                if values_gain is not None:
+                    shape = [1]*values.ndim
+                    shape[seq_dim] = len(keys)
+                    gain = values_gain.reshape(shape)
+                    if plans is not None and values.dtype == gain.dtype:
+                        # index_select owns the entire buffer.
+                        values.mul_(gain)
+                    else:
+                        values = values * gain
+                if compact and boost.active and shared_keys is None and isinstance(groups, BoxGroups):
+                    shared_keys, shared_kv = keys, (route_k, values)
+            result = (boost.kernel_attention(original, route_q, route_k, values, heads, bias, **kwargs)
+                      if compact else None)
+            if result is None:
+                if compact and bias is not None and bias.stride(0) == 0:
+                    result = boost.attention(original, route_q, route_k, values, heads, bias, **kwargs)
+                else:
+                    result = original(route_q, route_k, values, heads, mask=bias, **kwargs)
             out.index_copy_(out_dim, queries, result)
         if joint:
             state['record']['joint_calls'] += 1
@@ -394,14 +416,15 @@ class JointRouting:
         total_image = state['image_tokens']
         images = torch.arange(image_start, image_start+total_image, device=q.device)
         image_groups = [g+image_start for g in state['groups']]
-        yield text[0], torch.cat((text[0], images)), None, None
+        common_keys = torch.cat((text[0], images))
+        yield text[0], common_keys, None, None
         if isinstance(state['groups'], BoxGroups):
             groups = state['groups']
             for slot, own_images in enumerate(image_groups):
                 yield text[slot+1], torch.cat((text[slot+1], own_images)), None, None
             for members, queries in groups.cells:
                 if not members:
-                    yield queries+image_start, torch.cat((text[0], images)), None, None
+                    yield queries+image_start, common_keys, None, None
                     continue
                 captions = [text[i+1] for i in members]
                 keys = torch.cat((text[0], *captions, images))

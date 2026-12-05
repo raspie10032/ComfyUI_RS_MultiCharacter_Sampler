@@ -102,6 +102,35 @@ class JointTests(unittest.TestCase):
         self.assertEqual(audit['dense_fallback_calls'], 2)
         self.assertEqual(audit['rejected_layouts'], 1)
 
+    def test_moss_packaged_attention_rejects_and_reuses_a_layout_check(self):
+        module = importlib.import_module(pkg + '.moss_boost')
+        boost = module.MossAttentionBoost('cpu', {})
+        boost.active = True
+        q = torch.zeros(1, 2, 4, dtype=torch.bfloat16)
+        mask = q.new_zeros((1, 2)).expand(2, -1)
+        launches = []
+        calls = []
+
+        def launch(q, k, v, heads, mask):
+            launches.append(mask.stride())
+            return torch.full_like(q, -0.)
+
+        def native(q, k, v, heads, mask):
+            calls.append(mask.stride())
+            return q
+
+        target = pkg + '.moss_boost_attention'
+        kernels = SimpleNamespace(masked_attention=launch)
+        parent = sys.modules[pkg]
+        with patch.dict(sys.modules, {target: kernels}), patch.object(
+            parent, 'moss_boost_attention', kernels, create=True,
+        ):
+            self.assertIs(boost.kernel_attention(native, q, q, q, 1, mask), q)
+            self.assertIsNone(boost.kernel_attention(native, q, q, q, 1, mask))
+        self.assertEqual(launches, [(0, 1)])
+        self.assertEqual(calls, [(2, 1)])
+        self.assertEqual(boost.audit['kernel_checks_failed'], 1)
+
     def test_matches_dense_joint_reference_for_both_token_orders_and_layouts(self):
         torch.manual_seed(49)
         for family in ('Krea2','MOSS'):

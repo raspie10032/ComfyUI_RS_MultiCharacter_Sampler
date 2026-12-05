@@ -4,7 +4,7 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.23 한글](docs/release-1.1.23.md)**은 일반·프로그레시브 샘플러의 모델 부스트에 Blackwell용 Anima 가속 커널을 추가합니다.
+**[1.1.24 한글](docs/release-1.1.24.md)**은 MOSS Image INT8 ConvRot의 일반·프로그레시브 영역별 샘플링에 내장 CUDA 커널을 추가합니다.
 
 ## 워크플로 다운로드
 
@@ -139,7 +139,7 @@ RTX 20~50 시리즈에서 스위치를 켤 수 있습니다. **GPU·드라이버
 
 SM 12.0에서는 Q·K 투영에 RMSNorm과 RoPE를, FFN 투영에 GELU와 잔차 갱신을 합친 커널을 포함합니다. 이미지 토큰 1,849·2,809·4,096개와 CFG 배치 1·2를 지원합니다. 영역 텍스트 어텐션에서는 조건을 만족하는 빈 K·V 타일을 건너뜁니다. 각 경로의 첫 출력을 기존 구현과 비트 단위로 비교하고, 차이가 나면 기존 경로로 돌아갑니다.
 
-**MOSS-Image**는 각 영역의 마스크를 한 행만 저장하고 기존 PyTorch SDPA에 전달합니다. 하드웨어 BF16을 지원하는 NVIDIA CUDA(SM 8.0 이상)와 RS 지역 레이아웃이 필요합니다. 첫 호출의 출력을 일반 마스크와 비트 단위로 비교하고, 일치한 텐서 배치에 적용합니다. RS Workspace에서 MOSS 기본 배치를 쓰고 있다면 생성 설정에서 **RS 영역별 배치 사용**을 켜면 됩니다. 네이티브 레이아웃과 활성 참조·포즈 제어는 기본 경로를 사용합니다. 실제 적용 여부와 폴백은 `generation_info`의 `routing_audit.moss_boost`에 표시됩니다.
+**MOSS-Image**는 내장 어텐션·ConvRot 투영 커널과 comfy-kitchen의 잔차 갱신 융합으로 RS 영역별 샘플링을 가속합니다. 새 경로의 조건은 Linux, NVIDIA CUDA SM 8.9 또는 12.0, ComfyUI의 PyTorch SDPA, BF16 활성값을 쓰는 MOSS Image INT8 ConvRot입니다. 검증 기준은 ComfyUI 0.46.0과 comfy-kitchen 0.2.41입니다. RS Workspace에서 **RS 영역별 배치 사용**과 **모델 부스트**를 켜면 일반·프로그레시브 샘플링에서 첫 비트 비교를 통과한 커널이 적용됩니다. 하드웨어 BF16(SM 8.0 이상)을 지원하는 다른 NVIDIA GPU에는 기존 압축 마스크 가속이 적용됩니다. 네이티브 배치와 활성 참조·포즈 제어는 기본 경로를 사용합니다. 실제 실행은 `generation_info`의 `routing_audit.moss_boost`에서 확인할 수 있습니다.
 
 Anima 부스트는 한 번의 샘플링 안에서 텍스트 조건과 가중치가 같은 K/V 투영을 재사용합니다. 생성은 `generation_info`, 디테일러는 영역 보고서에 재사용 횟수를 기록합니다.
 

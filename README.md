@@ -4,7 +4,7 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.23 Hangeul](docs/release-1.1.23.md)** adds faster Blackwell Anima kernels to Model Boost for regular and progressive sampling.
+**[1.1.24 Hangeul](docs/release-1.1.24.md)** adds bundled CUDA kernels for MOSS Image INT8 ConvRot in regular and progressive regional sampling.
 
 ## Download a workflow
 
@@ -135,7 +135,7 @@ The Anima kernels fuse AdaLN and residual updates for compatible BF16 checkpoint
 
 On SM 12.0, the bundled Anima kernels also fuse Q/K projection with RMSNorm and RoPE, and FFN projection with GELU or the residual update. These kernels support 1,849, 2,809 and 4,096 image tokens with one or two CFG rows. Eligible regional text attention can skip empty K/V tiles. Each new path checks its first output against the existing implementation and falls back when the check fails.
 
-**MOSS-Image** stores one bias row per region and feeds it to the existing PyTorch SDPA kernel. This boost requires NVIDIA CUDA with hardware BF16 (SM 8.0 or newer) and an RS regional layout. Each tensor layout must pass a bitwise check against the dense bias on its first call. If the Workspace is using MOSS native layout, enable **Use RS regional layout** in Settings. Native layout and active references or pose controls use the standard path. `generation_info` records compact attention calls and fallbacks in `routing_audit.moss_boost`.
+**MOSS-Image** accelerates RS regional sampling with bundled attention and ConvRot projection kernels, plus fused residual updates from comfy-kitchen. The new path requires Linux, an NVIDIA CUDA GPU with SM 8.9 or 12.0, CUDA-enabled PyTorch with ComfyUI's PyTorch SDPA, and MOSS Image INT8 ConvRot with BF16 activations. ComfyUI 0.46.0 and comfy-kitchen 0.2.41 are the verified baseline. In RS Workspace, enable **Use RS regional layout** and **Model Boost**. Regular and progressive sampling use the available kernels after their first bitwise comparison. Existing compact-mask acceleration is available on other NVIDIA GPUs with hardware BF16 (SM 8.0+). Native layout and active references or pose controls use the standard path. Check `routing_audit.moss_boost` in `generation_info` for actual execution.
 
 Anima Boost reuses text K/V projections within a sampling run while the conditioning and projection weights match. RS records reuse in `generation_info` or the detailer's `region_report`.
 
