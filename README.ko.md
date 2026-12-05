@@ -4,7 +4,7 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.24 한글](docs/release-1.1.24.md)**은 MOSS Image INT8 ConvRot의 일반·프로그레시브 영역별 샘플링에 내장 CUDA 커널을 추가합니다.
+**[1.1.25 한글](docs/release-1.1.25.md)**은 Krea 2 모델 부스트를 추가하고 64비트 Windows에서도 번들 부스트 커널을 로드합니다.
 
 ## 워크플로 다운로드
 
@@ -138,6 +138,8 @@ RTX 20~50 시리즈에서 스위치를 켤 수 있습니다. **GPU·드라이버
 너비 2048인 블록을 28·40·52개 갖는 호환 BF16 Anima의 AdaLN·잔차 계산을 융합합니다. 영역 셀프 어텐션은 SM 8.6·8.9에서 이미지 토큰 3,072–6,144개, SM 12.0에서 1,849개 또는 2,204–6,144개에 시도하며 텐서 배치별 첫 출력을 PyTorch와 비트 단위로 비교합니다. 조건을 만족하는 Token LoRA에서는 이미지 Q/K/V·출력 투영과 FFN의 두 투영을 융합하고, 캡션 점수는 CUDA Graph로 계산합니다. 투영 융합은 이미지 토큰 3,072–4,608개(16의 배수), 양성 CFG 행 1개, rank 32 가산 LoRA 최대 2개를 지원합니다. 실행된 커널은 `generation_info`에 표시합니다. 미지원 환경, 활성 이미지 참조·포즈 제어, 동적 모델의 정밀 LoRA는 기본 경로를 사용합니다.
 
 SM 12.0에서는 Q·K 투영에 RMSNorm과 RoPE를, FFN 투영에 GELU와 잔차 갱신을 합친 커널을 포함합니다. 이미지 토큰 1,849·2,809·4,096개와 CFG 배치 1·2를 지원합니다. 영역 텍스트 어텐션에서는 조건을 만족하는 빈 K·V 타일을 건너뜁니다. 각 경로의 첫 출력을 기존 구현과 비트 단위로 비교하고, 차이가 나면 기존 경로로 돌아갑니다.
+
+**Krea 2**는 호환 ComfyUI Krea 2 구현과 BF16 활성값을 사용하는 NVIDIA SM 8.9·12.0에서 일반·프로그레시브 영역별 샘플링을 가속합니다. 조건에 따라 FP8 투영 입력 재사용과 RMSNorm·RoPE·활성화 융합 CUDA 커널을 적용합니다. **모델 부스트**를 켜고 `generation_info`의 `routing_audit.krea_boost`를 확인하세요. 활성 참조·포즈 제어와 미지원 훅은 기본 경로를 사용합니다. [최소 조건과 실생성 비교](docs/release-1.1.25.md)
 
 **MOSS-Image**는 내장 어텐션·ConvRot 투영 커널과 comfy-kitchen의 잔차 갱신 융합으로 RS 영역별 샘플링을 가속합니다. 커널 경로의 조건은 64비트 Linux 또는 Windows, NVIDIA CUDA SM 8.9 또는 12.0, ComfyUI의 PyTorch SDPA, BF16 활성값을 쓰는 MOSS Image INT8 ConvRot입니다. Linux 검증 환경은 ComfyUI 0.46.0과 comfy-kitchen 0.2.41입니다. Windows GPU 실동작은 아직 미검증입니다. RS Workspace에서 **RS 영역별 배치 사용**과 **모델 부스트**를 켜면 일반·프로그레시브 샘플링에서 첫 비트 비교를 통과한 커널이 적용됩니다. 하드웨어 BF16(SM 8.0 이상)을 지원하는 다른 NVIDIA GPU에는 기존 압축 마스크 가속이 적용됩니다. 네이티브 배치와 활성 참조·포즈 제어는 기본 경로를 사용합니다. 실제 실행은 `generation_info`의 `routing_audit.moss_boost`에서 확인할 수 있습니다.
 

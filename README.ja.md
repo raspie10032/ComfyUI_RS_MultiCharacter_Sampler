@@ -4,7 +4,7 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.24 Hangeul](docs/release-1.1.24.md)** では MOSS Image INT8 ConvRot の通常・プログレッシブ領域別サンプリング向け CUDA カーネルを同梱しました。
+**[1.1.25 Hangeul](docs/release-1.1.25.md)** では Krea 2 のモデル高速化を追加し、64 ビット版 Windows でも同梱カーネルを読み込めるようにしました。
 
 ## ワークフローのダウンロード
 

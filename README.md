@@ -4,7 +4,7 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.24 Hangeul](docs/release-1.1.24.md)** adds bundled CUDA kernels for MOSS Image INT8 ConvRot in regular and progressive regional sampling.
+**[1.1.25 Hangeul](docs/release-1.1.25.md)** adds Krea 2 Model Boost and allows bundled boost kernels to load on 64-bit Windows.
 
 ## Download a workflow
 
@@ -134,6 +134,8 @@ The switch is available on RTX 20–50. **Acceleration may be unavailable on you
 The Anima kernels fuse AdaLN and residual updates for compatible BF16 checkpoints with 28, 40 or 52 blocks of width 2048. Regional self-attention tries 3,072–6,144 image tokens on SM 8.6/8.9 and 1,849 or 2,204–6,144 on SM 12.0. Its first output for each tensor layout is checked against PyTorch efficient SDPA. Eligible Token LoRA workflows also fuse image Q/K/V, output and FFN projections and replay caption affinity using a CUDA Graph. Projection fusion supports 3,072–4,608 image tokens in multiples of 16, with up to two rank-32 additive LoRAs and one positive CFG row. `generation_info` records which kernels ran. Unsupported configurations, active image references or pose control, and dynamic Precision LoRA use the standard path.
 
 On SM 12.0, the bundled Anima kernels also fuse Q/K projection with RMSNorm and RoPE, and FFN projection with GELU or the residual update. These kernels support 1,849, 2,809 and 4,096 image tokens with one or two CFG rows. Eligible regional text attention can skip empty K/V tiles. Each new path checks its first output against the existing implementation and falls back when the check fails.
+
+**Krea 2** speeds up regular and progressive RS regional sampling on NVIDIA SM 8.9 and 12.0 with compatible ComfyUI Krea 2 code and BF16 activations. Supported model setups can reuse FP8 projection inputs and use fused RMSNorm, RoPE and pointwise CUDA kernels. Enable **Model Boost** and check `routing_audit.krea_boost` in `generation_info`. Active references, pose controls and unsupported hooks use the standard path. [Minimum requirements and paired benchmarks](docs/release-1.1.25.md)
 
 **MOSS-Image** accelerates RS regional sampling with bundled attention and ConvRot projection kernels, plus fused residual updates from comfy-kitchen. The kernel path requires 64-bit Linux or Windows, an NVIDIA CUDA GPU with SM 8.9 or 12.0, CUDA-enabled PyTorch with ComfyUI's PyTorch SDPA, and MOSS Image INT8 ConvRot with BF16 activations. ComfyUI 0.46.0 and comfy-kitchen 0.2.41 are the verified baseline on Linux. Windows GPU execution is unverified. In RS Workspace, enable **Use RS regional layout** and **Model Boost**. Regular and progressive sampling use the available kernels after their first bitwise comparison. Existing compact-mask acceleration is available on other NVIDIA GPUs with hardware BF16 (SM 8.0+). Native layout and active references or pose controls use the standard path. Check `routing_audit.moss_boost` in `generation_info` for actual execution.
 
