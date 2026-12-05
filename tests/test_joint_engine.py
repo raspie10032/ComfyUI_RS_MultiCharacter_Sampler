@@ -41,6 +41,37 @@ class JointTests(unittest.TestCase):
                      record=dict(joint_calls=0,text_refiner_calls=0))
         return r
 
+    def test_krea_boost_rejects_signed_zero_mismatch_and_uses_native_afterward(self):
+        boost_class = importlib.import_module(pkg + '.krea2_boost').KreaBoost
+        audit = {}
+        boost = boost_class('cpu', audit)
+        self.assertIn('NVIDIA CUDA', audit['fallback_reason'])
+        native = lambda: torch.zeros(1, dtype=torch.bfloat16)
+        calls = []
+
+        def candidate():
+            calls.append(True)
+            return torch.full((1,), -0.0, dtype=torch.bfloat16)
+
+        for _ in range(2):
+            output = boost._try('norm', (1,), native, candidate)
+            self.assertTrue(torch.equal(output.view(torch.int16), native().view(torch.int16)))
+        self.assertEqual(calls, [True])
+        self.assertEqual(audit['bit_checks_failed'], 1)
+
+    def test_krea_boost_falls_back_when_a_kernel_cannot_load(self):
+        boost_class = importlib.import_module(pkg + '.krea2_boost').KreaBoost
+        audit = {}
+        boost = boost_class('cpu', audit)
+        expected = torch.zeros(1, dtype=torch.bfloat16)
+
+        def missing_kernel():
+            raise RuntimeError('CUDA driver load failed')
+
+        self.assertIs(boost._try('norm', (1,), lambda: expected, missing_kernel), expected)
+        self.assertEqual(audit['kernel_fallback_reason'], 'CUDA driver load failed')
+        self.assertFalse(boost.verified['norm', (1,)])
+
     def test_moss_compact_bias_preserves_every_mask_value(self):
         for boxes in (False, True):
             with self.subTest(boxes=boxes):

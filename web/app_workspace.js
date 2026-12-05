@@ -228,7 +228,7 @@ function render() {
         fields(sample, box, primary);
         const profile = workspace.model?.profile;
         if (profile === 'moss') toggle('mossRegional', t('mossRegional'), box);
-        if (['anima', 'moss'].includes(profile) && widget(sample, 'anima_boost')) {
+        if (['anima', 'krea2', 'moss'].includes(profile) && widget(sample, 'anima_boost')) {
             field(sample, 'anima_boost', box, t('modelBoost'));
             el('p', t('modelBoostWarning'), box, 'rs-app-hint');
         }

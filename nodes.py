@@ -587,6 +587,16 @@ class RSMultiCharacterSampler:
                         routing.token_boost = TokenBoost(token_lora, routing.attention_boost.capability, boost)
                 else:
                     boost['fallback_reason'] = boost_unavailable_reason(work.load_device)
+        elif anima_boost and family == 'Krea2':
+            from .krea2_boost import KreaBoost
+
+            boost = audit['krea_boost'] = {}
+            if routing is None:
+                boost['fallback_reason'] = 'requires regional layout'
+            elif refs or routing.reference_latents or pose_control or routing.pose_runtime is not None:
+                boost['fallback_reason'] = 'reference or pose control is active'
+            else:
+                routing.krea_boost = KreaBoost(work.load_device, boost)
         elif anima_boost and family == 'MOSS':
             from .moss_boost import MossAttentionBoost
 
@@ -632,6 +642,13 @@ class RSMultiCharacterSampler:
                       ('ffn_up_calls', 'FFN up'), ('ffn_down_calls', 'FFN down'), ('affinity_calls', 'caption CUDA Graph'),
                       ('text_kv_hits', 'text K/V reuse')) if boost.get(key)]
             ui['text'].append('Anima Boost: ' + (' + '.join(stages) if stages else
+                              'standard path · ' + boost.get('fallback_reason', 'kernel unavailable for this run')))
+        elif anima_boost and family == 'Krea2':
+            stages = [label for key, label in (('norm_affine_calls', 'RMSNorm'), ('norm_rope_calls', 'Q/K RoPE'),
+                      ('shared_fp8_calls', 'FP8 input reuse'), ('gqa_calls', 'grouped attention'),
+                      ('swiglu_calls', 'SwiGLU'), ('attention_gate_calls', 'attention gate'),
+                      ('residual_calls', 'gated residual'), ('rope_cache_hits', 'RoPE reuse')) if boost.get(key)]
+            ui['text'].append('Krea 2 Boost: ' + (' + '.join(stages) if stages else
                               'standard path · ' + boost.get('fallback_reason', 'kernel unavailable for this run')))
         elif anima_boost and family == 'MOSS':
             stages = 'compact regional PyTorch SDPA' if boost['compact_attention_calls'] else 'standard path'

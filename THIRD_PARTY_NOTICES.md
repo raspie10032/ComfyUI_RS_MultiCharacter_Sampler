@@ -186,3 +186,7 @@ The packaged CUDA images are compiled from the RS kernel sources in
 ## MOSS Boost CUDA kernels
 
 The AdaLN and SiTU kernels in `tools/moss_boost/` adapt NVIDIA CUDA device primitives from [Comfy Org's comfy-kitchen 0.2.41](https://github.com/Comfy-Org/comfy-kitchen). The modified sources retain their Apache-2.0 headers. The Apache-2.0 terms are reproduced in [the bundled license text](ANIMA-IP-ADAPTER-LICENSE). The build combines MOSS's RMS modulation or SiTU with the existing ConvRot transform and INT8 quantization. Other MOSS Torch operations use the installed ComfyUI runtime.
+
+## Krea 2 Boost
+
+The optional Krea 2 forward paths follow the ComfyUI Krea 2 model and mixed-precision linear implementations. The original model and runtime are credited to Krea and ComfyUI contributors. The package includes CUDA source and cubins built using NVIDIA nvcc. [ComfyUI Krea 2 model](https://github.com/Comfy-Org/ComfyUI/blob/a277b5bf213e8a44fa34817b7770b54f86ef4cea/comfy/ldm/krea2/model.py) · [ComfyUI mixed-precision operators](https://github.com/Comfy-Org/ComfyUI/blob/a277b5bf213e8a44fa34817b7770b54f86ef4cea/comfy/ops.py)

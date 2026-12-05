@@ -83,6 +83,7 @@ class JointRouting:
         self.grid_groups = self.text_cache = None
         self.pause_malloc_graph = nullcontext
         self.moss_boost = None
+        self.krea_boost = None
 
     def install(self, work):
         from comfy.patcher_extension import WrappersMP
@@ -125,6 +126,8 @@ class JointRouting:
             self.pose_kv.clear()
             if self.moss_boost is not None:
                 self.moss_boost.layouts.clear()
+            if self.krea_boost is not None:
+                self.krea_boost.geometry.clear()
             if self.family in ('Krea2', 'MOSS'):
                 self.grid_groups = self.text_cache = None
 
@@ -179,7 +182,9 @@ class JointRouting:
                 return krea2_edit_forward(self.reference_dm, xb, tb, cb, refs, options,
                     ref_native=True, pos_mode='stride1', ref_position='beside (right of target)',
                     ref_position_a='beside (right of target)')
-            with self.native_text_scope(executor, options):
+            boost = self.krea_boost
+            scope = nullcontext() if boost is None else boost.forward_scope(self, executor.class_obj, xb, options)
+            with scope, self.native_text_scope(executor, options):
                 return executor(xb, tb, cb, None, None, options, **kwargs)
         return self.forward(invoke, x, timesteps, context, transformer_options,
                             ((x.shape[-2]+patch-1)//patch, (x.shape[-1]+patch-1)//patch), executor.class_obj)
@@ -318,13 +323,19 @@ class JointRouting:
             state["record"]["moss_text_positions"] = "independent_caption_tail_aligned"
         text_start = total_image if joint and self.family in ('MOSS', 'FLUX3') else 0
         image_start = 0 if self.family in ('MOSS', 'FLUX3') else total_text
+        grouped = self.krea_boost is not None and pre_shaped and k.shape[1] != heads
         token_lora = getattr(self, 'token_lora', None)
         if joint and token_lora is not None:
             q_img = q.narrow(seq_dim, image_start, total_image)
             k_txt = k.narrow(seq_dim, text_start, total_text)
             qh, kh = (t.transpose(1, 2) if pre_shaped else t.unflatten(-1, (heads, -1))
                       for t in (q_img, k_txt))
-            token_lora.capture(qh, kh, state['record']['token_grid'])
+            if grouped:
+                from .krea2_boost import capture_grouped
+
+                capture_grouped(token_lora, qh, kh, state['record']['token_grid'])
+            else:
+                token_lora.capture(qh, kh, state['record']['token_grid'])
         redux = getattr(self, 'redux_references', ())
         if redux:
             text = self.caption_indices(q.device, text_start, state['lengths'])
@@ -385,6 +396,8 @@ class JointRouting:
             if result is None:
                 if compact and bias is not None and bias.stride(0) == 0:
                     result = boost.attention(original, route_q, route_k, values, heads, bias, **kwargs)
+                elif grouped:
+                    result = self.krea_boost.grouped_attention(original, route_q, route_k, values, heads, bias, **kwargs)
                 else:
                     result = original(route_q, route_k, values, heads, mask=bias, **kwargs)
             out.index_copy_(out_dim, queries, result)
