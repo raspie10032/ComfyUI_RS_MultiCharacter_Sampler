@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Load the packaged Anima cubins on PyTorch's current CUDA stream."""
+"""Load the packaged boost cubins on PyTorch's current CUDA stream."""
 
 import ctypes as ct
 import json
 from functools import lru_cache
 from pathlib import Path
 from struct import Struct
+import sys
 from zipfile import BadZipFile, ZipFile
 
 import torch
@@ -30,9 +31,29 @@ def _check(function, *arguments):
         raise RuntimeError(f"{function.__name__} returned CUDA error {status}")
 
 
+def supports_bundled_cuda_platform():
+    return ct.sizeof(_pointer) == 8 and (sys.platform.startswith("linux") or sys.platform == "win32")
+
+
+def _bind_driver_function(driver, name, arguments):
+    try:
+        function = getattr(driver, name)
+    except AttributeError as error:
+        raise RuntimeError(f"NVIDIA CUDA driver does not export {name}") from error
+    function.argtypes = arguments
+    function.restype = _int
+    return function
+
+
 @lru_cache(maxsize=1)
 def _driver():
-    driver = ct.CDLL("libcuda.so.1")
+    if not supports_bundled_cuda_platform():
+        raise RuntimeError("Bundled CUDA kernels require 64-bit Linux or Windows")
+    if sys.platform == "win32":
+        # LOAD_LIBRARY_SEARCH_SYSTEM32 uses the DLL installed by the NVIDIA driver.
+        driver = ct.WinDLL("nvcuda.dll", winmode=0x00000800)
+    else:
+        driver = ct.CDLL("libcuda.so.1")
     signatures = {
         "cuModuleLoadData": [ct.POINTER(_pointer), _pointer],
         "cuModuleGetFunction": [ct.POINTER(_pointer), _pointer, ct.c_char_p],
@@ -41,9 +62,7 @@ def _driver():
         "cuLaunchKernel": [_pointer] + [_uint] * 7 + [_pointer] * 3,
     }
     for name, arguments in signatures.items():
-        function = getattr(driver, name)
-        function.argtypes = arguments
-        function.restype = _int
+        _bind_driver_function(driver, name, arguments)
     return driver
 
 
@@ -106,11 +125,9 @@ def _load_kernel(device, arch, name):
 
 @lru_cache(maxsize=1)
 def _encode_tensor_map():
-    encode = _driver().cuTensorMapEncodeTiled
-    encode.argtypes = [_pointer, _int, _uint, _pointer, ct.POINTER(_uint64), ct.POINTER(_uint64),
-                       ct.POINTER(_uint), ct.POINTER(_uint), _int, _int, _int, _int]
-    encode.restype = _int
-    return encode
+    arguments = [_pointer, _int, _uint, _pointer, ct.POINTER(_uint64), ct.POINTER(_uint64),
+                 ct.POINTER(_uint), ct.POINTER(_uint), _int, _int, _int, _int]
+    return _bind_driver_function(_driver(), "cuTensorMapEncodeTiled", arguments)
 
 
 @lru_cache(maxsize=2048)

@@ -7,7 +7,7 @@ import tempfile
 import tomllib
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 import numpy as np
@@ -213,31 +213,103 @@ class PackageTests(unittest.TestCase):
 
     def test_anima_boost_uses_only_matching_architectures_and_leaves_the_switch_available(self):
         boost = importlib.import_module(pkg.__name__ + '.anima_boost')
+        cuda = importlib.import_module(pkg.__name__ + '.anima_boost_cuda')
         model = SimpleNamespace(load_device=torch.device('cuda:0'))
-        with patch.object(boost.sys, 'platform', 'linux'), patch.object(torch.version, 'hip', None), \
+        with patch.object(cuda, 'sys', SimpleNamespace(platform='linux')) as host, \
+                patch.object(torch.version, 'hip', None), \
                 patch.object(torch.cuda, 'is_available', return_value=True), \
                 patch.object(torch.cuda, 'get_device_capability') as capability:
-            for sm in ((8, 6), (8, 9), (12, 0)):
+            for platform in ('linux', 'win32'):
+                with self.subTest(platform=platform):
+                    host.platform = platform
+                    for sm in ((8, 6), (8, 9), (12, 0)):
+                        capability.return_value = sm
+                        self.assertEqual(boost.boost_capability(model.load_device), sm)
+                    for sm in ((7, 5), (12, 1)):
+                        capability.return_value = sm
+                        with self.assertLogs(boost.log, 'WARNING') as warnings:
+                            self.assertIs(boost.RSAnimaBoost().patch(model)[0], model)
+                        self.assertIn('using standard sampling', warnings.output[0])
+            host.platform = 'darwin'
+            capability.return_value = (8, 9)
+            self.assertIsNone(boost.boost_capability(model.load_device))
+
+    def test_moss_routes_windows_bundled_kernels_only_for_supported_architectures(self):
+        moss = importlib.import_module(pkg.__name__ + '.moss_boost')
+        cuda = importlib.import_module(pkg.__name__ + '.anima_boost_cuda')
+        attention = SimpleNamespace(attention_pytorch=lambda: None)
+        patches = {'comfy.ldm.modules.attention': attention}
+        with patch.object(cuda, 'sys', SimpleNamespace(platform='win32')), patch.dict(sys.modules, patches), \
+                patch.object(torch.version, 'hip', None), patch.object(torch.cuda, 'is_available', return_value=True), \
+                patch.object(torch.cuda, 'get_device_capability') as capability:
+            for sm, advanced in (((8, 6), False), ((8, 9), True), ((12, 0), True)):
                 capability.return_value = sm
-                self.assertEqual(boost.boost_capability(model.load_device), sm)
-            for sm in ((7, 5), (12, 1)):
-                capability.return_value = sm
-                with self.assertLogs(boost.log, 'WARNING') as warnings:
-                    self.assertIs(boost.RSAnimaBoost().patch(model)[0], model)
-                self.assertIn('using standard sampling', warnings.output[0])
+                boost = moss.MossAttentionBoost('cuda:0', {})
+                self.assertIs(boost.advanced, advanced)
+                self.assertIs(boost.backend, attention.attention_pytorch)
+
+    def test_packaged_boost_binds_cuda_driver_on_linux_and_windows(self):
+        cuda = importlib.import_module(pkg.__name__ + '.anima_boost_cuda')
+        self.addCleanup(cuda._driver.cache_clear)
+        self.addCleanup(cuda._encode_tensor_map.cache_clear)
+        symbols = ('cuModuleLoadData', 'cuModuleGetFunction', 'cuModuleUnload', 'cuFuncSetAttribute', 'cuLaunchKernel')
+        for platform in ('linux', 'win32'):
+            with self.subTest(platform=platform):
+                cuda._driver.cache_clear()
+                cuda._encode_tensor_map.cache_clear()
+                driver = SimpleNamespace(**{name: Mock() for name in symbols})
+                with patch.object(cuda, 'sys', SimpleNamespace(platform=platform)), \
+                        patch.object(cuda.ct, 'CDLL', return_value=driver) as linux, \
+                        patch.object(cuda.ct, 'WinDLL', return_value=driver, create=True) as windows:
+                    self.assertIs(cuda._driver(), driver)
+                    self.assertIs(cuda._driver(), driver)
+                    if platform == 'win32':
+                        windows.assert_called_once_with('nvcuda.dll', winmode=0x00000800)
+                        linux.assert_not_called()
+                    else:
+                        linux.assert_called_once_with('libcuda.so.1')
+                        windows.assert_not_called()
+                    for name in symbols:
+                        self.assertIs(getattr(driver, name).restype, cuda.ct.c_int)
+                    self.assertEqual(len(driver.cuLaunchKernel.argtypes), 11)
+                    with self.assertRaisesRegex(RuntimeError, 'cuTensorMapEncodeTiled'):
+                        cuda._encode_tensor_map()
+                    driver.cuTensorMapEncodeTiled = Mock()
+                    self.assertIs(cuda._encode_tensor_map(), driver.cuTensorMapEncodeTiled)
+                    self.assertEqual(len(driver.cuTensorMapEncodeTiled.argtypes), 12)
 
     def test_anima_boost_falls_back_when_packaged_kernel_cannot_load(self):
         boost = importlib.import_module(pkg.__name__ + '.anima_boost')
         cuda = importlib.import_module(pkg.__name__ + '.anima_boost_cuda')
         self.addCleanup(boost._backend.cache_clear)
-        boost._backend.cache_clear()
-        with patch.object(torch.cuda, 'get_device_capability', return_value=(12, 0)), \
-                patch.object(cuda, 'load_adaln', side_effect=FileNotFoundError('kernel bundle')) as load:
-            device = torch.device('cuda:0')
-            with self.assertLogs(boost.log, 'WARNING'):
-                self.assertIsNone(boost._backend(device))
-            self.assertIsNone(boost._backend(device))
-            load.assert_called_once_with(device)
+        device = torch.device('cuda:0')
+        with patch.object(torch.cuda, 'get_device_capability', return_value=(12, 0)):
+            for error in (FileNotFoundError('kernel bundle'), OSError('nvcuda.dll'),
+                          RuntimeError('NVIDIA CUDA driver does not export cuModuleLoadData')):
+                with self.subTest(error=error):
+                    boost._backend.cache_clear()
+                    with patch.object(cuda, 'load_adaln', side_effect=error) as load:
+                        with self.assertLogs(boost.log, 'WARNING'):
+                            self.assertIsNone(boost._backend(device))
+                        self.assertIsNone(boost._backend(device))
+                        load.assert_called_once_with(device)
+
+    def test_moss_boost_falls_back_when_packaged_attention_cannot_load(self):
+        moss = importlib.import_module(pkg.__name__ + '.moss_boost')
+        kernels = importlib.import_module(pkg.__name__ + '.moss_boost_attention')
+        q = torch.zeros((1, 2, 4), dtype=torch.bfloat16)
+        mask = q.new_zeros((2, 2))
+        for error in (OSError('nvcuda.dll'), RuntimeError('NVIDIA CUDA driver does not export cuModuleLoadData')):
+            with self.subTest(error=error):
+                boost = moss.MossAttentionBoost('cpu', {})
+                boost.active = True
+                backend = Mock()
+                with patch.object(kernels, 'masked_attention', side_effect=error) as load:
+                    for _ in range(2):
+                        self.assertIsNone(boost.kernel_attention(backend, q, q, q, 1, mask))
+                    load.assert_called_once_with(q, q, q, 1, mask)
+                self.assertEqual(boost.audit['attention_kernel_fallbacks'], 1)
+                backend.assert_not_called()
 
     def test_anima_projection_uses_the_cubin_for_the_selected_gpu(self):
         cuda = importlib.import_module(pkg.__name__ + '.anima_boost_cuda')

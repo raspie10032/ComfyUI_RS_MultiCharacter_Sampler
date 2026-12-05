@@ -2,7 +2,6 @@
 """Model-scoped Anima boost for ComfyUI samplers."""
 
 import logging
-import sys
 from functools import lru_cache, partial, wraps
 from operator import call
 
@@ -10,6 +9,7 @@ import torch
 from torch.nn.modules import module as nn_module
 
 from .anima_boost_blackwell import BlackwellBlockBoost, BlackwellTextAttention, sdpa_configuration
+from .anima_boost_cuda import supports_bundled_cuda_platform
 from .anima_boost_text import TEXT_KV_KEY, TextKV, sample_text_kv
 from .anima_boost_token import TOKEN_BOOST_KEY, supports_image_tokens
 
@@ -217,8 +217,8 @@ class RSAnimaBoost:
 
 
 def boost_capability(device):
-    if (not sys.platform.startswith("linux") or device.type != "cuda" or torch.version.hip is not None
-            or not torch.cuda.is_available()):
+    if (device.type != "cuda" or torch.version.hip is not None or not torch.cuda.is_available()
+            or not supports_bundled_cuda_platform()):
         return None
     capability = torch.cuda.get_device_capability(device)
     return capability if capability in _BUNDLED_SM else None
@@ -226,7 +226,7 @@ def boost_capability(device):
 
 def boost_unavailable_reason(device):
     if boost_capability(device) is None:
-        return 'requires Linux NVIDIA CUDA and a bundled BF16 kernel (SM 8.6, 8.9 or 12.0)'
+        return 'requires 64-bit Linux or Windows, NVIDIA CUDA, and a bundled BF16 kernel (SM 8.6, 8.9 or 12.0)'
     return 'requires a compatible BF16 Anima checkpoint and ComfyUI release'
 
 

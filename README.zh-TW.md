@@ -124,9 +124,9 @@ Krea 2 和 MOSS 的區域支援為實驗性。MOSS 使用 ComfyUI 普通 CFG，�
 
 受到 Blackwell FlashAttention 2 核心修補文章啟發，我們測試了 RS 能否在輸出逐位一致的情況下縮短生成時間。感謝原文作者。 [原文](https://arca.live/b/hypernetworks/190995511)
 
-在 RS MultiCharacter Sampler 或 Progressive Sampler 中啟用 `anima_boost`，也可在 RS Workspace 的生成設定中開啟。預設關閉。RS 內建 Linux NVIDIA SM 8.6、8.9、12.0 的預先編譯核心。在 CUDA 可用的 ComfyUI 中安裝 RS 後，開啟開關即可使用。無須另外安裝 Triton 或 CUDA Toolkit，也無須設定 ComfyUI 啟動參數。 加速功能取決於 GPU、驅動程式和工作流程。無法加速時會使用標準取樣生成。RTX 30（SM 8.6）僅驗證了編譯。RTX 20 使用標準取樣。
+在 RS MultiCharacter Sampler 或 Progressive Sampler 中啟用 `anima_boost`，也可在 RS Workspace 的生成設定中開啟。預設關閉。RS 內建 NVIDIA SM 8.6、8.9、12.0 的預先編譯核心。在 CUDA 可用的 ComfyUI 中安裝 RS 後，開啟開關即可使用。無須另外安裝 Triton 或 CUDA Toolkit，也無須設定 ComfyUI 啟動參數。 加速功能取決於 GPU、驅動程式和工作流程。無法加速時會使用標準取樣生成。RTX 30（SM 8.6）僅驗證了編譯。RTX 20 使用標準取樣。
 
-**Anima 加速條件**為 Linux、可用的 NVIDIA 驅動與 CUDA 版 PyTorch、SM 8.6/8.9/12.0 的 GPU，以及相容的 BF16 Anima。實測使用 ComfyUI 0.46.0。[條件與測速](docs/release-1.1.22.md)
+**Anima 加速條件**為 64 位元 Linux 或 Windows、可用的 NVIDIA 驅動與 CUDA 版 PyTorch、SM 8.6/8.9/12.0 的 GPU，以及相容的 BF16 Anima。GPU 效能在 Linux 上使用 ComfyUI 0.46.0 實測。Windows 上的 GPU 執行尚未驗證。[Linux 測速](docs/release-1.1.22.md)
 
 可加速 BF16 Anima 2B 的 AdaLN 和符合條件的區域自注意力。符合條件的 Token LoRA 也會融合圖像 Q/K/V、輸出投影與 FFN 投影，並透過 CUDA Graph 計算提示詞分數。投影融合支援一個正向 CFG 列及最多兩個秩為 32 的加性 LoRA。`generation_info` 會記錄實際執行的核心。未滿足加速條件時使用一般路徑。
 

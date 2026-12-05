@@ -2,9 +2,10 @@
 """Bit-checked native kernels and compact regional bias for MOSS Image."""
 
 from contextlib import contextmanager
-import sys
 
 import torch
+
+from .anima_boost_cuda import supports_bundled_cuda_platform
 
 
 def _layout(tensor):
@@ -26,13 +27,12 @@ class MossAttentionBoost:
         self.advanced = self.active = False
         self.exact = {}
         if (self.device.type != 'cuda' or not torch.cuda.is_available() or torch.version.hip
-                or torch.cuda.get_device_capability(self.device)[0] < 8):
+                or (capability := torch.cuda.get_device_capability(self.device))[0] < 8):
             audit['fallback_reason'] = 'requires NVIDIA CUDA with hardware BF16 (SM 8.0 or newer)'
             return
         if self.device.index is None:
             self.device = torch.device("cuda", torch.cuda.current_device())
-        self.advanced = (sys.platform == "linux"
-                         and torch.cuda.get_device_capability(self.device) in ((8, 9), (12, 0)))
+        self.advanced = capability in ((8, 9), (12, 0)) and supports_bundled_cuda_platform()
 
         from comfy.ldm.modules.attention import attention_pytorch
         self.backend = getattr(attention_pytorch, '__wrapped__', attention_pytorch)

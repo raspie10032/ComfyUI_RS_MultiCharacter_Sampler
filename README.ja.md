@@ -122,9 +122,9 @@ Krea 2・MOSSの領域生成は実験的対応です。MOSSは通常のComfyUI C
 
 Blackwell 向け FlashAttention 2 カーネルパッチの記事をきっかけに、RS でも出力をビット単位で維持しながら生成を高速化できるか検証しました。元記事の筆者に感謝します。 [元記事](https://arca.live/b/hypernetworks/190995511)
 
-RS MultiCharacter Sampler または Progressive Sampler の `anima_boost` をオンにします。RS Workspace の生成設定からも変更できます。既定値はオフです。RS には Linux の NVIDIA SM 8.6・8.9・12.0 向けのコンパイル済みカーネルが含まれています。CUDA が動作する ComfyUI に RS を導入し、スイッチをオンにするだけで使えます。Triton や CUDA Toolkit の追加インストール、ComfyUI の起動フラグは不要です。 GPU、ドライバー、ワークフローによっては高速化が使えない場合があります。その場合は通常のサンプリングで生成します。RTX 30（SM 8.6）はビルドのみ確認済みです。RTX 20 は通常のサンプリングを使います。
+RS MultiCharacter Sampler または Progressive Sampler の `anima_boost` をオンにします。RS Workspace の生成設定からも変更できます。既定値はオフです。RS には NVIDIA SM 8.6・8.9・12.0 向けのコンパイル済みカーネルが含まれています。CUDA が動作する ComfyUI に RS を導入し、スイッチをオンにするだけで使えます。Triton や CUDA Toolkit の追加インストール、ComfyUI の起動フラグは不要です。 GPU、ドライバー、ワークフローによっては高速化が使えない場合があります。その場合は通常のサンプリングで生成します。RTX 30（SM 8.6）はビルドのみ確認済みです。RTX 20 は通常のサンプリングを使います。
 
-**Anima 高速化の必要条件**は Linux、動作する NVIDIA ドライバーと CUDA 対応 PyTorch、SM 8.6・8.9・12.0 の GPU、対応する BF16 Anima です。ComfyUI 0.46.0 で実測しました。[条件と測定結果](docs/release-1.1.22.md)
+**Anima 高速化の必要条件**は 64 ビットの Linux または Windows、動作する NVIDIA ドライバーと CUDA 対応 PyTorch、SM 8.6・8.9・12.0 の GPU、対応する BF16 Anima です。GPU の性能は Linux 上の ComfyUI 0.46.0 で実測しました。Windows での GPU 動作は未検証です。[Linux での測定結果](docs/release-1.1.22.md)
 
 BF16 Anima 2B の AdaLN と条件を満たす領域セルフアテンションを高速化します。対応する Token LoRA では、画像の Q/K/V・出力投影と FFN の投影を融合し、キャプションのスコアを CUDA Graph で計算します。投影の融合は正の CFG 行 1 つと最大 2 つのランク 32 加算 LoRA に対応します。実際に使われたカーネルは `generation_info` に記録されます。対応条件を満たさない場合は通常の処理を使います。
 

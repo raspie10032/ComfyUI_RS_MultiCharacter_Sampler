@@ -131,15 +131,15 @@ Krea 2·MOSS의 영역 생성은 실험 지원입니다. MOSS는 일반 ComfyUI 
 
 RS Workspace → 생성 설정에서 **모델 부스트**를 켭니다. 일반·프로그레시브 RS 샘플러는 연결된 MODEL의 계열에 따라 부스트를 선택합니다. 기존 워크플로를 위해 입력 이름은 `anima_boost`이며 기본값은 꺼짐입니다. 별도 Triton·CUDA Toolkit 설치와 ComfyUI 실행 플래그는 필요 없습니다.
 
-**Anima 부스트 최소 조건**은 Linux, 정상 작동하는 NVIDIA 드라이버와 CUDA용 PyTorch, SM 8.6·8.9·12.0 GPU, 호환 BF16 Anima입니다. ComfyUI는 **0.46.0 이상**을 기준으로 안내합니다. 실측 환경은 0.46.0, PyTorch 2.14.0+cu130, 드라이버 620.70.06입니다. [조건·속도표](docs/release-1.1.22.md)
+**Anima 부스트 최소 조건**은 64비트 Linux 또는 Windows, 정상 작동하는 NVIDIA 드라이버와 CUDA용 PyTorch, SM 8.6·8.9·12.0 GPU, 호환 BF16 Anima입니다. ComfyUI는 **0.46.0 이상**을 기준으로 안내합니다. GPU 실측 환경은 Linux, ComfyUI 0.46.0, PyTorch 2.14.0+cu130, 드라이버 620.70.06입니다. Windows GPU 실동작은 아직 미검증입니다. [Linux 실측](docs/release-1.1.22.md)
 
-RTX 20~50 시리즈에서 스위치를 켤 수 있습니다. **GPU·드라이버·워크플로에 따라 가속이 작동하지 않을 수 있습니다.** Anima는 Linux용 CUDA 커널 SM 8.6·8.9·12.0을 포함합니다. 실기에서 검증한 카드는 RTX 4070 Ti SUPER·RTX 5060 Ti이며, SM 8.6(RTX 30)은 빌드까지만 확인했습니다. RTX 20은 기본 샘플링으로 생성합니다. 적용 단계와 폴백 사유는 `generation_info`에서 확인할 수 있습니다.
+RTX 20~50 시리즈에서 스위치를 켤 수 있습니다. **GPU·드라이버·워크플로에 따라 가속이 작동하지 않을 수 있습니다.** Anima는 SM 8.6·8.9·12.0용 CUDA 커널을 포함합니다. 실기에서 검증한 카드는 RTX 4070 Ti SUPER·RTX 5060 Ti이며, SM 8.6(RTX 30)은 빌드까지만 확인했습니다. RTX 20은 기본 샘플링으로 생성합니다. 적용 단계와 폴백 사유는 `generation_info`에서 확인할 수 있습니다.
 
 너비 2048인 블록을 28·40·52개 갖는 호환 BF16 Anima의 AdaLN·잔차 계산을 융합합니다. 영역 셀프 어텐션은 SM 8.6·8.9에서 이미지 토큰 3,072–6,144개, SM 12.0에서 1,849개 또는 2,204–6,144개에 시도하며 텐서 배치별 첫 출력을 PyTorch와 비트 단위로 비교합니다. 조건을 만족하는 Token LoRA에서는 이미지 Q/K/V·출력 투영과 FFN의 두 투영을 융합하고, 캡션 점수는 CUDA Graph로 계산합니다. 투영 융합은 이미지 토큰 3,072–4,608개(16의 배수), 양성 CFG 행 1개, rank 32 가산 LoRA 최대 2개를 지원합니다. 실행된 커널은 `generation_info`에 표시합니다. 미지원 환경, 활성 이미지 참조·포즈 제어, 동적 모델의 정밀 LoRA는 기본 경로를 사용합니다.
 
 SM 12.0에서는 Q·K 투영에 RMSNorm과 RoPE를, FFN 투영에 GELU와 잔차 갱신을 합친 커널을 포함합니다. 이미지 토큰 1,849·2,809·4,096개와 CFG 배치 1·2를 지원합니다. 영역 텍스트 어텐션에서는 조건을 만족하는 빈 K·V 타일을 건너뜁니다. 각 경로의 첫 출력을 기존 구현과 비트 단위로 비교하고, 차이가 나면 기존 경로로 돌아갑니다.
 
-**MOSS-Image**는 내장 어텐션·ConvRot 투영 커널과 comfy-kitchen의 잔차 갱신 융합으로 RS 영역별 샘플링을 가속합니다. 새 경로의 조건은 Linux, NVIDIA CUDA SM 8.9 또는 12.0, ComfyUI의 PyTorch SDPA, BF16 활성값을 쓰는 MOSS Image INT8 ConvRot입니다. 검증 기준은 ComfyUI 0.46.0과 comfy-kitchen 0.2.41입니다. RS Workspace에서 **RS 영역별 배치 사용**과 **모델 부스트**를 켜면 일반·프로그레시브 샘플링에서 첫 비트 비교를 통과한 커널이 적용됩니다. 하드웨어 BF16(SM 8.0 이상)을 지원하는 다른 NVIDIA GPU에는 기존 압축 마스크 가속이 적용됩니다. 네이티브 배치와 활성 참조·포즈 제어는 기본 경로를 사용합니다. 실제 실행은 `generation_info`의 `routing_audit.moss_boost`에서 확인할 수 있습니다.
+**MOSS-Image**는 내장 어텐션·ConvRot 투영 커널과 comfy-kitchen의 잔차 갱신 융합으로 RS 영역별 샘플링을 가속합니다. 커널 경로의 조건은 64비트 Linux 또는 Windows, NVIDIA CUDA SM 8.9 또는 12.0, ComfyUI의 PyTorch SDPA, BF16 활성값을 쓰는 MOSS Image INT8 ConvRot입니다. Linux 검증 환경은 ComfyUI 0.46.0과 comfy-kitchen 0.2.41입니다. Windows GPU 실동작은 아직 미검증입니다. RS Workspace에서 **RS 영역별 배치 사용**과 **모델 부스트**를 켜면 일반·프로그레시브 샘플링에서 첫 비트 비교를 통과한 커널이 적용됩니다. 하드웨어 BF16(SM 8.0 이상)을 지원하는 다른 NVIDIA GPU에는 기존 압축 마스크 가속이 적용됩니다. 네이티브 배치와 활성 참조·포즈 제어는 기본 경로를 사용합니다. 실제 실행은 `generation_info`의 `routing_audit.moss_boost`에서 확인할 수 있습니다.
 
 Anima 부스트는 한 번의 샘플링 안에서 텍스트 조건과 가중치가 같은 K/V 투영을 재사용합니다. 생성은 `generation_info`, 디테일러는 영역 보고서에 재사용 횟수를 기록합니다.
 
