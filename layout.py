@@ -75,9 +75,12 @@ def character_masks(characters, centers, width, height, feather):
         if c.region_mask is not None:
             # Binary support at latent resolution, then use the same membership
             # and overlap routing as explicit boxes at each attention scale.
-            support = F.interpolate(c.region_mask.tensor()[None, None], (h, w), mode="area")[0, 0] > .5
+            coverage = F.interpolate(c.region_mask.tensor()[None, None], (h, w), mode="area")[0, 0]
+            support = coverage > .5
             if not support.any():
-                raise ValueError("A character mask is too small at this output size. Enlarge the white region or its margin. / 마스크 영역이 너무 작습니다. 흰 영역이나 여유 폭을 늘려 주세요. / マスク領域か余白を広げてください。")
+                # An edge-on projection can leave only a thin silhouette.
+                # Keep its occupied cells so it also survives attention downsampling.
+                support = coverage > 0
             masks.append(support.float())
             continue
         if c.bbox is None:

@@ -55,7 +55,7 @@ and limits before generalizing its result.
 
 ## Release history
 
-[Krea 2 Model Boost and Windows CUDA loader (1.1.25)](release-1.1.25.md) · [MOSS Model Boost on Ada and Blackwell (1.1.24)](release-1.1.24.md) · [Blackwell Anima Boost and RTX 5060 Ti results (1.1.23)](release-1.1.23.md) · [Anima and MOSS Model Boost (1.1.22)](release-1.1.22.md)
+[Thin character mask fix (1.1.26)](release-1.1.26.md) · [Krea 2 Model Boost and Windows CUDA loader (1.1.25)](release-1.1.25.md) · [MOSS Model Boost on Ada and Blackwell (1.1.24)](release-1.1.24.md) · [Blackwell Anima Boost and RTX 5060 Ti results (1.1.23)](release-1.1.23.md) · [Anima and MOSS Model Boost (1.1.22)](release-1.1.22.md)
 
 Use the [changelog index](../CHANGELOG.md) for versioned changes and the detailed
 notes retained in this directory. [GitHub Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)

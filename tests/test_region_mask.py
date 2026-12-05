@@ -158,7 +158,7 @@ class RegionMaskTests(unittest.TestCase):
         del legacy['rs_multicharacter']['character_masks']
         self.assertIsNone(m.pipe_from_record(legacy).characters[0].region_mask)
 
-    def test_bad_mask_inputs_and_tiny_regions_fail_before_sampling(self):
+    def test_bad_mask_inputs_fail_before_sampling(self):
         for value in (None, torch.zeros(1,64,64), torch.ones(2,64,64),
                       torch.full((1,64,64), float('nan')), torch.ones(1,64,64)*2):
             with self.assertRaises(ValueError):
@@ -168,10 +168,24 @@ class RegionMaskTests(unittest.TestCase):
                        {'offset_y':float('nan')}, {'offset_y':True}):
             with self.assertRaises(ValueError):
                 r.prepare_mask(self.silhouette(), **kwargs)
-        tiny = torch.zeros(1,512,512); tiny[:,0,0]=1
-        char = c.Character('girl', region_mask=r.prepare_mask(tiny, margin=0))
-        with self.assertRaisesRegex(ValueError, 'too small'):
-            l.character_masks((char,), ((.5,.5),), 64,64,.04)
+
+    def test_sparse_masks_survive_latent_and_attention_downsampling(self):
+        side = r.MAX_SIDE
+        tiny = r.RegionMask(side, side, b'\x80' + bytes(side * side // 8 - 1))
+        thin = torch.zeros(64, 64)
+        thin[16:48, 32] = 1
+        for mask, indices in ((tiny, [0]), (r.prepare_mask(thin, margin=0), [6, 10])):
+            with self.subTest(indices=indices):
+                char = c.Character('girl', region_mask=mask)
+                masks = l.character_masks((char,), (mask.center,), 64, 64, .04)
+                groups = route.token_groups(masks, 4, 4, boxes=True)
+                self.assertEqual(groups[0].tolist(), indices)
+
+    def test_majority_mask_keeps_existing_support(self):
+        char = c.Character('girl', region_mask=r.prepare_mask(self.silhouette(), margin=0))
+        masks = l.character_masks((char,), ((.5, .5),), 64, 64, .04)
+        coverage = torch.nn.functional.avg_pool2d(self.silhouette(), 8)
+        self.assertTrue(torch.equal(masks, (coverage > .5).float()))
 
     def test_corrupt_and_expanding_metadata_rejected(self):
         good = r.prepare_mask(self.silhouette(), margin=0).record()

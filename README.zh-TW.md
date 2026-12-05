@@ -4,7 +4,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [詳細文件](docs/README.md) · [更新記錄](CHANGELOG.md) · [釋出版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
-**[1.1.25 Hangeul](docs/release-1.1.25.md)** 新增 Krea 2 模型加速，並可在 64 位元 Windows 載入內建加速核心。
+**[1.1.26 Hangeul](docs/release-1.1.26.md)** 修正漸進式生成中縮小解析度時細小的角色遮罩消失的問題。
 
 ## 下載工作流
 

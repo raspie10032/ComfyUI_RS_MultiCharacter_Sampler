@@ -6,6 +6,7 @@ versions and downloadable assets, see [GitHub Releases](https://github.com/raspi
 
 | Version | Main change | Details |
 | --- | --- | --- |
+| **1.1.26 Hangeul** | Keep thin character masks through progressive downsampling. | [Release notes](docs/release-1.1.26.md) |
 | **1.1.25 Hangeul** | Add Krea 2 Model Boost and load bundled CUDA kernels on 64-bit Windows. | [Release notes and benchmarks](docs/release-1.1.25.md) |
 | **1.1.24 Hangeul** | Speed up MOSS Image INT8 ConvRot in regular and progressive RS regional sampling on Ada and Blackwell. | [Release notes and benchmarks](docs/release-1.1.24.md) |
 | **1.1.23 Hangeul** | Bundle faster Blackwell Anima attention and projection kernels for Model Boost. | [Release notes and benchmark](docs/release-1.1.23.md) |

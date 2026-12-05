@@ -4,7 +4,7 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.25 한글](docs/release-1.1.25.md)**은 Krea 2 모델 부스트를 추가하고 64비트 Windows에서도 번들 부스트 커널을 로드합니다.
+**[1.1.26 한글](docs/release-1.1.26.md)**은 프로그레시브 생성 중 해상도를 낮춰 계산할 때 얇은 캐릭터 마스크가 사라지는 문제를 수정합니다.
 
 ## 워크플로 다운로드
 

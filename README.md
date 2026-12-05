@@ -4,7 +4,7 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.25 Hangeul](docs/release-1.1.25.md)** adds Krea 2 Model Boost and allows bundled boost kernels to load on 64-bit Windows.
+**[1.1.26 Hangeul](docs/release-1.1.26.md)** keeps thin character masks active when downsampling during progressive generation.
 
 ## Download a workflow
 
