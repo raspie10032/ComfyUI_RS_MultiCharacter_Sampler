@@ -4,7 +4,7 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.26 한글](docs/release-1.1.26.md)**은 프로그레시브 생성 중 해상도를 낮춰 계산할 때 얇은 캐릭터 마스크가 사라지는 문제를 수정합니다.
+**[1.1.27 한글](docs/release-1.1.27.md)**은 Krea 2 FP16의 일반·프로그레시브 샘플링에 대형 영역 마스크 부스트를 추가합니다.
 
 ## 워크플로 다운로드
 
@@ -139,7 +139,7 @@ RTX 20~50 시리즈에서 스위치를 켤 수 있습니다. **GPU·드라이버
 
 SM 12.0에서는 Q·K 투영에 RMSNorm과 RoPE를, FFN 투영에 GELU와 잔차 갱신을 합친 커널을 포함합니다. 이미지 토큰 1,849·2,809·4,096개와 CFG 배치 1·2를 지원합니다. 영역 텍스트 어텐션에서는 조건을 만족하는 빈 K·V 타일을 건너뜁니다. 각 경로의 첫 출력을 기존 구현과 비트 단위로 비교하고, 차이가 나면 기존 경로로 돌아갑니다.
 
-**Krea 2**는 호환 ComfyUI Krea 2 구현과 BF16 활성값을 사용하는 NVIDIA SM 8.9·12.0에서 일반·프로그레시브 영역별 샘플링을 가속합니다. 조건에 따라 FP8 투영 입력 재사용과 RMSNorm·RoPE·활성화 융합 CUDA 커널을 적용합니다. **모델 부스트**를 켜고 `generation_info`의 `routing_audit.krea_boost`를 확인하세요. 활성 참조·포즈 제어와 미지원 훅은 기본 경로를 사용합니다. [최소 조건과 실생성 비교](docs/release-1.1.25.md)
+**Krea 2**는 호환 ComfyUI Krea 2 구현을 사용하는 NVIDIA SM 8.9·12.0에서 영역별 샘플링을 가속합니다. BF16 활성값에서는 FP8 투영 입력을 재사용하고 RMSNorm·RoPE·활성화 융합 커널을 적용할 수 있습니다. FP16 활성값과 ComfyUI PyTorch SDPA를 쓰고 영역 마스크가 기존 64 MiB 캐시 한도를 넘으면, 기본 경로와 출력 비트를 비교한 뒤 영역별로 마스크 한 행을 공유하고 그룹 K·V를 사용할 수 있습니다. **모델 부스트**를 켜고 `generation_info`의 `routing_audit.krea_boost`를 확인하세요. 활성 참조·포즈 제어와 미지원 훅은 기본 경로를 사용합니다. [FP16 사용 조건과 실측](docs/release-1.1.27.md) · [FP8 scaled 실측](docs/release-1.1.25.md)
 
 **MOSS-Image**는 내장 어텐션·ConvRot 투영 커널과 comfy-kitchen의 잔차 갱신 융합으로 RS 영역별 샘플링을 가속합니다. 커널 경로의 조건은 64비트 Linux 또는 Windows, NVIDIA CUDA SM 8.9 또는 12.0, ComfyUI의 PyTorch SDPA, BF16 활성값을 쓰는 MOSS Image INT8 ConvRot입니다. Linux 검증 환경은 ComfyUI 0.46.0과 comfy-kitchen 0.2.41입니다. Windows GPU 실동작은 아직 미검증입니다. RS Workspace에서 **RS 영역별 배치 사용**과 **모델 부스트**를 켜면 일반·프로그레시브 샘플링에서 첫 비트 비교를 통과한 커널이 적용됩니다. 하드웨어 BF16(SM 8.0 이상)을 지원하는 다른 NVIDIA GPU에는 기존 압축 마스크 가속이 적용됩니다. 네이티브 배치와 활성 참조·포즈 제어는 기본 경로를 사용합니다. 실제 실행은 `generation_info`의 `routing_audit.moss_boost`에서 확인할 수 있습니다.
 

@@ -277,6 +277,12 @@ class JointRouting:
             self.state = previous
             self.audit['restored_forwards'] += 1
 
+    def dense_bias_exceeds_cache(self, element_size):
+        if self.state is None:
+            return False
+        image_tokens = self.state['image_tokens']
+        return image_tokens * (image_tokens + sum(self.state['lengths'])) * element_size > MAX_CACHED_BIAS_BYTES
+
     def attention(self, original, q, k, v, heads, mask=None, **kwargs):
         state = self.state
         if state is None:
@@ -323,7 +329,8 @@ class JointRouting:
             state["record"]["moss_text_positions"] = "independent_caption_tail_aligned"
         text_start = total_image if joint and self.family in ('MOSS', 'FLUX3') else 0
         image_start = 0 if self.family in ('MOSS', 'FLUX3') else total_text
-        grouped = self.krea_boost is not None and pre_shaped and k.shape[1] != heads
+        krea_boost = self.krea_boost
+        grouped = krea_boost is not None and pre_shaped and k.shape[1] != heads
         token_lora = getattr(self, 'token_lora', None)
         if joint and token_lora is not None:
             q_img = q.narrow(seq_dim, image_start, total_image)
@@ -350,7 +357,10 @@ class JointRouting:
         plans = state.get('attention_plans')
         calls = None
         boost = self.moss_boost
-        compact = joint and not redux and boost is not None and boost.supports(original, q)
+        compact_moss = joint and not redux and boost is not None and boost.supports(original, q)
+        compact_krea = (joint and not redux and krea_boost is not None and pre_shaped
+                        and krea_boost.supports_compact_bias(original, q))
+        compact = compact_moss or compact_krea
         groups = state['groups']
         bias_rows = (len(groups.cells) if isinstance(groups, BoxGroups) else len(groups)) if compact else total_image
         bias_bytes = bias_rows * (total_image + total_text) * q.element_size() if joint else 0
@@ -389,15 +399,16 @@ class JointRouting:
                         values.mul_(gain)
                     else:
                         values = values * gain
-                if compact and boost.active and shared_keys is None and isinstance(groups, BoxGroups):
+                if compact_moss and boost.active and shared_keys is None and isinstance(groups, BoxGroups):
                     shared_keys, shared_kv = keys, (route_k, values)
             result = (boost.kernel_attention(original, route_q, route_k, values, heads, bias, **kwargs)
-                      if compact else None)
+                      if compact_moss else None)
             if result is None:
-                if compact and bias is not None and bias.stride(0) == 0:
+                if compact_moss and bias is not None and bias.stride(0) == 0:
                     result = boost.attention(original, route_q, route_k, values, heads, bias, **kwargs)
-                elif grouped:
-                    result = self.krea_boost.grouped_attention(original, route_q, route_k, values, heads, bias, **kwargs)
+                elif grouped or (compact_krea and bias is not None):
+                    result = krea_boost.regional_attention(original, route_q, route_k, values, heads, bias,
+                                                           grouped=grouped, compact_bias=compact_krea, **kwargs)
                 else:
                     result = original(route_q, route_k, values, heads, mask=bias, **kwargs)
             out.index_copy_(out_dim, queries, result)

@@ -4,7 +4,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [詳細文件](docs/README.md) · [更新記錄](CHANGELOG.md) · [釋出版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
-**[1.1.26 Hangeul](docs/release-1.1.26.md)** 修正漸進式生成中縮小解析度時細小的角色遮罩消失的問題。
+**[1.1.27 Hangeul](docs/release-1.1.27.md)** 為使用大型區域遮罩的 Krea 2 FP16 一般與漸進式取樣新增 Model Boost。
 
 ## 下載工作流
 

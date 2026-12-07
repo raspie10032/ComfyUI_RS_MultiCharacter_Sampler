@@ -109,21 +109,23 @@ class KreaBoost:
     def count(self, key, amount=1):
         self.audit[key] = self.audit.get(key, 0) + amount
 
-    def _try(self, op, layout, native, candidate):
+    def _try(self, op, layout, native, candidate, *, reference_first=False):
         key = (op, layout)
         verified = self.verified.get(key)
         if verified is False:
             return native()
+        reference = native() if verified is None and reference_first else None
         try:
             out = candidate()
         except _KERNEL_ERRORS as error:
             self.audit.setdefault('kernel_fallback_reason', str(error))
             self.verified[key] = False
-            return native()
+            return native() if reference is None else reference
         if out is None:
-            return native()
+            return native() if reference is None else reference
         if verified is None:
-            reference = native()
+            if reference is None:
+                reference = native()
             values = zip(reference, out, strict=True) if isinstance(reference, tuple) else ((reference, out),)
             verified = self.verified[key] = all(_same_bits(a, b) for a, b in values)
             self.count('bit_checks_passed' if verified else 'bit_checks_failed')
@@ -236,7 +238,7 @@ class KreaBoost:
             return None
 
         qnorm, knorm = layer.qknorm.qnorm, layer.qknorm.knorm
-        if (freqs is not None and _plain(layer.qknorm, self.core.QKNorm)
+        if (x.dtype == torch.bfloat16 and freqs is not None and _plain(layer.qknorm, self.core.QKNorm)
                 and all(_plain(norm, self.core.RMSNorm) for norm in (qnorm, knorm))):
             q, k = self._try('norm_rope_calls', (*map(_layout, (q, k, freqs, qnorm.scale, knorm.scale)),
                                                 qnorm.eps, knorm.eps), native, rotary)
@@ -252,25 +254,54 @@ class KreaBoost:
         out = self.core.optimized_attention_masked(
             *containers, layer.heads, mask=mask, skip_reshape=True,
             preferred_attention=layer.comfy_attention, transformer_options=options)
+        if x.dtype == torch.float16:
+            return layer.wo(out * F.sigmoid(gate))
         gated = self._try('attention_gate_calls', tuple(map(_layout, (out, gate))), lambda: out * F.sigmoid(gate),
                           lambda: self.kernels.attention_gate(out, gate))
         return layer.wo(gated)
 
-    def grouped_attention(self, original, q, k, v, heads, mask, **kwargs):
-        def native():
-            expanded = [t.repeat_interleave(heads // t.shape[1], dim=1) for t in (k, v)]
-            return original(q, *expanded, heads, mask=mask, **kwargs)
+    def supports_compact_bias(self, original, q):
+        return (_ACTIVE.get() is self and original is self.sdpa and q.device == self.device
+                and q.dtype == torch.float16)
 
-        if original is not self.sdpa or not kwargs.get('skip_reshape'):
-            return native()
+    @staticmethod
+    def _attention_layout(q, k, v, heads, mask, kwargs):
         backends = torch.backends.cuda
         sdp = (backends.flash_sdp_enabled(), backends.mem_efficient_sdp_enabled(),
                backends.math_sdp_enabled(), backends.cudnn_sdp_enabled(),
                torch.are_deterministic_algorithms_enabled())
-        key = (heads, *map(_layout, (q, k, v)), _layout(mask) if mask is not None else None,
-               sdp, kwargs.get('scale'), kwargs.get('skip_output_reshape'))
-        return self._try('gqa_calls', key, native,
-                         lambda: original(q, k, v, heads, mask=mask, **{**kwargs, 'enable_gqa': True}))
+        return (heads, *map(_layout, (q, k, v)), _layout(mask) if mask is not None else None,
+                sdp, kwargs.get('scale'), kwargs.get('skip_output_reshape'))
+
+    def regional_attention(self, original, q, k, v, heads, mask, *, grouped, compact_bias, **kwargs):
+        def native(bias):
+            if grouped:
+                keys, values = (t.repeat_interleave(heads // t.shape[1], dim=1) for t in (k, v))
+            else:
+                keys, values = k, v
+            return original(q, keys, values, heads, mask=bias, **kwargs)
+
+        gqa = grouped and original is self.sdpa and kwargs.get('skip_reshape')
+
+        def grouped_attention():
+            return original(q, k, v, heads, mask=mask, **{**kwargs, 'enable_gqa': True})
+
+        if compact_bias and mask is not None and not mask.is_contiguous():
+            layout = self._attention_layout(q, k, v, heads, mask, kwargs)
+            dense = lambda: native(mask.contiguous())
+            # Check each compact variant against the original dense, expanded path.
+            key = ('compact_gqa_calls', layout)
+            if gqa and self.verified.get(key) is not False:
+                result = self._try(key[0], layout, dense, grouped_attention, reference_first=True)
+                if self.verified.get(key):
+                    self.count('compact_bias_calls')
+                    self.count('gqa_calls')
+                return result
+            return self._try('compact_bias_calls', layout, dense, lambda: native(mask), reference_first=True)
+        if gqa:
+            layout = self._attention_layout(q, k, v, heads, mask, kwargs)
+            return self._try('gqa_calls', layout, lambda: native(mask), grouped_attention)
+        return native(mask)
 
     def _positions(self, module, original, positions):
         key = (_layout(positions), torch.cuda.current_stream(positions.device))
@@ -290,7 +321,21 @@ class KreaBoost:
         if self.core is None:
             yield
             return
-        if (x.device != self.device or x.dtype != torch.bfloat16 or not torch.is_inference_mode_enabled()
+        if x.dtype == torch.float16:
+            if routing.state is None:
+                yield
+                return
+            attention = self.core.optimized_attention_masked
+            if getattr(attention, '__wrapped__', attention) is not self.sdpa:
+                self.audit.setdefault('fallback_reason', 'FP16 region boost requires ComfyUI PyTorch SDPA')
+                yield
+                return
+            if not routing.dense_bias_exceeds_cache(x.element_size()):
+                self.count('fp16_dense_bias_forwards')
+                yield
+                return
+        if (x.device != self.device or x.dtype not in (torch.bfloat16, torch.float16)
+                or not torch.is_inference_mode_enabled()
                 or torch.is_autocast_enabled('cuda') or torch.cuda.is_current_stream_capturing()
                 or type(model) is not self.core.SingleStreamDiT or model is not routing.reference_dm
                 or not _plain(model) or '_forward' in vars(model)
@@ -303,7 +348,7 @@ class KreaBoost:
                 or getattr(patcher, 'weight_wrapper_patches', None)
                 or getattr(patcher, 'object_patches', None) or getattr(patcher, 'object_patches_backup', None)
                 or patcher.model_options.get('model_function_wrapper')):
-            self.audit.setdefault('fallback_reason', 'requires native BF16 Krea 2 inference without active model hooks')
+            self.audit.setdefault('fallback_reason', 'requires native BF16 or FP16 Krea 2 inference without active model hooks')
             yield
             return
 
@@ -328,12 +373,16 @@ class KreaBoost:
             module.forward = wrapped
 
         try:
+            fused = x.dtype == torch.bfloat16
             for block in model.blocks:
-                bind(block, self.core.SingleStreamBlock, self._block)
+                if fused:
+                    bind(block, self.core.SingleStreamBlock, self._block)
                 bind(block.attn, self.core.Attention, self._attention)
-                bind(block.mlp, self.core.SwiGLU, self._ffn)
-            bind(model.last, self.core.LastLayer, self._output)
-            bind(model.pe_embedder, self.core.EmbedND, self._positions)
+                if fused:
+                    bind(block.mlp, self.core.SwiGLU, self._ffn)
+            if fused:
+                bind(model.last, self.core.LastLayer, self._output)
+                bind(model.pe_embedder, self.core.EmbedND, self._positions)
             yield
         finally:
             for module, wrapped in reversed(installed):

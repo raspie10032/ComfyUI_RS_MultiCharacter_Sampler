@@ -646,10 +646,14 @@ class RSMultiCharacterSampler:
         elif anima_boost and family == 'Krea2':
             stages = [label for key, label in (('norm_affine_calls', 'RMSNorm'), ('norm_rope_calls', 'Q/K RoPE'),
                       ('shared_fp8_calls', 'FP8 input reuse'), ('gqa_calls', 'grouped attention'),
+                      ('compact_bias_calls', 'compact regional mask'),
                       ('swiglu_calls', 'SwiGLU'), ('attention_gate_calls', 'attention gate'),
                       ('residual_calls', 'gated residual'), ('rope_cache_hits', 'RoPE reuse')) if boost.get(key)]
+            reason = boost.get('fallback_reason') or (
+                'FP16 regional mask fits the existing cache' if boost.get('fp16_dense_bias_forwards') else
+                'kernel unavailable for this run')
             ui['text'].append('Krea 2 Boost: ' + (' + '.join(stages) if stages else
-                              'standard path · ' + boost.get('fallback_reason', 'kernel unavailable for this run')))
+                              'standard path · ' + reason))
         elif anima_boost and family == 'MOSS':
             stages = 'compact regional PyTorch SDPA' if boost['compact_attention_calls'] else 'standard path'
             if boost.get('fallback_reason'):

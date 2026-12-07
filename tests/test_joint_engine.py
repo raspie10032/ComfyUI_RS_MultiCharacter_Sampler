@@ -72,6 +72,59 @@ class JointTests(unittest.TestCase):
         self.assertEqual(audit['kernel_fallback_reason'], 'CUDA driver load failed')
         self.assertFalse(boost.verified['norm', (1,)])
 
+    def test_krea_compact_attention_checks_the_original_dense_mask(self):
+        boost_class = importlib.import_module(pkg + '.krea2_boost').KreaBoost
+        boost = boost_class('cpu', {})
+        q = torch.zeros(1, 4, 3, 8, dtype=torch.float16)
+        kv = q[:, :2].contiguous()
+        mask = q.new_zeros((1, 5)).expand(3, -1)
+        calls = []
+
+        def sdpa(q, k, v, heads, mask, enable_gqa=False, **kwargs):
+            calls.append((mask.is_contiguous(), k.shape[1], enable_gqa))
+            return torch.full_like(q, 0. if mask.is_contiguous() else -0.)
+
+        boost.sdpa = sdpa
+        for _ in range(3):
+            out = boost.regional_attention(sdpa, q, kv, kv, 4, mask,
+                                           grouped=True, compact_bias=True, skip_reshape=True)
+            self.assertTrue(torch.equal(out.view(torch.int16), q.view(torch.int16)))
+        self.assertEqual(calls, [(True, 4, False), (False, 2, True), (True, 4, False),
+                                 (False, 4, False), (True, 4, False)])
+        self.assertEqual(boost.audit['bit_checks_failed'], 2)
+
+    def test_krea_keeps_the_compact_mask_when_gqa_is_unavailable(self):
+        boost_class = importlib.import_module(pkg + '.krea2_boost').KreaBoost
+        boost = boost_class('cpu', {})
+        q = torch.zeros(1, 4, 3, 8, dtype=torch.float16)
+        kv = q[:, :2].contiguous()
+        mask = q.new_zeros((1, 5)).expand(3, -1)
+        calls = []
+
+        def sdpa(q, k, v, heads, mask, enable_gqa=False, **kwargs):
+            calls.append((mask.is_contiguous(), k.shape[1], enable_gqa))
+            if enable_gqa:
+                raise RuntimeError('no grouped backend')
+            return q
+
+        boost.sdpa = sdpa
+        for _ in range(3):
+            out = boost.regional_attention(sdpa, q, kv, kv, 4, mask,
+                                           grouped=True, compact_bias=True, skip_reshape=True)
+            self.assertIs(out, q)
+        self.assertEqual(calls, [(True, 4, False), (False, 2, True), (True, 4, False),
+                                 (False, 4, False), (False, 4, False)])
+        self.assertEqual(boost.audit['compact_bias_calls'], 2)
+
+    def test_krea_fp16_only_uses_compact_attention_above_dense_cache_limit(self):
+        routing = self.make('Krea2')
+        routing.state['image_tokens'] = 4096
+        self.assertFalse(routing.dense_bias_exceeds_cache(2))
+        routing.state['image_tokens'] = 16384
+        self.assertTrue(routing.dense_bias_exceeds_cache(2))
+        routing.state = None
+        self.assertFalse(routing.dense_bias_exceeds_cache(2))
+
     def test_moss_compact_bias_preserves_every_mask_value(self):
         for boxes in (False, True):
             with self.subTest(boxes=boxes):

@@ -4,7 +4,7 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.26 Hangeul](docs/release-1.1.26.md)** keeps thin character masks active when downsampling during progressive generation.
+**[1.1.27 Hangeul](docs/release-1.1.27.md)** adds Krea 2 FP16 Model Boost for large regional masks in regular and progressive sampling.
 
 ## Download a workflow
 
@@ -135,7 +135,7 @@ The Anima kernels fuse AdaLN and residual updates for compatible BF16 checkpoint
 
 On SM 12.0, the bundled Anima kernels also fuse Q/K projection with RMSNorm and RoPE, and FFN projection with GELU or the residual update. These kernels support 1,849, 2,809 and 4,096 image tokens with one or two CFG rows. Eligible regional text attention can skip empty K/V tiles. Each new path checks its first output against the existing implementation and falls back when the check fails.
 
-**Krea 2** speeds up regular and progressive RS regional sampling on NVIDIA SM 8.9 and 12.0 with compatible ComfyUI Krea 2 code and BF16 activations. Supported model setups can reuse FP8 projection inputs and use fused RMSNorm, RoPE and pointwise CUDA kernels. Enable **Model Boost** and check `routing_audit.krea_boost` in `generation_info`. Active references, pose controls and unsupported hooks use the standard path. [Minimum requirements and paired benchmarks](docs/release-1.1.25.md)
+**Krea 2** speeds up RS regional sampling on NVIDIA SM 8.9 and 12.0 with compatible ComfyUI Krea 2 code. With BF16 activations it can reuse FP8 projection inputs and fuse RMSNorm, RoPE and pointwise operations. With FP16 activations and ComfyUI PyTorch SDPA it can reuse compact regional masks and use grouped K/V when the dense mask exceeds the existing 64 MiB cache limit. The first optimized result is checked against the standard path. Enable **Model Boost** and check `routing_audit.krea_boost` in `generation_info`. Active references, pose controls and unsupported hooks use the standard path. [FP16 requirements and benchmarks](docs/release-1.1.27.md) · [FP8 scaled benchmarks](docs/release-1.1.25.md)
 
 **MOSS-Image** accelerates RS regional sampling with bundled attention and ConvRot projection kernels, plus fused residual updates from comfy-kitchen. The kernel path requires 64-bit Linux or Windows, an NVIDIA CUDA GPU with SM 8.9 or 12.0, CUDA-enabled PyTorch with ComfyUI's PyTorch SDPA, and MOSS Image INT8 ConvRot with BF16 activations. ComfyUI 0.46.0 and comfy-kitchen 0.2.41 are the verified baseline on Linux. Windows GPU execution is unverified. In RS Workspace, enable **Use RS regional layout** and **Model Boost**. Regular and progressive sampling use the available kernels after their first bitwise comparison. Existing compact-mask acceleration is available on other NVIDIA GPUs with hardware BF16 (SM 8.0+). Native layout and active references or pose controls use the standard path. Check `routing_audit.moss_boost` in `generation_info` for actual execution.
 
