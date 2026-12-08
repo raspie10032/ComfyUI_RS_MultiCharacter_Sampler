@@ -76,6 +76,8 @@ The panel displays queue/download/estimation state. The first estimate downloads
 
 ## Scene presets and random selection
 
+[English](pose3d-presets.md) · [한국어](pose3d-presets.ko.md) · [日本語](pose3d-presets.ja.md) · [简体中文](pose3d-presets.zh-CN.md) · [繁體中文](pose3d-presets.zh-TW.md)
+
 The node ships with **800 scene presets**, 400 rated G and 400 rated S.
 Each rating has 150 one-person, 150 two-person and 100 three-person scenes.
 Each scene contains mannequin poses, placement, a camera and action tags.

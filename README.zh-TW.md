@@ -4,7 +4,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [詳細文件](docs/README.md) · [更新記錄](CHANGELOG.md) · [釋出版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
-**[1.1.29 Hangeul](docs/release-1.1.29.md)** 可使用 SAM 3D Body 將本機圖片資料夾匯入為個人 3D 場景預設。節點內含 800 個 G/S 級預設，可同時隨機選擇姿勢與鏡頭。
+**[1.1.29 Hangeul](docs/release-1.1.29.md)** 可使用 SAM 3D Body 將本機圖片資料夾匯入為個人 3D 場景預設。節點內含 800 個 G/S 級預設，可同時隨機選擇姿勢與鏡頭。 [3D 場景預設與資料夾匯入指南](docs/pose3d-presets.zh-TW.md)
 
 ## 下載工作流
 

@@ -23,6 +23,7 @@ at a particular version; current usage belongs in the feature guides below.
 | Place points, boxes, words or objects | [Regional layouts](regional-layout.md) · [Model-specific mixed settings](mixed-layout-tuning.md) | [Mixed layouts](../examples/epsilon/README.md) · [Objects](../examples/epsilon/objects/README.md) |
 | Draw or import masks | [Character masks and placement](character-masks.md) | [Mask examples](../examples/character-masks/README.md) |
 | Edit a 3D human rig | [3D editor and Anima/Krea/MOSS pose-adapter setup](pose3d.md) | [Workflow PNG](../examples/pose3d/anima-building-pipe.png) · [Component comparison](pose3d-validation.md) |
+| Use 3D scene presets or import an image folder | [English](pose3d-presets.md) · [한국어](pose3d-presets.ko.md) · [日本語](pose3d-presets.ja.md) · [简体中文](pose3d-presets.zh-CN.md) · [繁體中文](pose3d-presets.zh-TW.md) | Fixed presets, random scenes and SAM 3D Body folder import |
 | Try Anima reference alternatives | [2B/2.9B frames](anima-reference-frame.md) · [Role K/V](anima-role-kv.md) · [v2 cached references](anima-reference-v2.md) | Experimental; separate model/LoRA restrictions apply |
 | Use pose-derived masks | [OpenPose inputs, previews and overlap controls](openpose-mask-guides.md) | [Pose examples](../examples/openpose/README.md) |
 | Use MOSS acceleration | [MOSS 8-step LoRA setup](moss-8step.md) | [Two characters, CFG 3](../examples/moss-8step/two-cfg3.json) |

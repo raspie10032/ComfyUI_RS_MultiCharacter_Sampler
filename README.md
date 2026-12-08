@@ -4,7 +4,7 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.29 Hangeul](docs/release-1.1.29.md)** imports a local folder of images as personal 3D scene presets with SAM 3D Body. The node comes with 800 editable G/S scenes and seeded random pose and camera selection. [Folder import guide](docs/pose3d.md#import-a-folder-of-images)
+**[1.1.29 Hangeul](docs/release-1.1.29.md)** imports a local folder of images as personal 3D scene presets with SAM 3D Body. The node comes with 800 editable G/S scenes and seeded random pose and camera selection. [3D scene presets and folder import guide](docs/pose3d-presets.md)
 
 ## Download a workflow
 

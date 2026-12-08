@@ -4,7 +4,7 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.29 한글](docs/release-1.1.29.md)**에서 SAM 3D Body로 이미지 폴더를 개인 3D 장면 프리셋 목록에 추가할 수 있습니다. G·S 등급 프리셋 800개와 포즈·카메라 랜덤 선택을 제공합니다. [폴더 가져오기 사용법](docs/pose3d.md#import-a-folder-of-images)
+**[1.1.29 한글](docs/release-1.1.29.md)**에서 SAM 3D Body로 이미지 폴더를 개인 3D 장면 프리셋 목록에 추가할 수 있습니다. G·S 등급 프리셋 800개와 포즈·카메라 랜덤 선택을 제공합니다. [3D 장면 프리셋과 폴더 가져오기 가이드](docs/pose3d-presets.ko.md)
 
 ## 워크플로 다운로드
 
