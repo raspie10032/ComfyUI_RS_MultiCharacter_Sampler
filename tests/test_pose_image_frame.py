@@ -61,6 +61,27 @@ class ImageFrameTests(unittest.TestCase):
         self.assertEqual((scene['width'], scene['height']), (base['width'], base['height']))
         self.assertIn('source_frame', scene['people'][0])
 
+    def test_group_camera_preserves_projected_torso_offsets_at_different_depths(self):
+        g = m.global_matrices({})
+        coords = g[:, :3, 3] * [1, -1, -1]
+        width, height, focal = 800, 640, 700.
+        predictions = []
+        for tx, ty, tz in ((-.9, .8, 4.4), (.8, 1.1, 5.6)):
+            projected = (coords + [tx, ty, tz])
+            uv = projected[:, :2] * focal / projected[:, 2:] + [width/2, height/2]
+            predictions.append(dict(pred_global_rots=g[:, :3, :3], pred_joint_coords=coords,
+                                    pred_cam_t=[tx, ty, tz], focal_length=focal, pred_keypoints_2d=uv))
+        scene = e.import_group(predictions, (height, width))
+        self.assertEqual([person['id'] for person in scene['people']], [1, 2])
+        indices = [m.asset()['names'].index(m.asset()['controls'][key])
+                   for key in ('pelvis', 'chest', 'neck', 'head')]
+        for person, prediction in zip(scene['people'], predictions, strict=True):
+            world = g[indices, :3, 3] * person['scale'] + person['position']
+            uv = p.project(world, scene['camera'], width, height)[:, :2]
+            np.testing.assert_allclose(uv, prediction['pred_keypoints_2d'][indices], atol=1e-9, rtol=0)
+        with self.assertRaisesRegex(ValueError, 'same pose'):
+            e.import_group([predictions[0]]*2, (height, width))
+
     def test_empty_and_crossing_triangles_and_missing_openpose_joints(self):
         planes = [[0, 1, 0, -1.2], [0, -1, 0, 3], [1, 0, 0, 3],
                   [-1, 0, 0, 3], [0, 0, 1, 3]]

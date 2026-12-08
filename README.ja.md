@@ -4,7 +4,7 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.28 Hangeul](docs/release-1.1.28.md)** では、G・S の 3D シーンプリセット 800 件と、ポーズとカメラをまとめてランダムに選ぶ機能を追加しました。
+**[1.1.29 Hangeul](docs/release-1.1.29.md)** では、SAM 3D Body を使って画像フォルダーから個人用の 3D シーンプリセットを作成できます。G・S のプリセット 800 件と、ポーズとカメラをまとめてランダムに選ぶ機能も利用できます。
 
 ## ワークフローのダウンロード
 

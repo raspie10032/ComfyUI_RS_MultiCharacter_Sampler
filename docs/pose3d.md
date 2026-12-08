@@ -89,7 +89,39 @@ and progressive RS samplers add the selected action tags to the shared prompt.
 To choose a particular pose and edit it, open the 3D editor, select a scene
 under **Scene presets**, click **Load preset**, then **Apply to node**.
 
-### Add your own Q/E scenes
+### Import a folder of images
+
+Place your PNG, JPEG or WebP images in one subfolder of `ComfyUI/input`.
+From the ComfyUI directory, run this command using your ComfyUI Python environment.
+
+```sh
+python custom_nodes/ComfyUI_RS_MultiCharacter_Sampler/tools/pose3d/import-image-folder.py my-poses --rating Q
+```
+
+Install the [RT-DETR v4 FP16 person detector](https://huggingface.co/Comfy-Org/RT-DETR/blob/main/diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors)
+in `ComfyUI/models/diffusion_models`. The first use retrieves the same SAM 3D Body
+weights (2.83 GB) as **Image → 3D**. A compatible ComfyUI core must support both models.
+The script detects one to three people per image, numbers their boxes from left
+to right, then fits the bodies to a shared camera. It adds the scenes to
+`ComfyUI/models/rs_pose3d/scene-presets.json`. The assigned rating applies to the
+whole folder. The catalogue stores mannequin geometry and camera values.
+The source images and filenames stay on the local machine.
+
+Click **Refresh library** in the 3D editor to see the new presets. Check their
+body positions and occluded joints in the viewport. The script reports
+unreadable images, unsupported person counts and unusable estimates in the
+terminal. Add `--people 2` when every source should contain two people, so a
+missed detection skips the image. You can lower `--threshold` and review the
+results if partially occluded people are missed. Use **Preset** body types
+and match the source aspect ratio in random generation to preserve the framing.
+
+**한국어:** `ComfyUI/input/my-poses`에 이미지를 넣고 위 명령을 실행하세요.
+이미지별로 1~3인 장면을 추출해 왼쪽부터 인물 번호를 붙이고, 지정한 등급으로
+개인 목록에 추가합니다. **라이브러리 새로고침** 후 장면과 가려진 관절을 확인하세요.
+`--rating`으로 폴더 전체 등급을 지정합니다. 2인 전용 폴더는 `--people 2`를 붙이면
+감지 인원이 2명이 아닌 이미지를 건너뜁니다.
+
+### Add your own Q/E scenes by hand
 
 Create a version 2 mannequin scene with one to three people and click **Save
 scene** in the editor. In `ComfyUI/models/rs_pose3d/scene-presets.json`, add an
