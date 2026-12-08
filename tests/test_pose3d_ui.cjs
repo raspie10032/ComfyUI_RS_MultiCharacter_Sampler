@@ -3,11 +3,12 @@ const {randomUUID}=require('crypto');
 class Element{
  constructor(tag){this.tag=tag;this.style={};this.children=[];this.files=[];this.width=240;}
  append(...children){this.children.push(...children);}setAttribute(){}focus(){this.focused=true;}click(){this.clicked=true;}remove(){this.removed=true;}
+ dispatchEvent(event){this.lastEvent=event;}
  getContext(){return {clearRect(){},fillRect(){},fillText(){}};}
 }
 let extension,uploadCalls=0,queueCalls=0,historyCalls=0,removedListeners=0,queued,history,preview;
 const listeners=new Map(),windowListeners=new Map();
-const sandbox={Blob,FormData,URL,URLSearchParams,AbortController,DOMException,Uint8Array,crypto:{randomUUID},
+const sandbox={Blob,FormData,URL,URLSearchParams,AbortController,DOMException,CustomEvent,Uint8Array,crypto:{randomUUID},
  location:{origin:'http://localhost:8188'},
  notifyLayoutPreview:graph=>graph?.setDirtyCanvas(true,true),
  app:{registerExtension:e=>extension=e,extensionManager:{setting:{get:()=> 'en'}}},
@@ -47,7 +48,7 @@ assert.match(editorBundle,/hant\|tw\|hk\|mo/);
 assert.match(editorBundle,/includes\(["']hans["']\)/);
 
 class Node{
- constructor(){this.widgets=[{name:'scene_json',value:JSON.stringify({version:2,people:[{id:1}],camera:{original:true}})}];this.inputs=[];this.graph={change:()=>this.changed=true,setDirtyCanvas(){}};}
+ constructor(){this.widgets=[{name:'scene_json',value:JSON.stringify({version:2,people:[{id:1}],camera:{original:true}})}, {name:'scene_wildcard',value:''}, {name:'scene_seed',value:-1}];this.inputs=[];this.graph={change:()=>this.changed=true,setDirtyCanvas(){}};}
  addWidget(type,name,value,callback){const w={type,name,value,callback};this.widgets.push(w);return w;}
  addDOMWidget(name,type,element){const w={name,type,element};this.widgets.push(w);return w;}
 }
@@ -68,6 +69,9 @@ sandbox.app.extensionManager.setting.get=()=> 'en';
 const file=new Blob(['test image'],{type:'image/png'}),imported={version:2,people:[{id:1,joints:{head:[1,2,3]}}],width:380,height:280,camera:{source:true}};
 function goodHistory(){const id=Object.keys(queued.output).find(x=>x.startsWith('rs_pose_estimate_'));return {'my-import':{outputs:{[id]:{rs_pose_image:[{pose:{joints:{}},scene:imported}]}},status:{completed:true}}};}
 async function run(){
+ sandbox.workspaceText=(await import('../web/app_messages.js')).workspaceText;
+ const bodyPickerSource=fs.readFileSync('web/pose3d/scene_wildcard.mjs','utf8').replaceAll('export function','function');
+ vm.runInContext(bodyPickerSource,sandbox);
  await extension.beforeRegisterNodeDef(Node,{name:'RSMultiCharacterPose3D'});
  const node=new Node();node.onNodeCreated();assert(node.widgets.some(w=>w.name==='pose3d_import'&&w.serialize===false));
  history=goodHistory;await sandbox.importImage(node,file);
@@ -80,7 +84,47 @@ async function run(){
  const message={type:'rs-pose3d-image-request',requestId:randomUUID(),file};
  const beforeBad=queueCalls;await receive({...event(message),origin:'https://wrong.example'});assert.equal(queueCalls,beforeBad);
  await receive(event(message));assert.equal(posts.at(-1).type,'rs-pose3d-image-result');assert.equal(posts.at(-1).requestId,message.requestId);
+ const wildcard=node.widgets.find(w=>w.name==='scene_wildcard');
+ await receive(event({type:'rs-pose3d-wildcard',wildcard:'__pose/2/S__'}));
+ assert.equal(wildcard.value,'__pose/2/S__');assert.deepEqual(JSON.parse(node.widgets[0].value),imported);
+ const [form,hint]=node.widgets.find(w=>w.name==='pose3d_scene_picker').element.children;
+ const [toggleLabel,filters,bodies]=form.children, [toggle]=toggleLabel.children;
+ const [,people]=filters.children[0].children, [,rating]=filters.children[1].children;
+ assert.equal(wildcard.hidden,true);assert.equal(toggle.checked,true);assert.equal(people.value,'2');assert.equal(rating.value,'S');
+ assert.match(hint.textContent,/Each generation/);
+ people.value='3';people.onchange();rating.value='all';rating.onchange();
+ assert.equal(wildcard.value,'__pose/3/all__');
+ const bodySelects=bodies.children.map(row=>row.children[1]);
+ assert.deepEqual(bodySelects.map(select=>select.value),['preset','preset','preset']);
+ assert.deepEqual(bodies.children.map(row=>row.hidden),[false,false,false]);
+ bodySelects[0].value='adult';bodySelects[1].value='teen';bodySelects[2].value='child';bodies.onchange();
+ assert.equal(wildcard.value,'__pose/3/all/adult,teen,child__');
+ const restored=new Node();restored.onNodeCreated();restored.widgets[1].value=wildcard.value;restored.onGraphConfigured();
+ const restoredBodies=restored.widgets.find(w=>w.name==='pose3d_scene_picker').element.children[0].children[2];
+ assert.deepEqual(restoredBodies.children.map(row=>row.children[1].value),['adult','teen','child']);
+ people.value='1';people.onchange();
+ assert.equal(wildcard.value,'__pose/1/all/adult__');
+ assert.deepEqual(bodies.children.map(row=>row.hidden),[false,true,true]);
+ toggle.checked=false;toggle.onchange();
+ assert.equal(wildcard.value,'');assert.equal(filters.hidden,true);assert.equal(bodies.hidden,true);
+ toggle.checked=true;toggle.onchange();assert.equal(wildcard.value,'__pose/1/all/adult__');
+ wildcard.value='__POSE/2/s__';
+ const sceneSeed=node.widgets.find(w=>w.name==='scene_seed');sceneSeed.value=8;
+ node.onGraphConfigured();assert.equal(people.value,'2');assert.equal(rating.value,'S');assert.match(hint.textContent,/fixed scene seed/);
+ node.inputs.push({name:'scene_wildcard',link:5});node.onConnectionsChange();
+ assert.equal(form.disabled,true);assert.equal(filters.hidden,true);assert.match(hint.textContent,/connected node/);
+ node.inputs.pop();node.onConnectionsChange();assert.equal(form.disabled,false);
+ assert.equal(wildcard.value,'__POSE/2/s__');
+ await receive(event({type:'rs-pose3d-wildcard',wildcard:'__pose/2/S/teen__'}));
+ assert.equal(wildcard.value,'__POSE/2/s__');
+ await receive(event({type:'rs-pose3d-wildcard',wildcard:'__pose/2/S/teen,preset__'}));
+ assert.equal(wildcard.value,'__pose/2/S/teen,preset__');
+ assert.deepEqual(bodySelects.map(select=>select.value),['teen','preset','preset']);
+ const wildcardPreview=node.widgets.find(w=>w.name==='pose3d_status').element;
+ node.onExecuted({pose3d:[{wildcard:'__pose/2/S__',masks:[]}]});assert.match(wildcardPreview.textContent,/Queue a generation/);
+ node.onExecuted({pose3d:[{wildcard:'__pose/2/S/teen,preset__',preset:{name:'Scene 2',rating:'S'},masks:[]}]});assert.match(wildcardPreview.textContent,/\[S\] Scene 2/);
  const applied={...imported,width:512};await receive(event({type:'rs-pose3d-apply',scene:applied}));assert.equal(JSON.parse(node.widgets[0].value).width,512);
+ assert.equal(wildcard.value,'');
  const second=new Node();second.onNodeCreated();let complete;
  history=()=>new Promise(resolve=>complete=resolve);
  const pending=sandbox.importImage(second,file);await new Promise(setImmediate);

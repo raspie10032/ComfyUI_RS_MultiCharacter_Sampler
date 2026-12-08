@@ -6,6 +6,7 @@ versions and downloadable assets, see [GitHub Releases](https://github.com/raspi
 
 | Version | Main change | Details |
 | --- | --- | --- |
+| **1.1.28 Hangeul** | Add 800 G/S scene presets and random 3D pose and camera selection. | [Release notes](docs/release-1.1.28.md) |
 | **1.1.27 Hangeul** | Speed up large Krea 2 FP16 regional masks in regular and progressive sampling. | [Release notes and benchmarks](docs/release-1.1.27.md) |
 | **1.1.26 Hangeul** | Keep thin character masks through progressive downsampling. | [Release notes](docs/release-1.1.26.md) |
 | **1.1.25 Hangeul** | Add Krea 2 Model Boost and load bundled CUDA kernels on 64-bit Windows. | [Release notes and benchmarks](docs/release-1.1.25.md) |

@@ -11,6 +11,14 @@
 .rs-app-field textarea{resize:vertical;width:100%}.rs-app-toggle{display:flex;align-items:center;gap:10px;margin:13px 0}.rs-app-toggle input{width:18px;height:18px}
 .rs-app-hint{color:#abbdd0;font-size:13px}.rs-app-error{color:#ffbc9c}.rs-app-status{padding:10px 24px;margin:0;border-top:1px solid #354354;white-space:pre-wrap}
 .rs-app-editor{position:relative;max-width:900px;min-height:100px;margin:12px 0;background:#101820}.rs-app-workspace details{margin:15px 0}.rs-app-workspace summary{cursor:pointer;color:#9ec9ef}
+.rs-app-editor:has(>.rs-pose3d-picker){min-height:0;background:transparent}
+.rs-pose3d-picker{box-sizing:border-box;padding:8px;color:var(--input-text,#e6edf4);font:13px/1.4 system-ui,sans-serif}
+.rs-pose3d-picker fieldset{margin:0;padding:0;min-width:0;border:0}
+.rs-pose3d-picker fieldset>label{display:flex;align-items:center;gap:6px}
+.rs-pose3d-filters:not([hidden]){display:flex;gap:12px;margin-top:8px}
+.rs-pose3d-filters>label:not([hidden]){display:grid;flex:1;min-width:0;gap:3px}
+.rs-pose3d-filters select{min-width:0;color:inherit;background:var(--comfy-input-bg,#17222e);border:1px solid var(--border-color,#42546a);border-radius:4px}
+.rs-pose3d-picker p{margin:6px 0 0;font-size:12px}
 .rs-app-workspace .rs-pose3d-preview{height:280px!important;min-height:280px}.rs-pose3d-modal{z-index:10050!important}
 .rs-app-card pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101820;padding:10px;border-radius:6px}
 @media(max-width:850px){.rs-app-content{grid-template-columns:1fr}.rs-app-content>aside{border-right:0}.rs-app-field{grid-template-columns:1fr}.rs-app-workspace header{flex-wrap:wrap}}

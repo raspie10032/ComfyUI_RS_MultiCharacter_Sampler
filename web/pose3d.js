@@ -3,10 +3,18 @@ import {app} from '../../scripts/app.js';
 import {api} from '../../scripts/api.js';
 import {uiLocale, chineseText} from "./i18n.js";
 import {notifyLayoutPreview} from './mask_preview.js';
+import {workspaceText} from './app_messages.js';
+import {addSceneBodyPicker, formatSceneWildcard, parseSceneWildcard} from './pose3d/scene_wildcard.mjs';
 const states=new WeakMap();
 const widget=node=>node.widgets?.find(w=>w.name==='scene_json');
+const wildcardWidget=node=>node.widgets?.find(w=>w.name==='scene_wildcard');
+const wildcardLinked=node=>node.inputs?.some(i=>i.name==='scene_wildcard'&&i.link!=null);
+export function poseSceneIsRandom(node){
+    return Boolean(wildcardWidget(node)?.value?.trim()||wildcardLinked(node));
+}
 const linked=node=>node.inputs?.some(i=>i.name==='scene_json'&&i.link!=null);
-const key=node=>JSON.stringify([widget(node)?.value,node.inputs?.find(i=>i.name==='scene_json')?.link]);
+const key=node=>JSON.stringify([widget(node)?.value,wildcardWidget(node)?.value,
+    ...['scene_json','scene_wildcard'].map(name=>node.inputs?.find(i=>i.name===name)?.link)]);
 const locale=()=>uiLocale(app.extensionManager?.setting?.get?.('Comfy.Locale'));
 const label=(en,ko,ja)=>{
     const lang=locale();
@@ -26,6 +34,7 @@ const poseNotices={
     sceneSize:['Scene must be under 100 KB.','100KB 이하의 장면 파일을 선택하세요.','100 KB 以下のシーンファイルを選んでください。','请选择不超过 100 KB 的场景文件。','請選擇不超過 100 KB 的場景檔案。'],
     preview:['3D mask preview failed.','3D 마스크 미리보기를 불러올 수 없습니다.','3D マスクをプレビューできません。','无法预览 3D 蒙版。','無法預覽 3D 遮罩。'],
     sceneJson:['Invalid scene JSON.','장면 JSON 형식을 확인하세요.','シーンの JSON 形式を確認してください。','请检查场景的 JSON 格式。','請檢查場景的 JSON 格式。'],
+    wildcardPreview:['Queue a generation to preview the selected scene.','생성을 실행하면 뽑힌 장면이 표시됩니다.','生成すると選ばれたシーンが表示されます。','开始生成后将显示抽中的场景。','開始生成後將顯示抽中的場景。'],
 };
 const notice=key=>poseNotices[key][{en:0,ko:1,ja:2,zh:3,'zh-TW':4}[locale()]];
 const errorText=error=>error?.message??error?.response?.error?.message??notice('failed');
@@ -66,8 +75,79 @@ async function estimateImagePose(file,requestId,signal,onProgress=()=>{}){
     throw new DOMException('Editor closed.','AbortError');
     }finally{api.removeEventListener('rs_mc_tagger_progress',progress);}
 }
+function setWildcard(node,value){
+    const w=wildcardWidget(node);if(!w)return;
+    w.value=value;w.callback?.(value);
+}
+function addScenePicker(node){
+    const wildcard=wildcardWidget(node);
+    if(!wildcard)return;
+    const seed=node.widgets.find(w=>w.name==='scene_seed');
+    const t=(key,values)=>workspaceText(key,values,locale());
+    const container=document.createElement('div');
+    container.className='rs-pose3d-picker';
+    const form=document.createElement('fieldset');
+    const toggleLabel=document.createElement('label'), toggle=document.createElement('input');
+    toggle.type='checkbox';
+    toggleLabel.append(toggle,` ${t('poseRandom')}`);
+    const filters=document.createElement('div');
+    filters.className='rs-pose3d-filters';
+    function select(label, options){
+        const row=document.createElement('label'), caption=document.createElement('span'), input=document.createElement('select');
+        caption.textContent=t(label);
+        for(const [value, text] of options){
+            const option=document.createElement('option');option.value=value;option.textContent=text;input.append(option);
+        }
+        row.append(caption,input);filters.append(row);return input;
+    }
+    const people=select('posePeople',[['1',t('poseOnePerson')],...['2','3'].map(count=>[count,t('posePeopleCount',{count})])]);
+    const rating=select('poseRating',[
+        ['G','G'],['S','S'],...['Q','E'].map(value=>[value,t('poseLocalRating',{rating:value})]),
+        ['all',t('poseAllRatings')],
+    ]);
+    people.value='2';rating.value='G';
+    const bodyRow=document.createElement('div');
+    bodyRow.className='rs-pose3d-filters';
+    const bodyPicker=addSceneBodyPicker(bodyRow,locale());
+    const hint=document.createElement('p');hint.setAttribute('role','status');
+    form.append(toggleLabel,filters,bodyRow);container.append(form,hint);
+    const picker=node.addDOMWidget('pose3d_scene_picker','RS_POSE3D_SCENE_PICKER',container,{serialize:false,hideOnZoom:false});
+    picker.serialize=false;picker.computeSize=()=>[240,filters.hidden?62:166];
+    const sync=()=>{
+        const value=wildcard.value?.trim()??'', isLinked=wildcardLinked(node);
+        const scene=parseSceneWildcard(value), wasHidden=filters.hidden;
+        if(scene){people.value=scene.count;rating.value=scene.rating;bodyPicker.write(scene.bodies);}
+        form.disabled=Boolean(isLinked);
+        toggle.checked=Boolean(value||isLinked);
+        bodyRow.hidden=filters.hidden=!value||Boolean(isLinked);
+        bodyPicker.show(people.value);
+        hint.hidden=!toggle.checked;
+        hint.textContent=t(isLinked?'poseLinkedScene':value&&!scene?'poseInvalidScene':seed?.value>=0?'poseFixedHint':'poseRandomHint');
+        if(wasHidden&&!filters.hidden&&node.size&&node.computeSize){
+            const [width,height]=node.computeSize();
+            node.setSize?.([Math.max(node.size[0],width),Math.max(node.size[1],height)]);
+        }
+        node.setDirtyCanvas?.(true,true);
+    };
+    const update=()=>{
+        if(wildcardLinked(node))return;
+        const value=toggle.checked?formatSceneWildcard(people.value,rating.value,bodyPicker.read(people.value)):'';
+        node.graph?.beforeChange?.();
+        try{setWildcard(node,value);node.graph?.change?.();}
+        finally{node.graph?.afterChange?.();}
+    };
+    toggle.onchange=people.onchange=rating.onchange=bodyRow.onchange=update;
+    for(const input of [wildcard,seed]){
+        if(!input)continue;
+        const before=input.callback;
+        input.callback=function(){const result=before?.apply(this,arguments);sync();return result;};
+    }
+    states.get(node).syncPicker=sync;
+    sync();
+}
 function saveScene(node,scene){
     const raw=JSON.stringify(scene);if(raw.length>100000)throw Error(notice('sceneSize'));
+    setWildcard(node,'');
     widget(node).value=raw;widget(node).callback?.(raw);node.graph?.change?.();states.get(node).key=null;schedule(node);
 }
 async function importImage(node,file){
@@ -93,12 +173,14 @@ function accept(node,data){
         ctx.fillStyle='white';ctx.font='bold 16px sans-serif';ctx.fillText(String(m.number),m.center[0]*c.width,m.center[1]*c.height);
     }
     s.status.textContent=label('Character slots: ','캐릭터 번호: ','人物番号: ')+s.masks.map(m=>m.number).join(', ');
+    if(data.preset)s.status.textContent=`[${data.preset.rating}] ${data.preset.name}\n${s.status.textContent}`;
     notifyLayoutPreview(node.graph);
 }
 function schedule(node){
     const s=states.get(node);if(!s)return;const snapshot=key(node);if(s.key===snapshot)return;
     s.key=snapshot;s.masks=null;s.error=null;clearTimeout(s.timer);s.controller?.abort();
     s.canvas.getContext('2d').clearRect(0,0,s.canvas.width,s.canvas.height);
+    if(poseSceneIsRandom(node)){s.status.textContent=notice('wildcardPreview');return;}
     if(linked(node)){s.status.textContent=label('Run once to preview the connected scene.','연결한 장면은 한 번 실행하면 표시됩니다.','接続シーンは一度実行すると表示されます。');return;}
     s.timer=setTimeout(async()=>{
         const controller=new AbortController();s.controller=controller;
@@ -129,9 +211,18 @@ function openEditor(node){
     const imageController=new AbortController();let imageBusy=false;
     const receive=async event=>{
         if(event.source!==frame.contentWindow||event.origin!==location.origin||event.data?.token!==token)return;
-        if(event.data.type==='rs-pose3d-ready')frame.contentWindow.postMessage({type:'rs-pose3d-init',scene,locale:locale(),token},location.origin);
+        if(event.data.type==='rs-pose3d-ready')frame.contentWindow.postMessage({type:'rs-pose3d-init',scene,wildcard:wildcardWidget(node)?.value,locale:locale(),token},location.origin);
         if(event.data.type==='rs-pose3d-apply'){
             saveScene(node,event.data.scene);
+        }
+        if(event.data.type==='rs-pose3d-wildcard'){
+            const value=event.data.wildcard;
+            if(!parseSceneWildcard(value))return;
+            if(wildcardLinked(node)){
+                frame.contentWindow.postMessage({type:'rs-pose3d-error',error:workspaceText('poseLinkedScene',{},locale()),token},location.origin);
+                return;
+            }
+            setWildcard(node,value);node.graph?.change?.();
         }
         if(event.data.type==='rs-pose3d-image-request'&&!imageBusy){
             const requestId=event.data.requestId;
@@ -160,6 +251,12 @@ app.registerExtension({name:'RS.MultiCharacter.Pose3D',
             const status=document.createElement('div');status.style.cssText='padding:6px;white-space:pre-wrap;color:#c9d6e3;font-size:12px';states.set(this,{canvas,status});
             const scene=widget(this);scene.hidden=true;scene.type='rs-mc-hidden';scene.computeSize=()=>[0,-4];
             const old=scene.callback;scene.callback=function(){const r=old?.apply(this,arguments);schedule(node);return r;};
+            const wildcard=wildcardWidget(this);
+            if(wildcard){
+                wildcard.hidden=true;wildcard.type='rs-mc-hidden';wildcard.computeSize=()=>[0,-4];
+                const before=wildcard.callback;wildcard.callback=function(){const r=before?.apply(this,arguments);schedule(node);return r;};
+                addScenePicker(this);
+            }
             this.addWidget('button',label('Open 3D editor','3D 편집기 열기','3Dエディターを開く'),null,()=>openEditor(this),{serialize:false}).serialize=false;
             const drop=document.createElement('div');drop.style.cssText='padding:8px;border:1px dashed #70879e;border-radius:5px;text-align:center;color:#dce7f2;background:#202833';
             const upload=document.createElement('button');upload.textContent=label('Image → 3D','이미지 → 3D','画像 → 3D');upload.style.cssText='width:100%;padding:8px;cursor:pointer';states.get(this).upload=upload;
@@ -181,12 +278,19 @@ app.registerExtension({name:'RS.MultiCharacter.Pose3D',
             if (!(values && 'pose_control' in values) && (!Array.isArray(data?.widgets_values) || data.widgets_values.length < 5)) {
                 const mode=this.widgets?.find(w=>w.name==='pose_control');if(mode)mode.value='masks_only';
             }
+            states.get(this)?.syncPicker?.();
             return result;
         };
         const configured=nodeType.prototype.onGraphConfigured;
-        nodeType.prototype.onGraphConfigured=function(){const r=configured?.apply(this,arguments);schedule(this);return r;};
+        nodeType.prototype.onGraphConfigured=function(){const r=configured?.apply(this,arguments);states.get(this)?.syncPicker?.();schedule(this);return r;};
+        const connections=nodeType.prototype.onConnectionsChange;
+        nodeType.prototype.onConnectionsChange=function(){const r=connections?.apply(this,arguments);states.get(this)?.syncPicker?.();schedule(this);return r;};
         const executed=nodeType.prototype.onExecuted;
-        nodeType.prototype.onExecuted=function(message){const r=executed?.apply(this,arguments);if(message?.pose3d?.[0])accept(this,message.pose3d[0]);return r;};
+        nodeType.prototype.onExecuted=function(message){
+            const r=executed?.apply(this,arguments), data=message?.pose3d?.[0];
+            if(data && (data.wildcard==null || wildcardLinked(this) || data.wildcard===(wildcardWidget(this)?.value?.trim()??''))) accept(this,data);
+            return r;
+        };
         const removed=nodeType.prototype.onRemoved;
         nodeType.prototype.onRemoved=function(){const s=states.get(this);clearTimeout(s?.timer);s?.controller?.abort();s?.importController?.abort();s?.close?.();states.delete(this);return removed?.apply(this,arguments);};
     }

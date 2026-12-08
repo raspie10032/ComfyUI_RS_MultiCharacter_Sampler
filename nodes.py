@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
+from dataclasses import replace
 import hashlib
 import json
 import math
@@ -153,7 +154,7 @@ class RSMultiCharacterSampler:
         else:
             raise ValueError("Connect Anima, SD1.5 base, SDXL base, Krea2, MOSS-Image or native FLUX.1/2/3. FLUX Fill/Control, SD2, Refiner, inpainting and instruct-pix2pix models need different inputs and are unsupported here.")
         from .anima_pose_control import validate_model_patches
-        from .pose_pipe import apply_pipe_pose, incompatible_pose_references
+        from .pose_pipe import append_pose_actions, apply_pipe_pose, incompatible_pose_references
         pose_control = validate_model_patches(model, family)
         if pose_control and incompatible_pose_references(model, character_pipe, family):
             raise ValueError('Choose SnapRef or Reference Frame v2 with Anima LLLite. / '
@@ -184,6 +185,9 @@ class RSMultiCharacterSampler:
             raise ValueError("Choose valid prompt text and syntax.")
         pipe = resolved_pipe
         model, pipe_pose_status = apply_pipe_pose(model, vae, pipe, family, settings['width'], settings['height'], unique_id)
+        if pipe_pose_status and (action_tags := pipe_pose_status.get('action_tags')):
+            prompt = append_pose_actions(prompt, action_tags)
+            pipe = replace(pipe, prompt=prompt)
         from .pose_adapter import prepare_pose, pose_conditioning, scene_pose_reference_error
         if (family in ('Krea2', 'MOSS') and model.model_options.get('rs_3d_pose') and
                 incompatible_pose_references(model, pipe, family)):
@@ -239,7 +243,6 @@ class RSMultiCharacterSampler:
                 raise ValueError('Role K/V does not apply body-part name guidance yet. Set body-part strength to 0; masks remain usable. / '
                                  'Role K/V는 부위 이름 유도를 아직 지원하지 않습니다. 부위 강도를 0으로 두세요. 마스크는 사용할 수 있습니다.')
         if family == 'Anima' and refs and not (role_refs or snap_refs):
-            from dataclasses import replace
             from .reference_assets import frame_adapter, _verified_adapter
             model = model.clone()
             pipe = replace(pipe, characters=tuple(replace(c, reference=FrameImageReference(

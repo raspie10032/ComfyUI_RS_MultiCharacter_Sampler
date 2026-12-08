@@ -6,6 +6,7 @@ import {api} from '../../scripts/api.js';
 import {Workspace, widget, setValue, ancestorPrompt, executionNodes} from './app_graph.js';
 import {promptFields, restoreTemplates, resolvePrompts, expandedPrompt} from './app_wildcards.js';
 import {attachAutocomplete, setWildcardNames, isPromptWidget} from './prompt_autocomplete.js';
+import {poseSceneIsRandom} from './pose3d.js';
 
 function t(key, values) {
     const locale = app.extensionManager?.setting?.get?.('Comfy.Locale') ?? globalThis.navigator?.language;
@@ -43,13 +44,13 @@ function restoreDOM() {
     }
     mounted = [];
 }
-function mountEditor(node, name, parent) {
+function mountEditor(node, name, parent, minHeight = 350) {
     const w = widget(node, name), element = w?.element;
     if (!element) { el('p', t('editorLoading'), parent); return; }
     const marker = document.createComment('RS workspace editor'); element.before(marker);
     mounted.push({element, marker, style: element.getAttribute('style')});
     const host = el('div', null, parent, 'rs-app-editor'); host.append(element);
-    element.style.cssText = 'position:relative!important;transform:none!important;width:100%!important;height:auto!important;min-height:350px;display:block!important;visibility:visible!important;';
+    element.style.cssText = `position:relative!important;transform:none!important;width:100%!important;height:auto!important;min-height:${minHeight}px;display:block!important;visibility:visible!important;`;
 }
 function choices(w) { const values = w.options?.values; return typeof values === 'function' ? values() : values; }
 function field(node, name, parent, label) {
@@ -121,6 +122,7 @@ function section(title, parent) { const box = el('section', null, parent, 'rs-ap
 function advanced(node, parent, omit = []) {
     const details = el('details', null, parent); el('summary', t('advanced'), details);
     fields(node, details, (node.widgets ?? []).map(w => w.name).filter(n => !omit.includes(n)));
+    return details;
 }
 function toggle(key, label, parent) {
     const row = el('label', null, parent, 'rs-app-toggle'), box = el('input', null, row);
@@ -205,6 +207,9 @@ function render() {
     if (currentTab === 'pose') {
         workspace.route();
         const box = section(t('poseScene'), panel), node = workspace.node('pose');
+        if (workspace.state.pose && widget(node, 'pose3d_scene_picker')) {
+            mountEditor(node, 'pose3d_scene_picker', box, 0);
+        }
         const open = node.widgets?.find(w => w.type === 'button');
         if (open) button(t('openPose'), box, () => {
             const canvas = document.createElement('canvas');
@@ -213,10 +218,10 @@ function render() {
         });
         mountEditor(node, 'pose3d_import', box); mountEditor(node, 'pose3d_preview', box); mountEditor(node, 'pose3d_status', box);
         if (workspace.state.pose) {
-            const cap = workspace.model?.capabilities;
             for (const name of ['pose_control', 'pose_strength', 'pose_start', 'pose_end', 'anima_pose_model']) field(node, name, box);
         }
-        advanced(node, box);
+        const extra = advanced(node, box, ['scene_wildcard', 'scene_seed']);
+        if (workspace.state.pose) field(node, 'scene_seed', extra, t('poseSceneSeed'));
     }
     if (currentTab === 'camera') {
         cameraControls(workspace.node('camera'), panel);
@@ -225,7 +230,20 @@ function render() {
     if (currentTab === 'settings') {
         const sample = workspace.sample(), box = section(t('sampling'), panel);
         const primary = ['prompt','negative_prompt','width','height','seed','steps','cfg','sampler_name','scheduler', 'start_scale'];
-        fields(sample, box, primary);
+        field(sample, 'prompt', box, t('globalPrompt'));
+        if (workspace.state.pose) {
+            const pose = workspace.node('pose');
+            if (poseSceneIsRandom(pose)) el('p', t('poseWildcardTags'), box, 'rs-app-hint');
+            else {
+                let tags;
+                try { tags = JSON.parse(widget(pose, 'scene_json')?.value).action_tags; }
+                catch { /* The pose editor reports invalid scene JSON. */ }
+                if (Array.isArray(tags) && tags.length) {
+                    el('p', t('poseActionTags', {tags: tags.join(', ')}), box, 'rs-app-hint');
+                }
+            }
+        }
+        fields(sample, box, primary.slice(1));
         const profile = workspace.model?.profile;
         if (profile === 'moss') toggle('mossRegional', t('mossRegional'), box);
         if (['anima', 'krea2', 'moss'].includes(profile) && widget(sample, 'anima_boost')) {

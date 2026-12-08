@@ -4,7 +4,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [詳細文件](docs/README.md) · [更新記錄](CHANGELOG.md) · [釋出版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
-**[1.1.27 Hangeul](docs/release-1.1.27.md)** 為使用大型區域遮罩的 Krea 2 FP16 一般與漸進式取樣新增 Model Boost。
+**[1.1.28 Hangeul](docs/release-1.1.28.md)** 新增 800 個 G/S 級 3D 場景預設，可同時隨機選擇姿勢與鏡頭。
 
 ## 下載工作流
 

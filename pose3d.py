@@ -4,7 +4,9 @@
 Scene geometry mirrors web/pose3d/model.mjs; no inference or ControlNet weights.
 """
 import json
+import re
 import math
+from itertools import islice
 
 import numpy as np
 
@@ -49,6 +51,18 @@ def vector(value, low, high, label):
     if not isinstance(value, list) or len(value) != 3:
         raise ValueError(f'{label}: expected three XYZ values.')
     return [number(v, low, high, label) for v in value]
+
+
+def read_action_tags(tags):
+    if not isinstance(tags, list) or len(tags) > 12:
+        raise ValueError('Use up to 12 plain pose action tags. / 포즈 동작 태그는 12개까지 입력할 수 있습니다.')
+    cleaned = {}
+    for tag in tags:
+        if not isinstance(tag, str) or len(tag) > 96 or not re.fullmatch(r"[\w '’-]+", tag.strip()) or not any(ch.isalnum() for ch in tag):
+            raise ValueError('Use plain words in pose action tags. / 동작 태그에 쉼표로 구분한 일반 단어를 입력해 주세요.')
+        tag = ' '.join(tag.replace('_', ' ').split())
+        cleaned.setdefault(tag.casefold(), tag)
+    return list(cleaned.values())
 
 
 def read_scene(raw):
@@ -116,6 +130,8 @@ def read_scene(raw):
                   camera=camera, people=sorted(clean, key=lambda p: p['id']))
     if raw['version'] == 2:
         result['outline'] = raw.get('outline', True)
+    if 'action_tags' in raw and (tags := read_action_tags(raw['action_tags'])):
+        result['action_tags'] = tags
     return result
 
 

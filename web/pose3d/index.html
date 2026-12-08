@@ -23,6 +23,20 @@
     <label><span data-i18n="width">Body width</span><input id="bulk" type="range" min="0.5" max="1.8" step="0.02"><output id="bulk-value"></output></label>
     <label><span data-i18n="preset">Pose</span><select id="preset"><option value="standing" data-i18n="standing">Standing</option><option value="wave" data-i18n="wave">Wave</option><option value="seated" data-i18n="seated">Seated</option><option value="reach" data-i18n="reach">Reach forward</option></select><button id="pose" data-i18n="setPose">Set pose</button></label>
     <button id="reset-person" data-i18n="resetPerson">Reset selected person</button>
+    <section id="scene-presets" hidden>
+      <hr>
+      <strong data-i18n="scenePresets">Scene presets</strong>
+      <div class="row">
+        <label><span data-i18n="scenePeople">People</span><select id="scene-people"><option>1</option><option selected>2</option><option>3</option></select></label>
+        <label><span data-i18n="sceneRating">Rating</span><select id="scene-rating"><option>G</option><option>S</option><option value="Q" data-i18n="sceneRatingQ">Q (personal)</option><option value="E" data-i18n="sceneRatingE">E (personal)</option><option value="all" data-i18n="allRatings">All</option></select></label>
+      </div>
+      <label><select id="scene-preset" data-i18n-aria="scenePresets" aria-label="Scene presets"></select></label>
+      <button id="scene-preset-apply" data-i18n="loadPreset">Load preset</button>
+      <div id="scene-body-types"></div>
+      <button id="scene-wildcard" data-i18n="useSceneWildcard">Use these random scene filters</button>
+    </section>
+    <label><span data-i18n="actionTags">Action tags for global prompt</span><input id="action-tags" type="text" maxlength="1174" aria-describedby="action-tags-hint"></label>
+    <p id="action-tags-hint" data-i18n="actionTagsHint">Use commas to separate tags. Leave empty to skip.</p>
     <hr>
     <strong data-i18n="library">Local pose library</strong>
     <label><select id="library-pose" data-i18n-aria="poseSample" aria-label="Local pose sample"></select><button id="library-apply" data-i18n="setPose" disabled>Set pose</button></label>

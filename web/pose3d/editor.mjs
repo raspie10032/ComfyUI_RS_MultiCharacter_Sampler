@@ -5,6 +5,7 @@ import {TransformControls} from 'three/examples/jsm/controls/TransformControls.j
 import {JOINTS,defaultScene,mannequin as legacyMannequin,skeleton as legacySkeleton,rotation,mv,sub,mm} from './model.mjs';
 import {initRig,rigControls,defaultRigScene,defaultPerson,preset,rigMannequin,rigSkeleton} from './mhr.mjs';
 import {applyImagePose} from './image_scene.mjs';
+import {addSceneBodyPicker, formatSceneWildcard, parseSceneWildcard} from './scene_wildcard.mjs';
 const startupFailures = {
     en: 'Cannot start the 3D editor.', ko: '3D 편집기를 열 수 없습니다.',
     ja: '3D エディターを開けません。', zh: '无法打开 3D 编辑器。', 'zh-TW': '無法開啟 3D 編輯器。',
@@ -51,6 +52,17 @@ const controlLabels = {
     reach: ['앞으로 팔 뻗기', '前に手を伸ばす', '向前伸手', '向前伸手'],
     outline: ['포즈 이미지 윤곽선', 'ポーズ画像の輪郭線', '姿势图轮廓线', '姿勢圖輪廓線'],
     poseSample: ['로컬 포즈 선택', 'ローカルポーズを選択', '选择本地姿势', '選取本機姿勢'],
+    scenePresets: ['장면 프리셋', 'シーンプリセット', '场景预设', '場景預設'],
+    scenePeople: ['인원수', '人数', '人数', '人數'],
+    sceneRating: ['등급', 'レーティング', '分级', '分級'],
+    sceneRatingQ: ['Q (사용자 추가)', 'Q（ユーザー追加）', 'Q（自定义）', 'Q（自行新增）'],
+    sceneRatingE: ['E (사용자 추가)', 'E（ユーザー追加）', 'E（自定义）', 'E（自行新增）'],
+    allRatings: ['전체', 'すべて', '全部', '全部'],
+    loadPreset: ['프리셋 불러오기', 'プリセットを読み込む', '加载预设', '載入預設'],
+    useSceneWildcard: ['이 조건으로 랜덤 장면 사용', 'この条件でランダムシーンを使う', '按此条件使用随机场景', '依此條件使用隨機場景'],
+    wildcardEnabled: ['랜덤 장면 사용 중', 'ランダムシーンが有効', '已启用随机场景', '已啟用隨機場景'],
+    actionTags: ['전역 프롬프트에 더할 동작 태그', '共通プロンプトに追加する動作タグ', '添加到全局提示词的动作标签', '加入全域提示詞的動作標籤'],
+    actionTagsHint: ['쉼표로 구분 · 비워 두면 추가하지 않음', 'カンマ区切り・空欄なら追加なし', '用逗号分隔，留空则不添加', '用逗號分隔，留空則不加入'],
     projectedMasks: ['화면에 투영된 캐릭터 마스크', '投影したキャラクターマスク', '投影的角色蒙版', '投影的角色遮罩'],
     availableSlot: ['1~10 사이에서 아직 쓰지 않은 인물 번호를 고르세요.', '1～10 の未使用の人物番号を選んでください。', '请选择 1 到 10 之间未使用的人物编号。', '請選取 1 到 10 之間尚未使用的人物編號。'],
     canvasRange: ['가로와 세로를 각각 64~2048픽셀로 지정하세요.', '幅と高さはそれぞれ 64～2048 ピクセルで指定してください。', '宽度和高度均须为 64 至 2048 像素。', '寬度和高度都須為 64 至 2048 像素。'],
@@ -97,7 +109,8 @@ Object.assign(messages.ko,{imageRunning:'이미지 → 3D: ComfyUI 대기열에�
 Object.assign(messages.ja,{imageRunning:'画像 → 3D：ComfyUIのキューで処理します。',imageDone:'3D推定完了。ノードにも適用しました。関節を調整できます。',imageStale:'推定中にシーンが変更されました。もう一度画像を入れてください。',imageDrop:'画像を選択、またはここにドロップ',imageDropHelp:'1人の画像 → 自動推定 → 3D。グループでは選択人物だけを変更します。'});
 Object.assign(messages.zh,{imageRunning:'图像 → 3D：正在ComfyUI队列中处理。',imageDone:'3D估计完成，已自动应用到节点。可直接调整关节。',imageStale:'估计期间场景已更改，请重新导入。',imageDrop:'选择图像或拖放到此处',imageDropHelp:'单人图像 → 自动估计 → 3D。多人场景仅替换所选人物。'});
 Object.assign(messages['zh-TW'],{imageRunning:'影像 → 3D：正在ComfyUI佇列中處理。',imageDone:'3D估計完成，已自動套用到節點。可直接調整關節。',imageStale:'估計期間場景已變更，請重新匯入。',imageDrop:'選擇影像或拖曳到此處',imageDropHelp:'單人影像 → 自動估計 → 3D。多人場景僅替換所選人物。'});
-let library=[],lastPose=new Map(),imageRequest=null;
+let library=[],lastPose=new Map(),scenePresets=[],filteredScenes=[],imageRequest=null;
+let sceneBodyPicker;
 
 function randomIndex(length,previous=-1){
     if(length<2)return 0;
@@ -107,7 +120,7 @@ function randomIndex(length,previous=-1){
 }
 function usePose(p,index){
     const entry=library[index];p.joints=structuredClone(entry.joints);
-    delete p.source_frame;
+    delete p.source_frame;delete state.action_tags;
     // Ground a new bent/seated pose without moving its horizontal placement.
     p.position[1]-=Math.min(...rigMannequin(p).vertices.map(v=>v[1]));lastPose.set(p.id,index);
 }
@@ -115,14 +128,32 @@ function libraryControls(){
     const disabled=state.version!==2||!library.length;
     for(const id of ['library-apply','random-person','random-all'])$(id).disabled=disabled;
 }
+function filterScenePresets(){
+    const count=Number($('scene-people').value),rating=$('scene-rating').value;
+    sceneBodyPicker?.show(count);
+    filteredScenes=scenePresets.filter(p=>p.scene.people.length===count&&(rating==='all'||p.rating===rating));
+    $('scene-presets').hidden=!scenePresets.length;
+    $('scene-preset').replaceChildren(...filteredScenes.map((p,i)=>new Option(`[${p.rating}] ${p.name}`,String(i))));
+    for(const id of ['scene-preset-apply','scene-wildcard'])$(id).disabled=!filteredScenes.length;
+}
+function useScenePreset(index){
+    const entry=filteredScenes[index];if(!entry)return;
+    mutate(()=>{
+        state=structuredClone(entry.scene);selected=state.people[0].id;
+        lastPose.clear();setCamera();
+    });
+    $('scene-preset').value=String(index);
+    status(`[${entry.rating}] ${entry.name}`);
+}
 async function loadLibrary(){
     try{
         const response=await fetch(new URL('../../../rs_mc/pose3d/library',location.href).pathname);
         const data=await response.json();if(!response.ok)throw Error(data.error??text('libraryError','Cannot read local pose library.'));
         library=data.poses;lastPose.clear();$('library-pose').replaceChildren(...library.map((p,i)=>new Option(p.name,String(i))));
+        scenePresets=data.scenes??[];
         $('library-status').textContent=(library.length?text('poseCount','Local poses: {count}').replace('{count}', library.length):text('emptyLibrary','No local poses. Add library.json under ComfyUI/models/rs_pose3d.'))+(data.warnings?.length?'\n'+data.warnings.join('\n'):'');
-    }catch(error){library=[];$('library-status').textContent=error.message;}
-    libraryControls();
+    }catch(error){library=[];scenePresets=[];$('library-status').textContent=error.message;}
+    filterScenePresets();libraryControls();
 }
 const scene=new T.Scene();scene.background=new T.Color(0x111923);
 const camera=new T.PerspectiveCamera(38,1,.05,100);
@@ -196,6 +227,7 @@ function controls(){
     $('outline').checked=state.outline??false;$('outline').disabled=state.version!==2;
     $('person').replaceChildren(...state.people.map(p=>new Option(String(p.id),String(p.id))));$('person').value=String(selected);
     $('number').value=selected;$('joint').value=joint;
+    $('action-tags').value=state.action_tags?.join(', ')??'';
     $('body-type').disabled=state.version!==2;
     $('body-type').value=p.body_type??'adult';
     for(const k of ['scale','bulk']){$(k).value=p[k];$(k+'-value').textContent=p[k].toFixed(2);}
@@ -251,10 +283,10 @@ $('number').onchange=()=>{
 function addPerson(copy){
     if(state.people.length>=10)return;
     const id=Array.from({length:10},(_,i)=>i+1).find(n=>!state.people.some(p=>p.id===n));
-    mutate(()=>{const p=structuredClone(copy?person():(state.version===2?defaultPerson():defaultScene().people[0]));p.id=id;p.position[0]=Math.min(9,p.position[0]+.5);state.people.push(p);state.people.sort((a,b)=>a.id-b.id);selected=id;});
+    mutate(()=>{const p=structuredClone(copy?person():(state.version===2?defaultPerson():defaultScene().people[0]));p.id=id;p.position[0]=Math.min(9,p.position[0]+.5);state.people.push(p);state.people.sort((a,b)=>a.id-b.id);selected=id;delete state.action_tags;});
 }
 $('add').onclick=()=>addPerson(false);$('copy').onclick=()=>addPerson(true);
-$('remove').onclick=()=>{if(state.people.length>1)mutate(()=>{state.people=state.people.filter(p=>p.id!==selected);selected=state.people[0].id;});};
+$('remove').onclick=()=>{if(state.people.length>1)mutate(()=>{state.people=state.people.filter(p=>p.id!==selected);selected=state.people[0].id;delete state.action_tags;});};
 for(const [id,value] of [['rotate','rotate'],['move','translate']])$(id).onclick=()=>{mode=value;refresh();};
 $('body-type').onchange=()=>{
     const p=person(),type=$('body-type').value,cropped=!!p.source_frame;
@@ -272,9 +304,9 @@ $('pose').onclick=()=>mutate(()=>{
         seated:{right_hip:[-90,0,0],left_hip:[-90,0,0],right_knee:[90,0,0],left_knee:[90,0,0]},
         reach:{right_shoulder:[-80,0,-15],left_shoulder:[-80,0,15],right_elbow:[-15,0,0],left_elbow:[-15,0,0]}};
     person().joints=state.version===2?preset($('preset').value):structuredClone(presets[$('preset').value]);
-    delete person().source_frame;
+    delete person().source_frame;delete state.action_tags;
 });
-$('reset-person').onclick=()=>mutate(()=>{delete person().source_frame;person().joints=state.version===2?preset('standing'):{};person().rotation=[0,0,0];person().scale=1;person().bulk=1;});
+$('reset-person').onclick=()=>mutate(()=>{delete person().source_frame;delete state.action_tags;person().joints=state.version===2?preset('standing'):{};person().rotation=[0,0,0];person().scale=1;person().bulk=1;});
 for(const [id,offset] of [['front',[0,.25,4.1]],['side',[4.1,.25,0]],['back',[0,.25,-4.1]]])$(id).onclick=()=>mutate(()=>{
     state.camera.position=state.camera.target.map((v,i)=>v+offset[i]);setCamera();
 });
@@ -286,6 +318,19 @@ $('outline').onchange=()=>mutate(()=>{state.outline=$('outline').checked;});
 $('mask-mode').onchange=()=>mutate(()=>{state.mask_mode=$('mask-mode').value;});
 $('undo').onclick=()=>undo();$('redo').onclick=()=>undo(true);
 $('library-refresh').onclick=loadLibrary;
+$('scene-people').onchange=$('scene-rating').onchange=filterScenePresets;
+$('scene-preset-apply').onclick=()=>useScenePreset(Number($('scene-preset').value));
+$('scene-wildcard').onclick=()=>{
+    const count=$('scene-people').value;
+    const wildcard=formatSceneWildcard(count,$('scene-rating').value,sceneBodyPicker.read(count));
+    tell('rs-pose3d-wildcard',{wildcard});
+    status(text('wildcardEnabled','Random scenes enabled'));
+};
+$('action-tags').onchange=()=>{
+    const tags=$('action-tags').value.split(',').map(tag=>tag.trim()).filter(Boolean);
+    if(tags.length)state.action_tags=tags;else delete state.action_tags;
+    saveHistory();
+};
 $('library-apply').onclick=()=>{if(state.version===2&&library.length)mutate(()=>usePose(person(),Number($('library-pose').value)));};
 $('random-person').onclick=()=>{if(state.version===2&&library.length)mutate(()=>{const i=randomIndex(library.length,lastPose.get(selected));usePose(person(),i);$('library-pose').value=String(i);});};
 $('random-all').onclick=()=>{if(state.version===2&&library.length)mutate(()=>{for(const p of state.people)usePose(p,randomIndex(library.length,lastPose.get(p.id)));});};
@@ -335,7 +380,7 @@ $('file').onchange=async()=>{
 };
 $('apply').onclick=async()=>{
     $('apply').disabled=true;
-    try{readCamera();const data=await validate(state);tell('rs-pose3d-apply',{scene:state,preview:data});status(text('applied','Scene applied to node.'));}
+    try{readCamera();const data=await validate(state);tell('rs-pose3d-apply',{scene:data.scene,preview:data});status(text('applied','Scene applied to node.'));}
     catch(e){status(e.message);}finally{$('apply').disabled=false;}
 };
 function applyLocale(){
@@ -352,10 +397,15 @@ window.addEventListener('message',async event=>{
     if(event.source!==parent||event.origin!==location.origin||event.data?.token!==token)return;
     if(event.data.type==='rs-pose3d-init'&&!initialized){
         initialized=true;history=[];future=[];state=structuredClone(event.data.scene);selected=state.people[0].id;
+        if(state.people.length<=3)$('scene-people').value=String(state.people.length);
+        const wildcard=parseSceneWildcard(event.data.wildcard);
+        if(wildcard){$('scene-people').value=wildcard.count;$('scene-rating').value=wildcard.rating;}
         const incoming=typeof event.data.locale==='string'?event.data.locale.trim():event.data.locale;
         locale=resolveLocale(incoming||requested);
         applyLocale();
-        setCamera();refresh();saveHistory();status(text('ready','Edit the scene, then Apply.'));
+        sceneBodyPicker=addSceneBodyPicker($('scene-body-types'),locale);
+        sceneBodyPicker.write(wildcard?.bodies??[]);
+        setCamera();refresh();saveHistory();status(wildcard?text('wildcardEnabled','Random scenes enabled'):text('ready','Edit the scene, then Apply.'));
         loadLibrary();
     }else if(event.data.type==='rs-pose3d-error')status(event.data.error);
     else if(event.data.requestId===imageRequest?.id&&event.data.type==='rs-pose3d-image-progress')status(event.data.message);
@@ -363,7 +413,9 @@ window.addEventListener('message',async event=>{
         const pending=imageRequest;imageRequest=null;
         if(JSON.stringify(state)!==pending.before){controls();status(text('imageStale','Scene changed while estimating. Import again.'));return;}
         try{
-            const next=applyImagePose(state,pending.person,event.data),data=await validate(next);
+            const next=applyImagePose(state,pending.person,event.data);
+            delete next.action_tags;
+            const data=await validate(next);
             if(JSON.stringify(state)!==pending.before){controls();status(text('imageStale','Scene changed while estimating. Import again.'));return;}
             mutate(()=>{state=next;setCamera();});
             tell('rs-pose3d-apply',{scene:state,preview:data});
@@ -373,7 +425,11 @@ window.addEventListener('message',async event=>{
 });
 window.addEventListener('pagehide',()=>{gizmo.dispose();orbit.dispose();disposeMeshes(bodies);disposeMeshes(handles);sphereGeometry.dispose();renderer.dispose();});
 setCamera();refresh();saveHistory();tell('rs-pose3d-ready');
-if (parent === window) { applyLocale(); loadLibrary(); }
+if (parent === window) {
+    applyLocale();
+    sceneBodyPicker=addSceneBodyPicker($('scene-body-types'),locale);
+    loadLibrary();
+}
 }
 startEditor().catch(error=>{
     document.getElementById('status').textContent=startupFailures[initialLocale]+' '+error.message;

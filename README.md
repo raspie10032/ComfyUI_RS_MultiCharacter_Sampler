@@ -4,7 +4,7 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.27 Hangeul](docs/release-1.1.27.md)** adds Krea 2 FP16 Model Boost for large regional masks in regular and progressive sampling.
+**[1.1.28 Hangeul](docs/release-1.1.28.md)** adds 800 editable G/S 3D scene presets and seeded random pose and camera selection. [Usage and custom scenes](docs/pose3d.md#scene-presets-and-random-selection)
 
 ## Download a workflow
 

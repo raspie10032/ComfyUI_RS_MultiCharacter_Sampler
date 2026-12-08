@@ -4,7 +4,7 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.27 한글](docs/release-1.1.27.md)**은 Krea 2 FP16의 일반·프로그레시브 샘플링에 대형 영역 마스크 부스트를 추가합니다.
+**[1.1.28 한글](docs/release-1.1.28.md)**은 G·S 등급 3D 장면 프리셋 800개와 포즈·카메라 랜덤 선택을 추가합니다. [사용법과 직접 만든 장면 추가](docs/pose3d.md#scene-presets-and-random-selection)
 
 ## 워크플로 다운로드
 

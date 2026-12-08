@@ -11,6 +11,20 @@ from .pose3d import read_scene
 
 ANIMA_POSE_MODELS = {'outline_7000': 'anima_pose', 'shaded_6200': 'anima_pose_shaded'}
 
+
+def append_pose_actions(prompt, tags):
+    if not tags:
+        return prompt
+    from .prompt_syntax import iter_prompt_tags
+
+    present = {' '.join(tag.replace('_', ' ').casefold().split())
+               for tag, _ in iter_prompt_tags(prompt, 'ComfyUI')}
+    missing = [tag for tag in tags if tag.casefold() not in present]
+    if not missing:
+        return prompt
+    return ', '.join(part for part in (prompt.rstrip(' ,\t\r\n'), *missing) if part)
+
+
 def pipe_pose_settings(raw):
     if isinstance(raw, str):
         if len(raw) > 110_000:
@@ -55,6 +69,8 @@ def apply_pipe_pose(model, vae, pipe, family, width, height, node_id=None):
         return model, None
     plan = pipe_pose_settings(pipe.pose3d_json)
     status = dict(mode=plan['mode'], family=family, applied=False)
+    if tags := plan['scene'].get('action_tags'):
+        status['action_tags'] = tags
     if plan['mode'] == 'masks_only' or plan['strength'] == 0:
         return model, {**status, 'reason': 'masks_only'}
     if family not in ('Anima', 'Krea2', 'MOSS'):

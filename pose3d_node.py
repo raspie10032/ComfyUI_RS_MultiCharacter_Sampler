@@ -15,13 +15,19 @@ from .mhr import default_scene
 from .region_mask import RegionMask
 
 COLORS = [(255, 141, 145), (129, 188, 255), (148, 221, 157), (255, 210, 127), (195, 160, 255)]
+
+
+class EmptySilhouetteError(ValueError):
+    pass
+
+
 def render_scene(raw, max_side=None, shaded=False):
     scene = read_scene(raw)
     full, visible, rgb = _rasterize(scene, max_side, shaded=shaded)
     masks = full if scene['mask_mode'] == 'full' else visible
     for p, mask in zip(scene['people'], masks):
         if not mask.any():
-            raise ValueError(f"Character {p['id']}: no silhouette on the canvas. Move it into view; if hidden, choose full silhouettes. / 캐릭터 {p['id']}: 화면 안에 보이는 영역이 없습니다. 카메라·위치를 조정하거나 전체 실루엣을 선택해 주세요.")
+            raise EmptySilhouetteError(f"Character {p['id']}: no silhouette on the canvas. Move it into view; if hidden, choose full silhouettes. / 캐릭터 {p['id']}: 화면 안에 보이는 영역이 없습니다. 카메라·위치를 조정하거나 전체 실루엣을 선택해 주세요.")
     return (scene, full, visible, rgb) if shaded else (scene, full, visible)
 
 
@@ -52,6 +58,12 @@ def preview_payload(raw):
     return dict(canvas_width=scene['width'], canvas_height=scene['height'], masks=masks, scene=scene)
 
 
+def render_pose_outputs(scene, anima_pose_model):
+    guide_scene = dict(scene, outline=False) if anima_pose_model == 'shaded_6200' else scene
+    rendered = render_scene(guide_scene, shaded=True)
+    return preview_payload(scene), rendered
+
+
 class RSMultiCharacterPose3D:
     @classmethod
     def INPUT_TYPES(cls):
@@ -63,7 +75,12 @@ class RSMultiCharacterPose3D:
                     'pose_start': ('FLOAT', {'default': 0., 'min': 0., 'max': 1., 'step': .01, 'tooltip': 'Start fraction of denoising. / 자세 유도 시작 구간.'}),
                     'pose_end': ('FLOAT', {'default': 1., 'min': 0., 'max': 1., 'step': .01, 'tooltip': 'End fraction; must follow start. / 자세 유도 종료 구간.'}),
                     'anima_pose_model': (['outline_7000', 'shaded_6200'], {'default': 'outline_7000',
-                        'tooltip': 'Anima 2B LLLite: newer outline checkpoint or original shaded-mesh checkpoint. / Anima 2B LLLite 포즈 가중치를 고릅니다.'})}, 'hidden': {'unique_id': 'UNIQUE_ID'}}
+                        'tooltip': 'Anima 2B LLLite: newer outline checkpoint or original shaded-mesh checkpoint. / Anima 2B LLLite 포즈 가중치를 고릅니다.'}),
+                    'scene_wildcard': ('STRING', {'default': '',
+                        'tooltip': 'Draw a scene with __pose/2/S__. Leave empty for the editor scene. / 장면 와일드카드 예시: __pose/2/S__. 비우면 편집기 장면을 사용합니다.'}),
+                    'scene_seed': ('INT', {'default': -1, 'min': -1, 'max': 2**53 - 1,
+                        'tooltip': '-1 draws a scene on every queue run. A fixed seed repeats the choice. / -1은 실행마다 추첨, 고정 시드는 같은 장면을 선택합니다.'})},
+                'hidden': {'unique_id': 'UNIQUE_ID'}}
 
     RETURN_TYPES = (BUILD_PIPE_TYPE, 'IMAGE', 'MASK', 'MASK', 'STRING', 'IMAGE', 'STRING')
     RETURN_NAMES = ('building_pipe', 'mask_preview', 'full_masks', 'visible_masks', 'scene_info', 'pose_image', 'scene_json')
@@ -77,16 +94,42 @@ class RSMultiCharacterPose3D:
                    'New scenes use a native MHR skinned body. Anima 2B pose following has been observed with a separately trained adapter; exact joints and contacts are not guaranteed. Legacy ellipsoid scenes are preserved. Masks alone do not enforce joint angles. '
                    'Scene data is stored in the workflow. Connect anywhere before Finalize.')
 
+    @classmethod
+    def IS_CHANGED(cls, scene_wildcard='', scene_seed=-1, **_):
+        if isinstance(scene_wildcard, str) and not scene_wildcard.strip():
+            return None
+        if scene_seed == -1 or scene_seed is None or scene_wildcard is None:
+            return float('nan')
+        from .pose_library import scene_catalogue_key
+        return tuple((str(directory), stamp) for directory, stamp in scene_catalogue_key())
+
     def apply(self, scene_json, building_pipe=None, unique_id=None, pose_control='auto',
-              pose_strength=1., pose_start=0., pose_end=1., anima_pose_model='outline_7000'):
+              pose_strength=1., pose_start=0., pose_end=1., anima_pose_model='outline_7000',
+              scene_wildcard='', scene_seed=-1):
         if building_pipe is not None and not isinstance(building_pipe, BuildPipe):
             raise ValueError('Connect an RS building pipe. / RS 조립 파이프를 연결해 주세요.')
         from .pose_pipe import pipe_pose_settings
         plan = pipe_pose_settings(dict(scene=scene_json, mode=pose_control, strength=pose_strength,
                                        start=pose_start, end=pose_end, anima_pose_model=anima_pose_model))
         scene = plan['scene']
-        guide_scene = dict(scene, outline=False) if anima_pose_model == 'shaded_6200' else scene
-        _, full, visible, pose_rgb = render_scene(guide_scene, shaded=True)
+        preset_info = {}
+        if scene_wildcard.strip():
+            from .pose_library import shuffled_scenes
+            width, height = scene['width'], scene['height']
+            for preset in shuffled_scenes(scene_wildcard, scene_seed):
+                candidate = dict(preset['scene'], width=width, height=height)
+                try:
+                    mask_payload, rendered = render_pose_outputs(candidate, anima_pose_model)
+                except EmptySilhouetteError:
+                    continue
+                plan['scene'] = scene = candidate
+                preset_info['preset'] = {key: preset[key] for key in ('id', 'name', 'rating')}
+                break
+            else:
+                raise ValueError(f'No scenes for {scene_wildcard} fit a {width}×{height} canvas. / 현재 캔버스에 인물이 모두 들어오는 프리셋이 없습니다.')
+        else:
+            mask_payload, rendered = render_pose_outputs(scene, anima_pose_model)
+        _, full, visible, pose_rgb = rendered
         selected = full if scene['mask_mode'] == 'full' else visible
         pipe = building_pipe or BuildPipe()
         numbers = {p['id'] for p in scene['people']}
@@ -113,9 +156,10 @@ class RSMultiCharacterPose3D:
             images = [{'filename': filename, 'subfolder': 'RS_Pose3D', 'type': 'temp'}]
         info = json.dumps(dict(character_ids=sorted(numbers), mask_mode=scene['mask_mode'],
                                canvas=[scene['width'], scene['height']], body_model="MHR" if scene["version"] == 2 else "legacy", controlnet_used=False,
-                               pose_enforcement=False), ensure_ascii=False)
+                               pose_enforcement=False, **preset_info), ensure_ascii=False)
         # Small UI rasters are separate from full-resolution sampling masks.
-        return {'ui': {'images': images, 'text': [info], 'pose3d': [preview_payload(scene)]},
+        return {'ui': {'images': images, 'text': [info],
+                       'pose3d': [{**mask_payload, **preset_info, 'wildcard': scene_wildcard.strip()}]},
                 'result': (pipe, torch.from_numpy(np.asarray(image).copy().astype(np.float32)/255)[None],
                            torch.from_numpy(full.astype(np.float32)), torch.from_numpy(visible.astype(np.float32)),
                            info, pose_image, json.dumps(scene))}

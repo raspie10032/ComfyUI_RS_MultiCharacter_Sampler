@@ -1,16 +1,22 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Local-only pose catalogue and anatomical retargeting to the editor's MHR rig.
+"""Pose catalogues and anatomical retargeting to the editor's MHR rig.
 
-No downloaded pose assets or external requests belong in this module. Libraries
-live under ComfyUI/models/rs_pose3d (including configured model paths).
+Personal catalogues live in configured rs_pose3d model directories. The G/S
+scene catalogue ships with the node and is read from disk, without downloads.
 """
 import copy
+from functools import lru_cache
 import json
 from pathlib import Path
+import random
+import re
 
 import numpy as np
 
 from . import mhr
+from .pose3d import read_scene
+
+BUNDLED_SCENES = Path(__file__).resolve().parent / 'presets' / 'pose3d'
 
 
 def _unit(v):
@@ -131,13 +137,12 @@ def library_directories():
     return list(dict.fromkeys([Path(folder_paths.models_dir) / 'rs_pose3d', *map(Path, directories)]))
 
 
-def read_library(directories=None):
-    """Read local catalogues; never resolve a caller-provided filesystem path."""
+def _read_catalogue(directories, filename, schema, key, read_entry, fallback=None):
     entries, warnings, used = [], [], set()
-    for directory in library_directories() if directories is None else directories:
+    for directory in map(Path, directories):
         try:
             root = Path(directory).resolve()
-            path = (root / 'library.json').resolve()
+            path = (root / filename).resolve()
             if not path.is_relative_to(root):
                 raise ValueError('Catalogue must stay inside a configured pose directory.')
             if not path.is_file():
@@ -147,27 +152,122 @@ def read_library(directories=None):
             if len(content) > 32_000_000:
                 raise ValueError('Catalogue exceeds 32 MB.')
             data = json.loads(content.decode('utf-8'))
-            if data.get('schema') != 'rs.pose-library.v1' or not isinstance(data.get('poses'), list):
+            if data.get('schema') != schema or not isinstance(data.get(key), list):
                 raise ValueError('Unsupported pose library schema.')
-            for p in data['poses']:
+            for p in data[key]:
                 if not isinstance(p, dict):
                     raise ValueError('Invalid pose entry.')
                 identity = p.get('id')
-                if not isinstance(identity, str) or not 1 <= len(identity) <= 160 or identity in used:
+                if not isinstance(identity, str) or not 1 <= len(identity) <= 160:
                     raise ValueError('Invalid/duplicate pose ID.')
-                joints = p.get('joints')
-                if not isinstance(joints, dict) or not joints.keys() <= mhr.asset()['controls'].keys():
-                    raise ValueError('Unknown pose joint.')
-                for v in joints.values():
-                    if not isinstance(v, list) or len(v) != 3 or any(type(a) not in (int, float) for a in v) or not np.isfinite(v).all() or np.max(np.abs(v)) > 180:
-                        raise ValueError('Pose angles must be finite degrees (-180 to 180).')
-                floor = p.get('floor_y', 0.)
-                if type(floor) not in (int, float) or not np.isfinite(floor) or abs(floor) > 5:
-                    raise ValueError('Invalid pose ground offset.')
-                entries.append(dict(id=identity, name=str(p.get('name', identity))[:160], joints=joints, floor_y=floor))
+                if identity in used:
+                    if directory == fallback:
+                        continue
+                    raise ValueError('Invalid/duplicate pose ID.')
+                entries.append(dict(id=identity, name=str(p.get('name', identity))[:160], **read_entry(p)))
                 used.add(identity)
         except (OSError, RuntimeError, UnicodeError):
-            warnings.append('library.json: Cannot read the pose catalogue.')
+            warnings.append(f'{filename}: Cannot read the pose catalogue.')
         except (ValueError, TypeError, AttributeError) as error:
-            warnings.append(f'library.json: {error}')
-    return dict(poses=entries, warnings=warnings)
+            warnings.append(f'{filename}: {error}')
+    return entries, warnings
+
+
+def _read_pose(entry):
+    joints = entry.get('joints')
+    if not isinstance(joints, dict) or not joints.keys() <= mhr.asset()['controls'].keys():
+        raise ValueError('Unknown pose joint.')
+    for v in joints.values():
+        if not isinstance(v, list) or len(v) != 3 or any(type(a) not in (int, float) for a in v) or not np.isfinite(v).all() or np.max(np.abs(v)) > 180:
+            raise ValueError('Pose angles must be finite degrees (-180 to 180).')
+    floor = entry.get('floor_y', 0.)
+    if type(floor) not in (int, float) or not np.isfinite(floor) or abs(floor) > 5:
+        raise ValueError('Invalid pose ground offset.')
+    return dict(joints=joints, floor_y=floor)
+
+
+def _read_scene_preset(entry):
+    rating = entry.get('rating')
+    if rating not in ('G', 'S', 'Q', 'E'):
+        raise ValueError('Scene rating must be G, S, Q or E.')
+    scene = read_scene(entry.get('scene'))
+    if scene['version'] != 2 or not 1 <= len(scene['people']) <= 3:
+        raise ValueError('Scene presets require an MHR scene with 1–3 people.')
+    return dict(rating=rating, scene=scene)
+
+
+def scene_catalogue_key(directories=None):
+    if directories is None:
+        directories = [*library_directories(), BUNDLED_SCENES]
+    key = []
+    for directory in map(Path, directories):
+        path = directory / 'scene-presets.json'
+        try:
+            stat = path.stat()
+            stamp = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        except OSError:
+            stamp = None
+        key.append((directory, stamp))
+    return tuple(key)
+
+
+@lru_cache(maxsize=4)
+def _scene_catalogue(key):
+    return _read_catalogue([directory for directory, _ in key], 'scene-presets.json',
+                           'rs.pose-scene-library.v1', 'scenes', _read_scene_preset,
+                           fallback=BUNDLED_SCENES)
+
+
+def _with_body_types(preset, body_types):
+    scene = preset['scene']
+    people = []
+    for person, body_type in zip(scene['people'], body_types, strict=True):
+        if body_type == 'preset' or body_type == person.get('body_type', 'adult'):
+            people.append(person)
+            continue
+        changed = dict(person, position=list(person['position']))
+        if body_type == 'adult':
+            changed.pop('body_type', None)
+        else:
+            changed['body_type'] = body_type
+        # Source-photo clipping planes belong to the original body proportions.
+        if changed.pop('source_frame', None) is None:
+            before = mhr.mannequin(person)[0][:, 1].min()
+            after = mhr.mannequin(changed)[0][:, 1].min()
+            changed['position'][1] = float(np.clip(changed['position'][1] + before - after, -10, 10))
+        people.append(changed)
+    return dict(preset, scene=dict(scene, people=people))
+
+
+def shuffled_scenes(wildcard, seed, directories=None):
+    match = re.fullmatch(r'__pose/([1-3])/(G|S|Q|E|all)(?:/([a-z]+(?:,[a-z]+){0,2}))?__',
+                         wildcard.strip(), re.IGNORECASE)
+    if not match:
+        raise ValueError('Use __pose/2/S__ for a 2-person S scene. Choose 1–3 people and G, S, Q, E or all. / 장면 와일드카드의 인원수와 등급을 확인해 주세요.')
+    if type(seed) is not int or not -1 <= seed <= 2**53 - 1:
+        raise ValueError('Pose seed must be -1 or a nonnegative integer up to 2⁵³−1. / 포즈 시드 범위를 확인해 주세요.')
+    count, rating = int(match[1]), match[2].upper()
+    body_types = match[3].lower().split(',') if match[3] else []
+    if body_types and (len(body_types) != count or not set(body_types) <= {'preset', 'adult', *mhr.body_profiles()}):
+        raise ValueError('Choose one valid body type per person. / 인원수에 맞춰 각 인물의 체형을 선택해 주세요.')
+    scenes, warnings = _scene_catalogue(scene_catalogue_key(directories))
+    choices = [preset for preset in scenes if len(preset['scene']['people']) == count
+               and (rating == 'ALL' or preset['rating'] == rating)]
+    if not choices:
+        detail = f" ({' / '.join(warnings)})" if warnings else ''
+        raise ValueError(f'No local scenes for {wildcard}. / 조건에 맞는 장면 프리셋이 없습니다.{detail}')
+    rng = random.SystemRandom() if seed == -1 else random.Random(seed)
+    rng.shuffle(choices)
+    if body_types and any(body_type != 'preset' for body_type in body_types):
+        # Only retarget the candidates the caller tries to render.
+        return (_with_body_types(preset, body_types) for preset in choices)
+    return choices
+
+
+def read_library(directories=None):
+    """Read configured local catalogues for individual poses and whole scenes."""
+    pose_dirs = library_directories() if directories is None else list(directories)
+    poses, warnings = _read_catalogue(pose_dirs, 'library.json', 'rs.pose-library.v1', 'poses', _read_pose)
+    scene_dirs = [*pose_dirs, BUNDLED_SCENES] if directories is None else pose_dirs
+    scenes, scene_warnings = _scene_catalogue(scene_catalogue_key(scene_dirs))
+    return dict(poses=poses, scenes=scenes, warnings=warnings + scene_warnings)
