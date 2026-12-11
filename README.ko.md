@@ -131,6 +131,8 @@ Krea 2·MOSS의 영역 생성은 실험 지원입니다. MOSS는 일반 ComfyUI 
 
 RS Workspace → 생성 설정에서 **모델 부스트**를 켭니다. 일반·프로그레시브 RS 샘플러는 연결된 MODEL의 계열에 따라 부스트를 선택합니다. 기존 워크플로를 위해 입력 이름은 `anima_boost`이며 기본값은 꺼짐입니다. 별도 Triton·CUDA Toolkit 설치와 ComfyUI 실행 플래그는 필요 없습니다.
 
+일반 워크플로에서는 **체크포인트 또는 확산 모델 로더 → RS Model Boost → KSampler** 순서로 MODEL을 연결합니다. 새 노드는 확산 모델에서 GEGLU·SwiGLU 연산을 찾아 활성화와 곱셈을 CUDA 커널 한 번으로 처리합니다. 원래 선형층을 호출하고, FP16·BF16 활성값의 첫 결과를 텐서 배치별로 PyTorch와 비트 단위로 비교합니다. 호환되는 Anima 모델에는 기존 전용 부스트도 적용합니다. 범용 커널의 대상은 NVIDIA SM 8.0 이상이며 Linux의 RTX 5060 Ti에서 실측했습니다. 텐서가 작거나 연산 패턴이 다르면 원래 계산을 사용합니다. RS 샘플러에서는 `routing_audit.generic_gate_calls`에 실제 융합 호출 횟수가 기록됩니다.
+
 **Anima 부스트 최소 조건**은 64비트 Linux 또는 Windows, 정상 작동하는 NVIDIA 드라이버와 CUDA용 PyTorch, SM 8.6·8.9·12.0 GPU, 호환 BF16 Anima입니다. ComfyUI는 **0.46.0 이상**을 기준으로 안내합니다. GPU 실측 환경은 Linux, ComfyUI 0.46.0, PyTorch 2.14.0+cu130, 드라이버 620.70.06입니다. Windows GPU 실동작은 아직 미검증입니다. [Linux 실측](docs/release-1.1.22.md)
 
 RTX 20~50 시리즈에서 스위치를 켤 수 있습니다. **GPU·드라이버·워크플로에 따라 가속이 작동하지 않을 수 있습니다.** Anima는 SM 8.6·8.9·12.0용 CUDA 커널을 포함합니다. 실기에서 검증한 카드는 RTX 4070 Ti SUPER·RTX 5060 Ti이며, SM 8.6(RTX 30)은 빌드까지만 확인했습니다. RTX 20은 기본 샘플링으로 생성합니다. 적용 단계와 폴백 사유는 `generation_info`에서 확인할 수 있습니다.

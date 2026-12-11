@@ -561,6 +561,8 @@ class RSMultiCharacterSampler:
             work.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, 'rs_ref_frame', frame_runtime.forward)
         if role_refs:
             work.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, 'rs_anima_role_kv', role_runtime.forward)
+        from .generic_boost import audit_generic_boost, patch_generic_boost, remove_generic_boost
+
         boost_fallback = None
         if family == 'Anima' and (frame_plan or role_refs or use_snapref or pose_control or reference_plan or pose is not None):
             boost_fallback = 'reference or pose control is active'
@@ -571,6 +573,9 @@ class RSMultiCharacterSampler:
             from .anima_boost import remove_anima_boost
 
             remove_anima_boost(work)
+        if anima_boost and family == 'Krea2' and routing is not None:
+            # The regional specialist owns the same MLPs for the duration of each forward.
+            remove_generic_boost(work)
         if anima_boost and family == 'Anima':
             boost = audit['anima_boost'] = dict.fromkeys(('adaln_calls', 'attention_calls', 'staged_attention_calls',
                 'qkv_calls', 'output_calls', 'ffn_up_calls', 'ffn_down_calls', 'affinity_calls'), 0)
@@ -621,15 +626,21 @@ class RSMultiCharacterSampler:
                 boost['fallback_reason'] = 'reference or pose control is active'
             else:
                 routing.moss_boost = MossAttentionBoost(work.load_device, boost)
-        elif anima_boost:
-            audit['model_boost'] = {'fallback_reason': f'no boost for {family}'}
+        # When no regional or Anima specialist owns the denoiser, inspect its actual operations.
+        if anima_boost and (family != 'Anima' and (family not in ('MOSS', 'Krea2') or routing is None)):
+            patch_generic_boost(work, clone=False)
         latent = torch.zeros((1, 4, settings["height"] // 8, settings["width"] // 8), device=comfy.model_management.intermediate_device())
         if family in ("SD1.5", "SDXL"):
             # Already 4-channel H/8 x W/8; older ComfyUI has no ratio keyword.
             latent = comfy.sample.fix_empty_latent_channels(work, latent)
         else:
             latent = comfy.sample.fix_empty_latent_channels(work, latent, downscale_ratio_spacial=8)
-        samples = self._sample_latent(work, latent, settings, positive, negative, audit)
+        if anima_boost:
+            with audit_generic_boost() as gate_calls:
+                samples = self._sample_latent(work, latent, settings, positive, negative, audit)
+            audit['generic_gate_calls'] = dict(gate_calls)
+        else:
+            samples = self._sample_latent(work, latent, settings, positive, negative, audit)
         images = vae.decode(samples)
         if images.ndim == 5 and images.shape[1] == 1:
             images = images.flatten(0, 1)
@@ -669,8 +680,10 @@ class RSMultiCharacterSampler:
             if boost.get('fallback_reason'):
                 stages += ' · ' + boost['fallback_reason']
             ui['text'].append('MOSS Boost: ' + stages)
-        elif anima_boost:
-            ui['text'].append(f'Model Boost: standard path · no boost for {family}')
+        elif anima_boost and not audit.get('generic_gate_calls'):
+            ui['text'].append('Model Boost: standard path')
+        if audit.get('generic_gate_calls'):
+            ui['text'].append('Model Boost: ' + ', '.join(f'{name} × {n}' for name, n in audit['generic_gate_calls'].items()))
         if korean:
             ui["text"].append("Korean text box slots: " + ", ".join(str(i) for i in audit["korean_text"]["slots"]))
         if native_prompt is not None:

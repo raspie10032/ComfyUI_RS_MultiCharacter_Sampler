@@ -357,7 +357,7 @@ def graph_assets(prompt, unique_id):
              "CLIPLoader": ("clip_name", "type", "device"), "VAELoader": ("vae_name",),
              "RSAnimaCameraMultiLoRA": ("strength_model",),
              "RSAnimaKoreanTextLoader": ("pack", "lora_strength"),
-             "RSAnimaBoost": (),
+             "RSAnimaBoost": (), "RSModelBoost": (),
              "RSUnifiedCameraControl": ("camera_mode", "enabled"),
              "LoraLoaderModelOnly": ("lora_name", "strength_model"),
              "LoraLoader": ("lora_name", "strength_model", "strength_clip")}

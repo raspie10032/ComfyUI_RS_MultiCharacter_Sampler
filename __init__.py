@@ -18,9 +18,11 @@ from .progressive import RSMultiCharacterProgressiveSampler
 from .anima_ref_frame import RSAnimaReferenceAdapter, RSAnimaCharacterReference
 from .anima_korean_text import RSAnimaKoreanTextLoader
 from .anima_boost import RSAnimaBoost
+from .generic_boost import RSModelBoost
 
 NODE_CLASS_MAPPINGS = {
     "RSAnimaBoost": RSAnimaBoost,
+    "RSModelBoost": RSModelBoost,
     "RSAnimaKoreanTextLoader": RSAnimaKoreanTextLoader,
     "RSImageToPose3D": RSImageToPose3D,
     "RS3DPoseAdapter": RS3DPoseAdapter,
@@ -51,6 +53,7 @@ NODE_CLASS_MAPPINGS = {
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     "RSAnimaBoost": "RS Anima Boost",
+    "RSModelBoost": "RS Model Boost",
     "RSAnimaKoreanTextLoader": "RS Anima Korean Text Loader",
     "RSImageToPose3D": "RS Image to 3D Pose (Experimental)",
     "RS3DPoseAdapter": "RS 3D Pose Adapter (Krea2 / MOSS · Experimental)",
