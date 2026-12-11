@@ -10,6 +10,7 @@ from io import StringIO
 import textwrap
 from threading import Lock
 import tokenize
+from weakref import ref
 from zipfile import BadZipFile
 
 import torch
@@ -21,6 +22,7 @@ from .token_lora import TokenRegionalLora, caption_constants, selected_caption_a
 
 _ACTIVE = ContextVar('rs_krea2_boost', default=None)
 _FORWARD_LOCK = Lock()
+NATIVE_BOOST_KEY = 'rs_krea2_model_boost'
 _KERNEL_ERRORS = (AttributeError, BadZipFile, ImportError, KeyError, NotImplementedError,
                   OSError, RuntimeError, TypeError, ValueError)
 
@@ -52,6 +54,7 @@ def _source_signature(method):
 def _plain(module, expected=None):
     return ((expected is None or type(module) is expected)
             and not module.training and 'forward' not in vars(module)
+            and not getattr(module, '_compiled_call_impl', None)
             and not module._forward_hooks and not module._forward_pre_hooks)
 
 
@@ -62,6 +65,15 @@ def _layout(tensor):
 def _same_bits(left, right):
     return (left.shape == right.shape and left.dtype == right.dtype
             and torch.equal(left.contiguous().view(torch.uint8), right.contiguous().view(torch.uint8)))
+
+
+def _native_linears(*linears):
+    from .gate_patterns import _has_method_override, _is_stock_linear
+
+    return all(_is_stock_linear(type(layer)) and _plain(layer)
+               and not any(_has_method_override(layer, method)
+                           for method in ('forward_comfy_cast_weights', '_forward'))
+               for layer in linears)
 
 
 def capture_grouped(router, q, k, grid):
@@ -237,7 +249,8 @@ class KreaBoost:
                 return q_rotated, k_rotated
             return None
 
-        qnorm, knorm = layer.qknorm.qnorm, layer.qknorm.knorm
+        qnorm = getattr(layer.qknorm, 'qnorm', None)
+        knorm = getattr(layer.qknorm, 'knorm', None)
         if (x.dtype == torch.bfloat16 and freqs is not None and _plain(layer.qknorm, self.core.QKNorm)
                 and all(_plain(norm, self.core.RMSNorm) for norm in (qnorm, knorm))):
             q, k = self._try('norm_rope_calls', (*map(_layout, (q, k, freqs, qnorm.scale, knorm.scale)),
@@ -315,10 +328,9 @@ class KreaBoost:
 
     @contextmanager
     def forward_scope(self, routing, model, x, options):
-        wrappers = options.get('wrappers', {})
         patcher = getattr(routing.base_model, 'current_patcher', None)
-        torch_modules = torch.nn.modules.module
-        if self.core is None:
+        if (self.core is None or model is not routing.reference_dm
+                or routing.pose_runtime is not None or routing.reference_latents):
             yield
             return
         if x.dtype == torch.float16:
@@ -334,15 +346,22 @@ class KreaBoost:
                 self.count('fp16_dense_bias_forwards')
                 yield
                 return
+        with self._kernel_scope(model, x, options, patcher, regional=True):
+            yield
+
+    @contextmanager
+    def _kernel_scope(self, model, x, options, patcher, *, regional):
+        wrappers = options.get('wrappers', {})
+        wrapper_key = 'rs_multicharacter' if regional else NATIVE_BOOST_KEY
+        torch_modules = torch.nn.modules.module
         if (x.device != self.device or x.dtype not in (torch.bfloat16, torch.float16)
-                or not torch.is_inference_mode_enabled()
+                or not torch.is_inference_mode_enabled() or torch.compiler.is_compiling()
                 or torch.is_autocast_enabled('cuda') or torch.cuda.is_current_stream_capturing()
-                or type(model) is not self.core.SingleStreamDiT or model is not routing.reference_dm
+                or type(model) is not self.core.SingleStreamDiT
                 or not _plain(model) or '_forward' in vars(model)
                 or torch_modules._global_forward_hooks or torch_modules._global_forward_pre_hooks
-                or routing.pose_runtime is not None or routing.reference_latents
                 or options.get('patches') or options.get('patches_replace') or options.get('callbacks')
-                or wrappers.get('apply_model') or any(key != 'rs_multicharacter' or len(items) != 1
+                or wrappers.get('apply_model') or any(key != wrapper_key or len(items) != 1
                     for key, items in wrappers.get('diffusion_model', {}).items())
                 or patcher is None or patcher.current_hooks is not None or patcher.forced_hooks is not None
                 or getattr(patcher, 'weight_wrapper_patches', None)
@@ -375,14 +394,22 @@ class KreaBoost:
         try:
             fused = x.dtype == torch.bfloat16
             for block in model.blocks:
+                if not regional and type(block) is not self.core.SingleStreamBlock:
+                    continue
                 if fused:
                     bind(block, self.core.SingleStreamBlock, self._block)
-                bind(block.attn, self.core.Attention, self._attention)
-                if fused:
+                attn = block.attn
+                if regional or (type(attn) is self.core.Attention
+                                and _native_linears(attn.wq, attn.wk, attn.wv, attn.gate)):
+                    bind(attn, self.core.Attention, self._attention)
+                if fused and (regional or (type(block.mlp) is self.core.SwiGLU
+                                           and _native_linears(block.mlp.gate, block.mlp.up))):
                     bind(block.mlp, self.core.SwiGLU, self._ffn)
             if fused:
                 bind(model.last, self.core.LastLayer, self._output)
-                bind(model.pe_embedder, self.core.EmbedND, self._positions)
+                # Only the regional sampler owns a sample-scoped geometry cache.
+                if regional:
+                    bind(model.pe_embedder, self.core.EmbedND, self._positions)
             yield
         finally:
             for module, wrapped in reversed(installed):
@@ -390,3 +417,38 @@ class KreaBoost:
                     vars(module).pop('forward')
             _ACTIVE.reset(token)
             _FORWARD_LOCK.release()
+
+    def native_forward(self, base_ref, executor, x, timesteps, context, attention_mask=None,
+                       ref_latents=None, transformer_options=None, **kwargs):
+        model = executor.class_obj
+        base = base_ref()
+        options = transformer_options if transformer_options is not None else {}
+        args = (x, timesteps, context, attention_mask, ref_latents, options)
+        if (x.dtype != torch.bfloat16 or type(x) is not torch.Tensor or attention_mask is not None
+                or ref_latents is not None or base is None or model is not base.diffusion_model
+                or options.get('optimized_attention_override')):
+            return executor(*args, **kwargs)
+        with self._kernel_scope(model, x, options, getattr(base, 'current_patcher', None), regional=False):
+            return executor(*args, **kwargs)
+
+
+def patch_krea2_boost(model, *, clone=True, audit=None):
+    """Use the bundled Krea 2 block kernels in ComfyUI's normal sampler."""
+    diffusion = model.get_model_object('diffusion_model')
+    if type(diffusion).__module__ != 'comfy.ldm.krea2.model':
+        return model
+    from comfy.patcher_extension import WrappersMP
+    if model.get_wrappers(WrappersMP.DIFFUSION_MODEL, NATIVE_BOOST_KEY):
+        return model
+    boost = KreaBoost(model.load_device, audit if audit is not None else {})
+    if boost.core is None or type(diffusion) is not boost.core.SingleStreamDiT or model.model_dtype() != torch.bfloat16:
+        return model
+    patched = model.clone() if clone else model
+    patched.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, NATIVE_BOOST_KEY,
+                                 partial(boost.native_forward, ref(model.model)))
+    return patched
+
+
+def remove_krea2_boost(model):
+    from comfy.patcher_extension import WrappersMP
+    model.remove_wrappers_with_key(WrappersMP.DIFFUSION_MODEL, NATIVE_BOOST_KEY)

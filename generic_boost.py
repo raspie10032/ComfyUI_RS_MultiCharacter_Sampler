@@ -13,6 +13,7 @@ from torch.nn import functional as F
 
 from .anima_boost_cuda import supports_bundled_cuda_platform
 from .gate_patterns import build_gate_forward
+from .gated_residual import GatedResidual, build_residual_forward
 
 log = logging.getLogger(__name__)
 _KEY = "rs_generic_gate"
@@ -36,6 +37,16 @@ def _native(value, gate, activation):
     if activation == "gelu":
         return value * F.gelu(gate)
     return F.silu(gate) * value
+
+
+def _count(operation):
+    audit = _audit.get()
+    if audit is not None:
+        audit[operation] += 1
+
+
+def _geometry_hit():
+    _count("position_cache_hit")
 
 
 @lru_cache(maxsize=16)
@@ -121,9 +132,11 @@ def _scoped_forward(token, accelerated, original):
 
 
 class _GateScope:
-    def __init__(self, names):
+    def __init__(self, names, geometry_factory=None):
         self.names = tuple(names)
         self.product = _GateProduct()
+        self.residual = GatedResidual(audit=_count)
+        self.geometry_factory = geometry_factory
 
     def __call__(self, executor, guider, *args, **kwargs):
         diffusion = getattr(getattr(guider, "inner_model", None), "diffusion_model", None)
@@ -142,6 +155,10 @@ class _GateScope:
                     except AttributeError:
                         continue
                     accelerated = build_gate_forward(module, self.product)
+                    if accelerated is None:
+                        accelerated = build_residual_forward(module, self.residual)
+                    if accelerated is None and self.geometry_factory is not None:
+                        accelerated = self.geometry_factory(module, audit=_geometry_hit)
                     if accelerated is None:
                         continue
                     prior = vars(module).get("forward", _missing)
@@ -162,29 +179,38 @@ class _GateScope:
 
 def remove_generic_boost(model):
     from comfy.patcher_extension import WrappersMP
+    from .krea2_boost import remove_krea2_boost
     model.remove_wrappers_with_key(WrappersMP.SAMPLER_SAMPLE, _KEY)
+    remove_krea2_boost(model)
 
 
-def patch_generic_boost(model, *, clone=True):
+def patch_generic_boost(model, *, clone=True, geometry_factory=None):
     device = model.load_device
     if (device.type != "cuda" or torch.version.hip is not None or not torch.cuda.is_available()
             or not supports_bundled_cuda_platform() or torch.cuda.get_device_capability(device)[0] < 8):
         return model
     from comfy.patcher_extension import WrappersMP
+    from .krea2_boost import NATIVE_BOOST_KEY
     if model.get_wrappers(WrappersMP.SAMPLER_SAMPLE, _KEY):
         return model
     diffusion = model.get_model_object("diffusion_model")
+    specialist = model.get_wrappers(WrappersMP.DIFFUSION_MODEL, NATIVE_BOOST_KEY)
+    if specialist and geometry_factory is None:
+        return model
     names = []
     for name, module in diffusion.named_modules():
         # Discovery may run while a sibling clone has its forward installed. The scope
         # rechecks the effective implementation, fresh weights and hooks at execution.
         original = MethodType(type(module).forward, module)
-        if build_gate_forward(module, _native, original=original) is not None:
+        if geometry_factory is not None and geometry_factory(module, original=original) is not None:
+            names.append(name)
+        elif not specialist and (build_gate_forward(module, _native, original=original) is not None
+                                 or build_residual_forward(module, None, original=original) is not None):
             names.append(name)
     if not names:
         return model
     patched = model.clone() if clone else model
-    patched.add_wrapper_with_key(WrappersMP.SAMPLER_SAMPLE, _KEY, _GateScope(names))
+    patched.add_wrapper_with_key(WrappersMP.SAMPLER_SAMPLE, _KEY, _GateScope(names, geometry_factory))
     return patched
 
 
@@ -192,8 +218,8 @@ class RSModelBoost:
     CATEGORY = "RS MultiCharacter"
     RETURN_TYPES = ("MODEL",)
     FUNCTION = "patch"
-    DESCRIPTION = ("Selects the Anima specialist when applicable and fuses compatible GEGLU or SwiGLU gates "
-                   "in diffusion models on NVIDIA GPUs. Other operations run normally.")
+    DESCRIPTION = ("Accelerates compatible denoiser operations on NVIDIA GPUs and selects the "
+                   "Anima or Krea 2 kernels when the model and sampling configuration support them.")
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -201,4 +227,6 @@ class RSModelBoost:
 
     def patch(self, model):
         from .anima_boost import patch_anima_boost
-        return (patch_generic_boost(patch_anima_boost(model)),)
+        from .krea2_boost import patch_krea2_boost
+        selected = patch_krea2_boost(patch_anima_boost(model))
+        return (patch_generic_boost(selected, clone=selected is model),)

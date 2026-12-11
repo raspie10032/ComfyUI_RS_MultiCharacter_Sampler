@@ -628,6 +628,9 @@ class RSMultiCharacterSampler:
                 routing.moss_boost = MossAttentionBoost(work.load_device, boost)
         # When no regional or Anima specialist owns the denoiser, inspect its actual operations.
         if anima_boost and (family != 'Anima' and (family not in ('MOSS', 'Krea2') or routing is None)):
+            if family == 'Krea2':
+                from .krea2_boost import patch_krea2_boost
+                patch_krea2_boost(work, clone=False)
             patch_generic_boost(work, clone=False)
         latent = torch.zeros((1, 4, settings["height"] // 8, settings["width"] // 8), device=comfy.model_management.intermediate_device())
         if family in ("SD1.5", "SDXL"):

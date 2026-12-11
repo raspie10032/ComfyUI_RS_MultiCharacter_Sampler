@@ -131,7 +131,7 @@ Krea 2·MOSS의 영역 생성은 실험 지원입니다. MOSS는 일반 ComfyUI 
 
 RS Workspace → 생성 설정에서 **모델 부스트**를 켭니다. 일반·프로그레시브 RS 샘플러는 연결된 MODEL의 계열에 따라 부스트를 선택합니다. 기존 워크플로를 위해 입력 이름은 `anima_boost`이며 기본값은 꺼짐입니다. 별도 Triton·CUDA Toolkit 설치와 ComfyUI 실행 플래그는 필요 없습니다.
 
-일반 워크플로에서는 **체크포인트 또는 확산 모델 로더 → RS Model Boost → KSampler** 순서로 MODEL을 연결합니다. 새 노드는 확산 모델에서 GEGLU·SwiGLU 연산을 찾아 활성화와 곱셈을 CUDA 커널 한 번으로 처리합니다. 원래 선형층을 호출하고, FP16·BF16 활성값의 첫 결과를 텐서 배치별로 PyTorch와 비트 단위로 비교합니다. 호환되는 Anima 모델에는 기존 전용 부스트도 적용합니다. 범용 커널의 대상은 NVIDIA SM 8.0 이상이며 Linux의 RTX 5060 Ti에서 실측했습니다. 텐서가 작거나 연산 패턴이 다르면 원래 계산을 사용합니다. RS 샘플러에서는 `routing_audit.generic_gate_calls`에 실제 융합 호출 횟수가 기록됩니다.
+일반 워크플로에서는 **체크포인트 또는 확산 모델 로더 → RS Model Boost → KSampler** 순서로 MODEL을 연결합니다. 새 노드는 확산 모델에서 GEGLU·SwiGLU 연산을 찾아 활성화와 곱셈을 CUDA 커널 한 번으로 처리합니다. 원래 선형층을 호출하고, FP16·BF16 활성값의 첫 결과를 텐서 배치별로 PyTorch와 비트 단위로 비교합니다. 지원되는 구성에서는 Anima 또는 Krea 2 전용 부스트를 적용합니다. Krea 2에서는 여러 투영이 같은 FP8 입력 변환을 공유하고 정규화·회전 위치 임베딩 및 게이트 잔차 등의 연산을 합칠 수 있습니다. 개발판은 FLUX.2에서 쓰는 게이트 잔차 수식도 인식합니다. Triton이 있으면 곱셈의 중간 반올림을 유지하면서 덧셈까지 한 번에 실행합니다. 범용 커널의 대상은 NVIDIA SM 8.0 이상이며 Linux의 RTX 5060 Ti에서 실측했습니다. 텐서가 작거나 연산 패턴이 다르면 원래 계산을 사용합니다. RS 샘플러에서는 `routing_audit.generic_gate_calls`에 실제 융합 호출 횟수가 기록됩니다.
 
 **Anima 부스트 최소 조건**은 64비트 Linux 또는 Windows, 정상 작동하는 NVIDIA 드라이버와 CUDA용 PyTorch, SM 8.6·8.9·12.0 GPU, 호환 BF16 Anima입니다. ComfyUI는 **0.46.0 이상**을 기준으로 안내합니다. GPU 실측 환경은 Linux, ComfyUI 0.46.0, PyTorch 2.14.0+cu130, 드라이버 620.70.06입니다. Windows GPU 실동작은 아직 미검증입니다. [Linux 실측](docs/release-1.1.22.md)
 
