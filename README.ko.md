@@ -133,6 +133,8 @@ RS Workspace → 생성 설정에서 **모델 부스트**를 켭니다. 일반·
 
 일반 워크플로에서는 **체크포인트 또는 확산 모델 로더 → RS Model Boost → KSampler** 순서로 MODEL을 연결합니다. 새 노드는 확산 모델에서 GEGLU·SwiGLU 연산을 찾아 활성화와 곱셈을 CUDA 커널 한 번으로 처리합니다. 원래 선형층을 호출하고, FP16·BF16 활성값의 첫 결과를 텐서 배치별로 PyTorch와 비트 단위로 비교합니다. 지원되는 구성에서는 Anima 또는 Krea 2 전용 부스트를 적용합니다. Krea 2에서는 여러 투영이 같은 FP8 입력 변환을 공유하고 정규화·회전 위치 임베딩 및 게이트 잔차 등의 연산을 합칠 수 있습니다. 개발판은 FLUX.2에서 쓰는 게이트 잔차 수식도 인식합니다. Triton이 있으면 곱셈의 중간 반올림을 유지하면서 덧셈까지 한 번에 실행합니다. 범용 커널의 대상은 NVIDIA SM 8.0 이상이며 Linux의 RTX 5060 Ti에서 실측했습니다. 텐서가 작거나 연산 패턴이 다르면 원래 계산을 사용합니다. RS 샘플러에서는 `routing_audit.generic_gate_calls`에 실제 융합 호출 횟수가 기록됩니다.
 
+일반 KSampler에서도 MOSS Image Base INT8 ConvRot의 투영 커널을 사용할 수 있습니다. MOSS SFT BF16에서는 기본 BF16 활성값을 담은 두 개의 조회표로 SiTU를 한 번에 계산합니다. Z-Image BF16의 호환 블록에서는 스케일 변조, SwiGLU, 게이트 잔차 연산을 융합합니다.
+
 **Anima 부스트 최소 조건**은 64비트 Linux 또는 Windows, 정상 작동하는 NVIDIA 드라이버와 CUDA용 PyTorch, SM 8.6·8.9·12.0 GPU, 호환 BF16 Anima입니다. ComfyUI는 **0.46.0 이상**을 기준으로 안내합니다. GPU 실측 환경은 Linux, ComfyUI 0.46.0, PyTorch 2.14.0+cu130, 드라이버 620.70.06입니다. Windows GPU 실동작은 아직 미검증입니다. [Linux 실측](docs/release-1.1.22.md)
 
 RTX 20~50 시리즈에서 스위치를 켤 수 있습니다. **GPU·드라이버·워크플로에 따라 가속이 작동하지 않을 수 있습니다.** Anima는 SM 8.6·8.9·12.0용 CUDA 커널을 포함합니다. 실기에서 검증한 카드는 RTX 4070 Ti SUPER·RTX 5060 Ti이며, SM 8.6(RTX 30)은 빌드까지만 확인했습니다. RTX 20은 기본 샘플링으로 생성합니다. 적용 단계와 폴백 사유는 `generation_info`에서 확인할 수 있습니다.

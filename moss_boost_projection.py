@@ -112,6 +112,9 @@ def _linear_weight(weight, device):
 def _native_gemm(quantized, scales, weight, weight_scales, x):
     from comfy_kitchen.backends import cuda as kitchen
 
+    if weight_scales.numel() not in (1, weight.shape[0]):
+        return None
+    weight_scales = weight_scales.reshape(-1).expand(weight.shape[0]).contiguous()
     out = x.new_empty((quantized.shape[0], weight.shape[0]))
     empty = kitchen._empty_cuda_tensor(x.device, x.dtype)
     operands = (quantized, weight, scales, weight_scales, empty, out)
@@ -203,6 +206,10 @@ def _project_input(x, norm, mod, index, linear, boost, routing, rope=None):
     if boost.exact.get(key) is False:
         return None
     try:
+        if (not kitchen._cuda_device_supports_cutlass_int8_dequant(x)
+                or kitchen._prefer_cublas_int8_fallback(x.shape[1], linear.out_features, 3072, x.get_device())
+                or not kitchen._convrot_fused_shared_memory_fits(x.view(-1, 3072), 3072, 256)):
+            return None
         with comfy.ops.CastBiasWeightContext(norm, x, offloadable=True) as (weight, bias):
             if weight is None or weight.dtype != x.dtype or bias is not None:
                 return None
@@ -236,10 +243,10 @@ def _project_input(x, norm, mod, index, linear, boost, routing, rope=None):
         return None
 
 
-def _block(original, block, residual_projection):
+def _block(original, block, residual_projection, *, native_routing=None):
     @wraps(original)
     def forward(x, mod, pe, transformer_options=None, ref=None, ref_kv=None, kv_out=None, mask=None):
-        routing = _ACTIVE.get()
+        routing = _ACTIVE.get() if native_routing is None else native_routing
         if (routing is None or ref is not None or ref_kv is not None or kv_out is not None
                 or mask is not None or not block.fused_qkv or block.num_heads != 24
                 or x.ndim != 3 or x.shape[0] != 1 or not 1024 < x.shape[1] <= 6400 or x.shape[-1] != 3072

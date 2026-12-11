@@ -16,6 +16,14 @@ _SILU_FORWARD = nn.SiLU.forward
 _UNSET = object()
 
 
+def kernel_errors():
+    # Triton is optional and loads on first launch. Its compiler and resource
+    # errors have their own base class, separate from Python's RuntimeError.
+    errors = (ImportError, OSError, RuntimeError)
+    triton_error = getattr(sys.modules.get("triton.errors"), "TritonError", None)
+    return errors + (triton_error,) if triton_error is not None else errors
+
+
 # Compile the reference operations with the same Python as the model. Rebinding
 # the input versus assigning a fresh local produces different instructions.
 def _projected_gelu(self, x):

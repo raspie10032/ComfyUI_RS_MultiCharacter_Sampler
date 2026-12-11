@@ -12,7 +12,9 @@ import torch
 from torch.nn import functional as F
 
 from .anima_boost_cuda import supports_bundled_cuda_platform
-from .gate_patterns import build_gate_forward
+from .gate_patterns import build_gate_forward, kernel_errors
+from .moss_situ import MossSiTU, build_moss_situ_forward
+from .zimage_boost import ZImagePointwise, build_zimage_forward
 from .gated_residual import GatedResidual, build_residual_forward
 
 log = logging.getLogger(__name__)
@@ -117,7 +119,7 @@ class _GateProduct:
                 if audit is not None:
                     audit[activation] += 1
                 return out
-            except (OSError, RuntimeError, ImportError) as error:
+            except kernel_errors() as error:
                 self.verified[key] = False
                 log.warning("RS Model Boost used native %s for %s (%s)", activation, key, error)
         return _native(value, gate, activation)
@@ -131,10 +133,19 @@ def _scoped_forward(token, accelerated, original):
     return forward
 
 
+def _build_forward(module, original, product, residual=None, moss_situ=None, zimage=None):
+    return (build_gate_forward(module, product, original=original)
+            or build_residual_forward(module, residual, original=original)
+            or build_moss_situ_forward(module, moss_situ, original=original)
+            or build_zimage_forward(module, original=original, product=product, pointwise=zimage))
+
+
 class _GateScope:
     def __init__(self, names, geometry_factory=None):
         self.names = tuple(names)
         self.product = _GateProduct()
+        self.moss_situ = MossSiTU(_count)
+        self.zimage = ZImagePointwise(_count)
         self.residual = GatedResidual(audit=_count)
         self.geometry_factory = geometry_factory
 
@@ -154,9 +165,8 @@ class _GateScope:
                         module = diffusion.get_submodule(name)
                     except AttributeError:
                         continue
-                    accelerated = build_gate_forward(module, self.product)
-                    if accelerated is None:
-                        accelerated = build_residual_forward(module, self.residual)
+                    accelerated = _build_forward(module, module.forward, self.product, self.residual,
+                                                 self.moss_situ, self.zimage)
                     if accelerated is None and self.geometry_factory is not None:
                         accelerated = self.geometry_factory(module, audit=_geometry_hit)
                     if accelerated is None:
@@ -180,8 +190,10 @@ class _GateScope:
 def remove_generic_boost(model):
     from comfy.patcher_extension import WrappersMP
     from .krea2_boost import remove_krea2_boost
+    from .moss_generic import remove_moss_boost
     model.remove_wrappers_with_key(WrappersMP.SAMPLER_SAMPLE, _KEY)
     remove_krea2_boost(model)
+    remove_moss_boost(model)
 
 
 def patch_generic_boost(model, *, clone=True, geometry_factory=None):
@@ -204,8 +216,7 @@ def patch_generic_boost(model, *, clone=True, geometry_factory=None):
         original = MethodType(type(module).forward, module)
         if geometry_factory is not None and geometry_factory(module, original=original) is not None:
             names.append(name)
-        elif not specialist and (build_gate_forward(module, _native, original=original) is not None
-                                 or build_residual_forward(module, None, original=original) is not None):
+        elif not specialist and _build_forward(module, original, _native) is not None:
             names.append(name)
     if not names:
         return model
@@ -218,8 +229,8 @@ class RSModelBoost:
     CATEGORY = "RS MultiCharacter"
     RETURN_TYPES = ("MODEL",)
     FUNCTION = "patch"
-    DESCRIPTION = ("Accelerates compatible denoiser operations on NVIDIA GPUs and selects the "
-                   "Anima or Krea 2 kernels when the model and sampling configuration support them.")
+    DESCRIPTION = ("Accelerates compatible denoiser operations and selects specialized paths "
+                   "for supported model architectures and weight formats on NVIDIA GPUs.")
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -228,5 +239,7 @@ class RSModelBoost:
     def patch(self, model):
         from .anima_boost import patch_anima_boost
         from .krea2_boost import patch_krea2_boost
+        from .moss_generic import patch_moss_boost
         selected = patch_krea2_boost(patch_anima_boost(model))
+        selected = patch_moss_boost(selected, clone=selected is model)
         return (patch_generic_boost(selected, clone=selected is model),)

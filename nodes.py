@@ -573,8 +573,8 @@ class RSMultiCharacterSampler:
             from .anima_boost import remove_anima_boost
 
             remove_anima_boost(work)
-        if anima_boost and family == 'Krea2' and routing is not None:
-            # The regional specialist owns the same MLPs for the duration of each forward.
+        if anima_boost and family in ('Krea2', 'MOSS') and routing is not None:
+            # The regional specialist owns these blocks for the duration of each forward.
             remove_generic_boost(work)
         if anima_boost and family == 'Anima':
             boost = audit['anima_boost'] = dict.fromkeys(('adaln_calls', 'attention_calls', 'staged_attention_calls',
@@ -621,7 +621,8 @@ class RSMultiCharacterSampler:
             boost = audit['moss_boost'] = dict(compact_attention_calls=0, dense_fallback_calls=0,
                                                verified_layouts=0, rejected_layouts=0)
             if routing is None:
-                boost['fallback_reason'] = 'requires regional layout'
+                from .moss_generic import patch_moss_boost
+                patch_moss_boost(work, clone=False, audit=boost)
             elif refs or routing.reference_latents or pose_control or routing.pose_runtime is not None:
                 boost['fallback_reason'] = 'reference or pose control is active'
             else:

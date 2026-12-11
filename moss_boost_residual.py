@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Fuse MOSS ConvRot INT8 projection and its BF16 gated residual."""
 
+from contextlib import nullcontext
 from struct import pack
 from zipfile import BadZipFile
 
@@ -29,9 +30,15 @@ def _quantize_situ(boost, dense, kitchen):
         if table is None:
             # Build and consume on the same stream. Keeping a separate table per
             # stream gives every consumer an ordered initialization and lifetime.
-            table = torch.empty(2 * 65536, dtype=torch.float32, device=dense.device)
-            build_table = _kernel(dense.device, "situ-table")
-            build_table((256, 1, 1), stream.cuda_stream, pack("@Q", table.data_ptr()))
+            try:
+                from comfy.model_prefetch import pause_malloc_graph
+            except ImportError:
+                pause_malloc_graph = nullcontext
+            # The table belongs to the patcher and survives sampling invocations.
+            with pause_malloc_graph():
+                table = torch.empty(2 * 65536, dtype=torch.float32, device=dense.device)
+                build_table = _kernel(dense.device, "situ-table")
+                build_table((256, 1, 1), stream.cuda_stream, pack("@Q", table.data_ptr()))
             tables[stream] = table
         quantized = torch.empty((rows, 8192), dtype=torch.int8, device=dense.device)
         scales = torch.empty((rows, 1), dtype=torch.float32, device=dense.device)
