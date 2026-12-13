@@ -192,7 +192,7 @@
     "inputs": {
       "anima_boost": {
         "name": "모델 부스트",
-        "tooltip": "연결된 모델을 감지해 Anima 2B는 내장 CUDA 커널, MOSS는 지역 어텐션의 압축 마스크와 PyTorch SDPA를 사용합니다. 조건이 맞지 않으면 기본 경로를 사용합니다."
+        "tooltip": "지원되는 연산에 공통 가속과 모델별 커널을 적용합니다. 앞단에 부스트 노드가 있으면 Standard에서도 유지됩니다."
       },
       "layout_method": {
         "name": "레이아웃 처리",
@@ -279,6 +279,19 @@
       },
       "korean_text_pack": {
         "name": "한글 텍스트 팩"
+      },
+      "snapref_adapter": {
+        "name": "SnapRef 어댑터",
+        "tooltip": "Anima에서 자동을 선택하면 캐릭터 참조는 v2a, 공통 그림체 참조는 v2s, 2인 모드는 v3 BF16을 씁니다. v3 FP8은 용량이 작고 결과가 약간 다를 수 있습니다.",
+        "options": {
+          "auto": "자동 (v2a / v2s, 2인 모드는 v3 BF16)",
+          "v3": "v3 (BF16)",
+          "v3_fp8": "v3 (FP8)"
+        }
+      },
+      "snapref_two_characters": {
+        "name": "2인 모드 (v3)",
+        "tooltip": "snapref 또는 snapref_char로 캐릭터 이미지 1~2장을 참조할 때 사용합니다. 공통 그림체 이미지는 별도입니다. 공통 프롬프트에 2girls, 2boys 또는 1girl, 1boy를 넣고, 한 장만 쓸 때는 다른 인물의 특징도 적어 주세요."
       }
     }
   },
@@ -1161,7 +1174,9 @@
         "tooltip": "Anima 2B·2.9B 참조 방식. SnapRef와 Reference Frame v2는 Anima 2B LLLite와 함께 사용 가능. Role Ref KV v3는 포즈 이미지를 추가로 받습니다.",
         "options": {
           "reference_frame": "기존 참조 프레임",
-          "role_kv": "영역별 Role K/V"
+          "role_kv": "영역별 Role K/V",
+          "snapref": "snapref · 캐릭터 + 그림체",
+          "snapref_char": "snapref_char · 캐릭터"
         }
       }
     },
@@ -1282,7 +1297,7 @@
     "inputs": {
       "anima_boost": {
         "name": "모델 부스트",
-        "tooltip": "연결된 모델을 감지해 Anima 2B는 내장 CUDA 커널, MOSS는 지역 어텐션의 압축 마스크와 PyTorch SDPA를 사용합니다. 조건이 맞지 않으면 기본 경로를 사용합니다."
+        "tooltip": "지원되는 연산에 공통 가속과 모델별 커널을 적용합니다. 앞단에 부스트 노드가 있으면 Standard에서도 유지됩니다."
       },
       "layout_method": {
         "name": "레이아웃 처리",
@@ -1373,6 +1388,19 @@
       },
       "korean_text_pack": {
         "name": "한글 텍스트 팩"
+      },
+      "snapref_adapter": {
+        "name": "SnapRef 어댑터",
+        "tooltip": "Anima에서 자동을 선택하면 캐릭터 참조는 v2a, 공통 그림체 참조는 v2s, 2인 모드는 v3 BF16을 씁니다. v3 FP8은 용량이 작고 결과가 약간 다를 수 있습니다.",
+        "options": {
+          "auto": "자동 (v2a / v2s, 2인 모드는 v3 BF16)",
+          "v3": "v3 (BF16)",
+          "v3_fp8": "v3 (FP8)"
+        }
+      },
+      "snapref_two_characters": {
+        "name": "2인 모드 (v3)",
+        "tooltip": "snapref 또는 snapref_char로 캐릭터 이미지 1~2장을 참조할 때 사용합니다. 공통 그림체 이미지는 별도입니다. 공통 프롬프트에 2girls, 2boys 또는 1girl, 1boy를 넣고, 한 장만 쓸 때는 다른 인물의 특징도 적어 주세요."
       }
     }
   },
@@ -1434,7 +1462,9 @@
         "tooltip": "Anima 2B·2.9B 참조 방식. SnapRef와 Reference Frame v2는 Anima 2B LLLite와 함께 사용 가능. Role Ref KV v3는 포즈 이미지를 추가로 받습니다.",
         "options": {
           "reference_frame": "기존 참조 프레임",
-          "role_kv": "영역별 Role K/V"
+          "role_kv": "영역별 Role K/V",
+          "snapref": "snapref · 캐릭터 + 그림체",
+          "snapref_char": "snapref_char · 캐릭터"
         }
       }
     }
@@ -1576,5 +1606,13 @@
         "name": "모델"
       }
     }
+  },
+  "RSUniversalModelBoost": {
+    "display_name": "RS 공통 모델 부스트",
+    "description": "일반 KSampler 또는 RS 샘플러의 MODEL 앞에 연결합니다. GPU와 워크플로에 따라 지원되지 않는 연산은 기본 경로를 사용합니다."
+  },
+  "RSModelBoost": {
+    "display_name": "RS 모델 부스트",
+    "description": "일반 KSampler 또는 RS 샘플러의 MODEL 앞에 연결합니다. GPU와 워크플로에 따라 지원되지 않는 연산은 기본 경로를 사용합니다."
   }
 }

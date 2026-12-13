@@ -12,6 +12,7 @@ from zipfile import BadZipFile, ZipFile
 
 import torch
 
+from . import portable_cuda
 from .anima_boost_cuda import _Kernel, _check, _driver, _encode_tensor_map
 
 
@@ -32,12 +33,16 @@ def _kernel(device, name):
     major, minor = torch.cuda.get_device_capability(device)
     arch = str(major * 10 + minor)
     driver = _driver()
-    with ZipFile(_BUNDLE) as bundle:
-        image = bundle.read(f"{arch}/{name}.cubin")
+    if portable_cuda.use_ptx(arch):
+        image, metadata = portable_cuda.image(f"moss/{name}")
+    else:
+        with ZipFile(_BUNDLE) as bundle:
+            image = bundle.read(f"{arch}/{name}.cubin")
+        metadata = _manifest()[arch][name]
     module = ct.c_void_p()
     _check(driver.cuModuleLoadData, ct.byref(module), ct.c_char_p(image))
     try:
-        return _Kernel(driver, module, **_manifest()[arch][name])
+        return _Kernel(driver, module, **metadata)
     except Exception:
         driver.cuModuleUnload(module)
         raise
@@ -82,14 +87,17 @@ def _qkv(quantized, scales, weight, weight_scales, q_weight, k_weight, pe, angle
         args += pack("@8Q", *(t.data_ptr() for t in (scales, weight_scales, q_weight, k_weight, pe, q, k, v)))
         if angles is not None:
             args += pack("@Q", angles.data_ptr())
-        args += pack("@4i", rows, *dimensions)
+        args += pack("@4i2Q", rows, *dimensions, 0, 0)  # Triton scratch pointers
         kernel(((rows + 127) // 128 * 72, 1, 1),
                torch.cuda.current_stream(quantized.device).cuda_stream, args)
     return q, k, v
 
 
 def _plain_linear(linear):
+    hooks = torch.nn.modules.module
     return (getattr(linear, "quant_format", None) == "int8_tensorwise"
+            and not (hooks._global_forward_hooks or hooks._global_forward_pre_hooks
+                     or linear._forward_hooks or linear._forward_pre_hooks or "forward" in vars(linear))
             and linear.bias is None and getattr(linear, "pre_quant_scale", None) is None
             and not getattr(linear, "_full_precision_mm", True)
             and not getattr(linear, "comfy_force_cast_weights", False)
@@ -151,7 +159,7 @@ def _try_qkv(operands, weight, weight_scales, x, boost, routing, rope):
     q_norm, k_norm, pe = rope
     rows = x.shape[1]
     if (not 1800 <= rows <= 6400 or weight.shape != (9216, 3072)
-            or weight.dtype != torch.int8 or weight.device != x.device or weight.data_ptr() % 16
+            or weight.dtype != torch.int8 or weight.is_neg() or weight.device != x.device or weight.data_ptr() % 16
             or weight_scales.numel() not in (1, 9216) or weight_scales.dtype != torch.float32
             or pe.shape != (1, rows, 1, 64, 2, 2)
             or pe.dtype != torch.float32 or pe.device != x.device or not pe.is_contiguous()
@@ -169,7 +177,17 @@ def _try_qkv(operands, weight, weight_scales, x, boost, routing, rope):
                 or any(t is None or t.shape != (128,) or t.dtype != x.dtype or not t.is_contiguous()
                        for t in (wq, wk))):
             return None
-        actual = _qkv(*operands, weight, weight_scales, wq, wk, pe, angles, dimensions)
+        if any(t.device != x.device or t.is_neg() or t.data_ptr() % 16
+               for t in (weight_scales, wq, wk, pe, angles) if t is not None):
+            return None
+        try:
+            actual = _qkv(*operands, weight, weight_scales, wq, wk, pe, angles, dimensions)
+        except (BadZipFile, KeyError, OSError, RuntimeError) as error:
+            # A driver may accept AdaLN but reject a particular QKV kernel.
+            boost.exact[key] = False
+            boost.audit.setdefault("qkv_fallback_reason", str(error))
+            boost.count("qkv_fallbacks")
+            return None
         if key not in boost.exact:
             dense = _native_gemm(*operands, weight, weight_scales, x)
             if dense is None:
@@ -198,8 +216,9 @@ def _project_input(x, norm, mod, index, linear, boost, routing, rope=None):
     from comfy_kitchen.backends import cuda as kitchen
 
     if (getattr(kitchen, "_DISABLE_CUTLASS_INT8", True)
-            or not _plain_linear(linear) or linear.in_features != 3072
-            or any(t.numel() != 3072 or t.dtype != x.dtype or not t.is_contiguous()
+            or x.is_neg() or x.data_ptr() % 16 or not _plain_linear(linear) or linear.in_features != 3072
+            or any(t.numel() != 3072 or t.dtype != x.dtype or t.device != x.device or t.is_neg()
+                   or not t.is_contiguous()
                    for t in (mod[index], mod[index + 1]))):
         return None
     key = ("adaln", index, x.shape, x.stride(), norm.eps)
@@ -274,11 +293,14 @@ def _block(original, block, residual_projection, *, native_routing=None):
                                   block.comfy_attention, options)
             del q, k, v
         del qkv
+        # Return the final result in the caller-owned residual. The temporary
+        # first projection is consumed entirely inside this allocation region.
+        destination = x
         projected = residual_projection(boost, x, block.proj["o"], out, mod[2])
         if projected is None:
             x = model.residual(x, block.proj["o"](out), mod, 2, None)
-        elif projected is not x:
-            x.copy_(projected)
+        else:
+            x = projected
         del out, projected
         y = _project_input(x, block.norm2, mod, 3, block.proj["ffn_up_gate"], boost, routing)
         if y is None:
@@ -286,10 +308,10 @@ def _block(original, block, residual_projection, *, native_routing=None):
         down = block.proj["ffn_down"]
         projected = residual_projection(boost, x, down, y, mod[5], "situ")
         if projected is None:
-            return model.residual(x, ops.linear_input_act(down, y, "situ"), mod, 5, None)
-        if projected is not x:
-            x.copy_(projected)
-        return x
+            projected = model.residual(x, ops.linear_input_act(down, y, "situ"), mod, 5, None)
+        if projected is not destination:
+            destination.copy_(projected)
+        return destination
 
     return forward
 
@@ -297,11 +319,13 @@ def _block(original, block, residual_projection, *, native_routing=None):
 @contextmanager
 def projection_scope(routing, model):
     from comfy import model_management
-    from comfy.ldm.moss_image.model import Block
+    from comfy.ldm.moss_image import model as core
+    from .moss_generic import _native_core, _cuda_backend
     from .moss_boost_residual import residual_projection
 
-    if (model_management.in_training or not hasattr(model, "layers")
-            or not all(type(block) is Block and "forward" not in vars(block)
+    if (model_management.in_training or type(model) is not core.MOSSImage
+            or not _cuda_backend() or not _native_core(core) or not hasattr(model, "layers")
+            or not all(type(block) is core.Block and "forward" not in vars(block)
                        and not block._forward_pre_hooks and not block._forward_hooks
                        for block in model.layers)):
         yield

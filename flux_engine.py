@@ -4,6 +4,8 @@
 The caller's model stays untouched. Text positions restart for each caption;
 FLUX 3's early text blocks run independently before joint image/text attention.
 """
+from contextlib import nullcontext
+
 import torch
 import torch.nn.functional as F
 
@@ -47,12 +49,34 @@ def flux_family(model):
     return None
 
 
-def reset_flux3_positions(tensor, heads, lengths, image_tokens, pre_shaped=False):
+def reset_flux3_positions(tensor, heads, lengths, image_tokens, pre_shaped=False, *,
+                          tables=None, pause=nullcontext):
     """Undo only the concatenation offset on FLUX 3's last RoPE axis."""
     x = tensor.transpose(1, 2) if pre_shaped else tensor.unflatten(-1, (heads, -1))
     if x.shape[-1] != 128:
         raise ValueError("Unsupported FLUX 3 rotary head size; update regional routing.")
     out = x.clone()
+    # Reuse the same per-caption angles for Q and K across transformer blocks.
+    # Keep separate FP32 products and adds exactly as in the unbatched path.
+    if tables is not None and 1 < len(lengths) and 0 < sum(lengths) <= 4096 and min(lengths) > 0:
+        key = ("flux3", x.device, tuple(lengths))
+        if key not in tables:
+            with pause():
+                omega = 10000. ** (-torch.arange(0, 32, 2, device=x.device, dtype=torch.float32) / 32)
+                rows = []
+                offset = lengths[0]
+                for length in lengths[1:]:
+                    angle = -offset * omega
+                    rows.append((angle.cos().expand(length, -1), angle.sin().expand(length, -1)))
+                    offset += length
+                tables[key] = tuple(torch.cat(items)[:, None, :] for items in zip(*rows))
+        cos, sin = tables[key]
+        region = slice(image_tokens + lengths[0], image_tokens + sum(lengths))
+        pairs = x[:, region, :, -32:].float().unflatten(-1, (16, 2))
+        a, b = pairs[..., 0], pairs[..., 1]
+        rotated = torch.stack((a * cos - b * sin, a * sin + b * cos), -1)
+        out[:, region, :, -32:] = rotated.flatten(-2).to(x.dtype)
+        return out.transpose(1, 2) if pre_shaped else out.flatten(2)
     omega = 10000. ** (-torch.arange(0, 32, 2, device=x.device, dtype=torch.float32) / 32)
     offset = 0
     for length in lengths:
@@ -76,6 +100,8 @@ class FluxRouting(JointRouting):
         from comfy.patcher_extension import WrappersMP
         from .native_reference import attach_native_references
         attach_native_references(self, work)
+        from .universal_boost import _pause
+        self.pause_malloc_graph = _pause
         self.redux_references=work.model_options.get('rs_redux_reference',[])
         options = work.model_options['transformer_options']
         if options.get('optimized_attention_override'):
@@ -186,7 +212,9 @@ class FluxRouting(JointRouting):
                 # Early image blocks have no text; native self-attention applies.
                 return original(q, k, v, heads, mask=mask, **kwargs)
             q, k = [reset_flux3_positions(t, heads, self.state['lengths'],
-                                          self.state['image_tokens']+sum(self.reference_lengths), kwargs.get('skip_reshape', False)) for t in (q, k)]
+                                          self.state['image_tokens']+sum(self.reference_lengths), kwargs.get('skip_reshape', False),
+                                          tables=self.state.get('rotary_tables'),
+                                          pause=self.pause_malloc_graph) for t in (q, k)]
         if self.state is not None and self.reference_lengths and 'block_index' in kwargs.get('transformer_options', {}):
             from .native_reference import reference_joint
             return reference_joint(self, original, q, k, v, heads, mask=mask, **kwargs)

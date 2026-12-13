@@ -22,6 +22,8 @@ def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths,*,s
     """
     if len(cache_banks)!=len(groups) or len(strengths)!=len(groups):
         raise ValueError('Exactly one cache entry and strength per region required')
+    from .universal_boost import current
+    runtime = current() if target_bias is not None and q.is_cuda else None
     shared_slot = (len(groups),) if shared is not None else ()
     if shared is not None:
         pair, strength = shared
@@ -36,7 +38,7 @@ def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths,*,s
         # The balanced profile needs a key prior, not a Q-by-K dense mask.
         # Broadcast a single row across all query tokens in this region.
         bias_rows = 1 if target_bias is None else len(ids)
-        bias=[q.new_zeros((bias_rows,k.shape[1])) if target_bias is None else target_bias[ids]]
+        priors = []
         for slot in (*owners, *shared_slot):
             pair=cache_banks[slot]
             strength=strengths[slot]
@@ -46,8 +48,19 @@ def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths,*,s
             if rk.shape!=rv.shape or rk.shape[:2]!=(q.shape[0],q.shape[2]) or rk.shape[-1]!=q.shape[-1]:
                 raise ValueError('Reference cache shape mismatch')
             keys.append(rk.transpose(1,2));values.append(rv.transpose(1,2))
-            bias.append(q.new_full((bias_rows,rk.shape[2]),math.log(strength)))
-        out[:,ids]=sdpa(q[:,ids],torch.cat(keys,1),torch.cat(values,1),torch.cat(bias,1))
+            priors.append((rk.shape[2], math.log(strength)))
+
+        def make_bias():
+            base = q.new_zeros((bias_rows, k.shape[1])) if target_bias is None else target_bias[ids]
+            return torch.cat([base, *(q.new_full((bias_rows, n), prior) for n, prior in priors)], 1)
+
+        if runtime is None:
+            mask = make_bias()
+        else:
+            # Keep the exact dense SDPA layout. Ownership, reference lengths and
+            # priors may differ between early and late blocks (Style/Mix).
+            mask = runtime.reference_mask(target_bias, (ids, tuple(priors), q.dtype, q.device), make_bias)
+        out[:,ids]=sdpa(q[:,ids],torch.cat(keys,1),torch.cat(values,1),mask)
     return out
 
 

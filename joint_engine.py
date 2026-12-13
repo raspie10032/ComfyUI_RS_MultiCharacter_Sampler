@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Clone-local joint text/image attention routing for native Krea2 and MOSS.
+"""Clone-local joint text/image attention routing for FLUX, Krea 2 and MOSS.
 
 Separate text encodes stay isolated through the model's text refiners. Joint
 blocks let image queries see common + owning character text; character text
@@ -34,7 +34,7 @@ def _moss_caption_tables(device, dim, lengths):
 
 
 def moss_caption_positions(tensor, heads, lengths, image_tokens, pre_shaped=False, *,
-                           table_cache=None, pause_malloc_graph=nullcontext):
+                           table_cache=None, pause_malloc_graph=nullcontext, batch=False):
     """Tail-align each isolated caption before the image on MOSS's f axis.
 
     Native concatenation would put early captions much farther from the image
@@ -51,11 +51,29 @@ def moss_caption_positions(tensor, heads, lengths, image_tokens, pre_shaped=Fals
     if table_cache is None:
         tables = _moss_caption_tables(x.device, dim, lengths)
     else:
-        key = (x.device, dim)
+        key = (x.device, dim, tuple(lengths))
         if key not in table_cache:
             with pause_malloc_graph():
                 table_cache[key] = _moss_caption_tables(x.device, dim, lengths)
         tables = table_cache[key]
+    if batch and table_cache is not None and len(lengths) > 2 and min(lengths) > 0 and sum(lengths) <= 4096:
+        # Each segment translates its own caption. The last one needs no rotation.
+        expanded_key = ("moss_batched", key)
+        if expanded_key not in table_cache:
+            with pause_malloc_graph():
+                rows = []
+                remaining = sum(lengths)
+                for length in lengths[:-1]:
+                    remaining -= length
+                    rows.append(tuple(t.expand(length, -1) for t in tables[remaining]))
+                table_cache[expanded_key] = tuple(torch.cat(items)[:, None, :] for items in zip(*rows))
+        cos, sin = table_cache[expanded_key]
+        region = slice(image_tokens, image_tokens + sum(lengths[:-1]))
+        a = x[:, region, :, start:stop].float()
+        b = x[:, region, :, dim//2+start:dim//2+stop].float()
+        out[:, region, :, start:stop] = (a*cos-b*sin).to(x.dtype)
+        out[:, region, :, dim//2+start:dim//2+stop] = (b*cos+a*sin).to(x.dtype)
+        return out.transpose(1, 2) if pre_shaped else out.flatten(2)
     offset, remaining = image_tokens, sum(lengths)
     for length in lengths:
         remaining -= length
@@ -234,10 +252,17 @@ class JointRouting:
             config = {**config, 'final_grid': config['final_latent_grid']}
             exclusive, control = separation_for_grid(config, x.shape[-2:],
                 s['initial_spatial_separation'], separation, None)
+        from .routing import _regional_cache
+        runtime = _regional_cache(x)
         group_key = (*grid, x.device)
         groups = self.grid_groups.get(group_key) if self.grid_groups is not None else None
         if groups is None:
-            groups = token_groups(self.masks, *grid, x.device, boxes=self.boxes)
+            def build_groups():
+                return token_groups(self.masks, *grid, x.device, boxes=self.boxes)
+            if runtime is not None and self.grid_groups is None:
+                groups = runtime.groups(self.masks, group_key, self.boxes, build_groups)
+            else:
+                groups = build_groups()
             if self.grid_groups is not None:
                 self.grid_groups[group_key] = groups
         self.audit.update(token_grid=list(grid), tokens_per_slot=[len(g) for g in groups])
@@ -267,8 +292,13 @@ class JointRouting:
                     record['text_lengths'] = lengths
                     self.state = dict(lengths=lengths, groups=groups, image_tokens=grid[0]*grid[1],
                                       common=common, gain=gain, separation=separation, exclusive=exclusive, record=record)
-                    if self.grid_groups is not None:
-                        self.state.update(attention_plans={}, rotary_tables={})
+                    if runtime is not None and runtime.region_device is not None:
+                        # Keep the stock RoPE arithmetic and never install a CUDA packer.
+                        self.state.update(attention_plans={}, torch_regions=runtime)
+                        if self.grid_groups is not None:
+                            self.state['rotary_tables'] = {}
+                    elif self.grid_groups is not None or runtime is not None:
+                        self.state.update(attention_plans={}, rotary_tables={}, shared=runtime)
                 actual = getattr(self, 'unpadded_caption_lengths', None) if kind == 0 else None
                 with routing_scope(self, model, grid, [kind], lengths, actual, tail=self.family == 'FLUX2'):
                     outputs.append(invoke(x[batch:batch+1], tb, cb, branch_options))
@@ -324,7 +354,8 @@ class JointRouting:
             already_rotated = state.pop("moss_rotated_qk", None)
             if already_rotated is None or (q is not already_rotated[0] or k is not already_rotated[1]):
                 q, k = [moss_caption_positions(t, heads, state['lengths'], total_image, pre_shaped,
-                            table_cache=state.get('rotary_tables'), pause_malloc_graph=self.pause_malloc_graph)
+                            table_cache=state.get('rotary_tables'), pause_malloc_graph=self.pause_malloc_graph,
+                            batch=state.get('shared') is not None)
                         for t in (q, k)]
             state["record"]["moss_text_positions"] = "independent_caption_tail_aligned"
         text_start = total_image if joint and self.family in ('MOSS', 'FLUX3') else 0
@@ -355,6 +386,17 @@ class JointRouting:
         out_dim = 2 if output_shaped else 1
 
         plans = state.get('attention_plans')
+        regions = state.get('torch_regions')
+        if plans is not None:
+            # External backends may write through the mask. Give each block
+            # fresh inputs even when the regional boost is turned off.
+            try:
+                from comfy.ldm.modules.attention import attention_pytorch
+            except ImportError:
+                plans = None
+            else:
+                if original is not getattr(attention_pytorch, '__wrapped__', attention_pytorch):
+                    plans = None
         calls = None
         boost = self.moss_boost
         compact_moss = joint and not redux and boost is not None and boost.supports(original, q)
@@ -364,15 +406,37 @@ class JointRouting:
         groups = state['groups']
         bias_rows = (len(groups.cells) if isinstance(groups, BoxGroups) else len(groups)) if compact else total_image
         bias_bytes = bias_rows * (total_image + total_text) * q.element_size() if joint else 0
-        if plans is not None and bias_bytes <= MAX_CACHED_BIAS_BYTES:
+        limit = MAX_CACHED_BIAS_BYTES
+        if regions is not None:
+            limit = min(limit, regions.budget - regions.reserved)
+        if plans is not None and bias_bytes <= limit:
             layout = (q.device, q.dtype, compact)
             if joint not in plans or plans[joint][0] != layout:
                 with self.pause_malloc_graph():
                     plans[joint] = layout, tuple(self.attention_calls(state, q, joint, image_start, text_start, compact))
+            elif state.get('shared') is not None or regions is not None:
+                from .universal_boost import count
+                count('joint_plan_hits')
             calls = plans[joint][1]
         if calls is None:
             calls = self.attention_calls(state, q, joint, image_start, text_start, compact)
 
+        pack = None
+        if joint and state.get('shared') is not None and not redux and self.pose_runtime is None:
+            from .joint_gather import select
+            pack = select(state['shared'], q, k, v, seq_dim)
+        share = compact_moss and boost.active and isinstance(groups, BoxGroups)
+        if (regions is not None and plans is not None and bias_bytes <= limit and joint
+                and not redux and self.pose_runtime is None
+                and isinstance(groups, BoxGroups) and groups.background.numel()
+                and bias_bytes + k.nbytes + v.nbytes <= regions.budget - regions.reserved):
+            # Only the unmodified PyTorch attention above may see a reused K/V pair.
+            share = True
+        if not share and pack and isinstance(groups, BoxGroups) and groups.background.numel():
+            from comfy.ldm.modules.attention import attention_pytorch
+            share = (original is getattr(attention_pytorch, '__wrapped__', attention_pytorch)
+                     and (k.numel() * k.element_size() * 2
+                          <= state["shared"].budget - state["shared"].reserved))
         shared_keys = shared_kv = None
         for queries, keys, bias, values_gain in calls:
             for ref in redux:
@@ -383,24 +447,34 @@ class JointRouting:
                 if bias is None:bias=q.new_zeros((1,len(keys)))
                 else:bias=bias.clone()
                 bias[:,selected]+=math.log(ref['strength']*max(1,len(caption)-nr)/nr)
-            route_q = q.index_select(seq_dim, queries)
-            if keys is shared_keys:
-                route_k, values = shared_kv
-                boost.count("shared_kv_calls")
+            reuse = keys is shared_keys and values_gain is None
+            packed = pack(queries, keys, values_gain) if pack and not reuse else None
+            if packed is not None:
+                route_q, route_k, values = packed
+                del packed
             else:
-                route_k = k.index_select(seq_dim, keys)
-                values = v.index_select(seq_dim, keys)
-                if values_gain is not None:
-                    shape = [1]*values.ndim
-                    shape[seq_dim] = len(keys)
-                    gain = values_gain.reshape(shape)
-                    if plans is not None and values.dtype == gain.dtype:
-                        # index_select owns the entire buffer.
-                        values.mul_(gain)
+                route_q = q.index_select(seq_dim, queries)
+                if reuse:
+                    route_k, values = shared_kv
+                    if compact_moss:
+                        boost.count("shared_kv_calls")
                     else:
-                        values = values * gain
-                if compact_moss and boost.active and shared_keys is None and isinstance(groups, BoxGroups):
-                    shared_keys, shared_kv = keys, (route_k, values)
+                        from .universal_boost import count
+                        count("background_kv_hits")
+                else:
+                    route_k = k.index_select(seq_dim, keys)
+                    values = v.index_select(seq_dim, keys)
+                    if values_gain is not None:
+                        shape = [1]*values.ndim
+                        shape[seq_dim] = len(keys)
+                        gain = values_gain.reshape(shape)
+                        if plans is not None and values.dtype == gain.dtype and (regions is None or self.grid_groups is not None):
+                            # index_select owns the entire buffer.
+                            values.mul_(gain)
+                        else:
+                            values = values * gain
+            if share and shared_keys is None and values_gain is None:
+                shared_keys, shared_kv = keys, (route_k, values)
             result = (boost.kernel_attention(original, route_q, route_k, values, heads, bias, **kwargs)
                       if compact_moss else None)
             if result is None:

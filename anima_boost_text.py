@@ -9,26 +9,34 @@ from .token_lora import TokenRegionalLora
 
 
 TEXT_KV_KEY = 'rs_anima_boost_text_kv'
+COMPACT_REFERENCE = 'rs_anima_compact_reference_kv'
 TEXT_KV_AUDIT = 'rs_anima_boost_text_kv_audit'
 _MAX_BYTES = 768 * 1024 * 1024
+_COMPACT_BYTES = 384 * 1024 * 1024
 _BATCH_HEADROOM = 256 * 1024 * 1024
 
 
 def sample_text_kv(executor, guider, sigmas, extra_args, callback, noise, *args, block_count=28, **kwargs):
     from comfy.patcher_extension import CallbacksMP
+    from .gate_patterns import _has_hooks
 
     model_options = extra_args['model_options']
     options = model_options['transformer_options']
     patcher = guider.model_patcher
     conditions = guider.conds.values()
-    if (options.get(TEXT_KV_KEY) is False or len(sigmas) < 3
+    net = getattr(guider.inner_model, 'diffusion_model', None)
+    if (not callable(getattr(patcher, 'get_free_memory', None))
+            or options.get(TEXT_KV_KEY) is False or len(sigmas) < 3
             or not noise.is_cuda or not torch.is_inference_mode_enabled()
             or model_options.get('model_function_wrapper') or model_options.get('context_handler')
             or 'multigpu_clones' in model_options
             or any(cond.get('hooks') or cond.get('control') for group in conditions for cond in group)
             or getattr(patcher, 'forced_hooks', None)
             or patcher.get_all_callbacks(CallbacksMP.ON_PREPARE_STATE)
-            or patcher.get_all_callbacks(CallbacksMP.ON_APPLY_HOOKS)):
+            or patcher.get_all_callbacks(CallbacksMP.ON_APPLY_HOOKS)
+            # A hook on a sibling layer can write through .data without
+            # changing the projection weight's version counter.
+            or (net is not None and any(_has_hooks(layer) for layer in net.modules()))):
         return executor(guider, sigmas, extra_args, callback, noise, *args, **kwargs)
 
     # Comfy packs compatible conditions according to available VRAM. Leave space
@@ -36,6 +44,10 @@ def sample_text_kv(executor, guider, sigmas, extra_args, callback, noise, *args,
     batch_shape = (noise.shape[0] * sum(map(len, conditions)), *noise.shape[1:])
     packed_memory = 1.5 * guider.inner_model.memory_required(batch_shape)
     budget = min(_MAX_BYTES, patcher.get_free_memory(noise.device) - packed_memory - _BATCH_HEADROOM)
+    # SnapRef also keeps reference banks and spatial masks resident. Use the
+    # validated padding compression path before keeping a large dense cache.
+    if options.get(COMPACT_REFERENCE):
+        budget = min(budget, _COMPACT_BYTES)
     if budget <= 0:
         return executor(guider, sigmas, extra_args, callback, noise, *args, **kwargs)
     audit = options.get(TEXT_KV_AUDIT)
@@ -67,35 +79,94 @@ class TextKV:
             self.audit['text_kv_contexts'] = self.audit.get('text_kv_contexts', 0) + 1
         signature = (x.shape, x.device, torch.cuda.current_stream(x.device),
                      tuple(options.get('cond_or_uncond', ())), tuple(options.get('uuids', ())),
-                     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction)
+                     torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction,
+                     getattr(torch.backends.cuda.matmul, 'allow_bf16_reduced_precision_reduction_split_k', None))
         bits = x.view(torch.int16)
         entry = self.entries.get(signature)
         if entry is not None:
             if torch.equal(entry.bits, bits):
                 return entry
             # A stable CFG layout can carry scheduled or externally changed text.
-            entry.reset(bits)
-            return entry
-        size = x.nbytes * (1 + self.block_count * 2 * 2)
-        if self.reserved + size > self.budget:
+            if entry.keep is None:
+                entry.reset(bits)
+                return entry
+            # Changed text can require a different set of padding rows.
+            self.reserved -= entry.size
+            del self.entries[signature], entry
+            if self.audit is not None:
+                self.audit['text_kv_reserved_bytes'] = self.reserved
+
+        remaining = self.budget - self.reserved
+        if not x.nbytes or x.nbytes >= remaining:
             return None
         from comfy.model_management import get_free_memory
 
-        if size > get_free_memory(x.device) // 4:
-            return None
+        available = min(remaining, get_free_memory(x.device) // 4)
+        size = x.nbytes * (1 + self.block_count * 2 * 2)
+        keep = restore = None
+        if size > available:
+            # Multi-character batches can include hundreds of zero rows per
+            # caption. Store one padding row, and restore the original layout.
+            packed = sum(e.size for e in self.entries.values() if e.keep is not None)
+            available = min(available, _COMPACT_BYTES - packed)
+            if x.nbytes >= available:
+                return None
+            active = x.any(-1).flatten()
+            rows = active.nonzero().flatten()
+            # Two BF16 projections of width 2048 per block, two int64 maps
+            # and a pending validation flag for each projection.
+            count = rows.numel() + 1
+            size = (x.nbytes + 8 * (count + active.numel())
+                    + 2 * self.block_count * (count * 2048 * x.element_size() + 1))
+            if size > available:
+                return None
+            keep = torch.cat((active.int().argmin().view(1), rows))
+            restore = active.cumsum(0).masked_fill_(~active, 0)
+            if self.audit is not None:
+                self.audit['text_kv_compact_rows'] = count
+                self.audit['text_kv_total_rows'] = active.numel()
         self.reserved += size
-        entry = self.entries[signature] = _TextEntry(bits, self.audit)
+        if self.audit is not None:
+            self.audit['text_kv_reserved_bytes'] = self.reserved
+        entry = self.entries[signature] = _TextEntry(bits, self.audit, size, keep, restore)
         return entry
 
 
 class _TextEntry:
-    def __init__(self, bits, audit):
+    def __init__(self, bits, audit, size=0, keep=None, restore=None):
         self.audit = audit
+        self.size, self.keep, self.restore = size, keep, restore
         self.reset(bits)
 
     def reset(self, bits):
         self.bits = bits.clone()
         self.outputs = {}
+        self.pending = {}
+
+    def _expand(self, packed):
+        return packed.index_select(0, self.restore).view(*self.bits.shape[:2], *packed.shape[1:])
+
+    def _normalized_keys(self, norm, packed):
+        # Preserve the full input rank, head layout and native RMSNorm dispatch.
+        keys = packed.view(1, -1, 16, 128)
+        try:
+            result = norm(keys)
+        except RuntimeError:
+            return None
+        if (result.dtype != keys.dtype or result.device != keys.device
+                or result.shape != keys.shape or not result.is_contiguous()):
+            return None
+        return self._expand(result[0])
+
+    def _validate(self):
+        # One device sync for all projections awaiting their first reuse.
+        valid = torch.stack(tuple(self.pending.values())).tolist()
+        for layer, ok in zip(self.pending, valid):
+            if not ok:
+                self.outputs[layer] = False
+                if self.audit is not None:
+                    self.audit['text_kv_compact_rejects'] = self.audit.get('text_kv_compact_rejects', 0) + 1
+        self.pending.clear()
 
     def project(self, layer, x, project, ops, *, key_norm=None):
         def compute():
@@ -108,7 +179,20 @@ class _TextEntry:
                 or getattr(key_norm, 'bias_function', None) or getattr(key_norm, 'weight_lowvram_function', None)
                 or getattr(key_norm, 'comfy_force_forward', False) or 'forward_comfy_cast_weights' in vars(key_norm)):
             return compute()
-        norm_version = None if scale is None else scale._version
+        # Inference scales have no version counter. Keep raw projected keys
+        # and apply the current scale to the packed rows on every reuse.
+        live = scale is not None and scale.is_inference()
+        if live:
+            if (self.keep is None or not torch.is_inference_mode_enabled()
+                    or type(key_norm) not in (ops.disable_weight_init.RMSNorm, ops.manual_cast.RMSNorm)
+                    or key_norm.normalized_shape != (128,) or scale.shape != (128,)
+                    or scale.dtype != x.dtype or not scale.is_contiguous()
+                    or key_norm._forward_hooks or key_norm._forward_pre_hooks
+                    or 'forward' in vars(key_norm) or 'cast_weight' in vars(key_norm)):
+                return compute()
+            norm_version = (scale.device, scale.dtype, getattr(key_norm, 'comfy_cast_weights', False))
+        else:
+            norm_version = None if scale is None else scale._version
         norm_key = (key_norm, norm_version, None if key_norm is None else key_norm.eps)
 
         if type(layer) not in (ops.disable_weight_init.Linear, ops.manual_cast.Linear):
@@ -141,16 +225,48 @@ class _TextEntry:
             return compute()
 
         version = None if weight.is_inference() else weight._version
+        if layer in self.pending:
+            self._validate()
         cached = self.outputs.get(layer)
+        if cached is False:
+            return compute()
         if (cached is not None and cached[0] is weight and cached[1:4] == (version, adapter_key, norm_key)
                 and cached[4] is scale):
+            if live:
+                normalized = self._normalized_keys(key_norm, cached[5])
+                if normalized is None:
+                    self.outputs[layer] = False
+                    return key_norm(self._expand(cached[5]).unflatten(-1, (16, 128)))
             if self.audit is not None:
                 self.audit['text_kv_hits'] = self.audit.get('text_kv_hits', 0) + 1
                 if key_norm is not None:
-                    self.audit['text_k_norm_hits'] = self.audit.get('text_k_norm_hits', 0) + 1
-            return cached[5]
-        result = compute()
-        self.outputs[layer] = (weight, version, adapter_key, norm_key, scale, result)
+                    counter = 'text_k_live_norm_hits' if live else 'text_k_norm_hits'
+                    self.audit[counter] = self.audit.get(counter, 0) + 1
+                if self.keep is not None:
+                    self.audit['text_kv_compact_hits'] = self.audit.get('text_kv_compact_hits', 0) + 1
+            if live:
+                return normalized
+            return cached[5] if self.keep is None else self._expand(cached[5])
+        stored = result = project(layer, x) if live else compute()
+        if self.keep is not None:
+            if (result.dtype != x.dtype or result.device != x.device or result.shape[:2] != x.shape[:2]
+                    or result.nbytes != 2 * x.nbytes or not result.is_contiguous()):
+                return key_norm(result.unflatten(-1, (16, 128))) if live else result
+            stored = result.flatten(0, 1).index_select(0, self.keep)
+            # Accept only bitwise equality, including signed zero and NaN payloads.
+            valid = self._expand(stored).view(torch.int16).eq(result.view(torch.int16)).all()
+            if live:
+                # Return the original dense result first. Both the raw projection
+                # and the packed normalization must pass before the next hit.
+                result = key_norm(result.unflatten(-1, (16, 128)))
+                normalized = self._normalized_keys(key_norm, stored)
+                if (normalized is None or result.dtype != normalized.dtype or result.device != normalized.device
+                        or result.shape != normalized.shape or not result.is_contiguous()):
+                    self.outputs[layer] = False
+                    return result
+                valid &= normalized.view(torch.int16).eq(result.view(torch.int16)).all()
+            self.pending[layer] = valid
+        self.outputs[layer] = (weight, version, adapter_key, norm_key, scale, stored)
         if self.audit is not None:
             self.audit['text_kv_projections'] = self.audit.get('text_kv_projections', 0) + 1
         return result

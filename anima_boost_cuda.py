@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Load the packaged boost cubins on PyTorch's current CUDA stream."""
+"""Load the packaged CUDA images on PyTorch's current CUDA stream."""
 
 import ctypes as ct
 import json
@@ -11,6 +11,8 @@ from zipfile import BadZipFile, ZipFile
 
 import torch
 from torch.nn.functional import layer_norm
+
+from . import portable_cuda
 
 
 BUNDLE = Path(__file__).with_name("anima_boost_kernels.zip")
@@ -77,8 +79,11 @@ def _manifest():
 
 def _load_module(driver, arch, name):
     try:
-        with ZipFile(BUNDLE) as bundle:
-            image = bundle.read(f"{arch}/{name}.cubin")
+        if portable_cuda.use_ptx(arch, anima=True, name=name):
+            image, _ = portable_cuda.image(f"anima/{name}")
+        else:
+            with ZipFile(BUNDLE) as bundle:
+                image = bundle.read(f"{arch}/{name}.cubin")
     except (BadZipFile, KeyError) as error:
         raise RuntimeError(f"Missing packaged Anima Boost kernel: {arch}/{name}") from error
     module = _pointer()
@@ -113,7 +118,10 @@ def _arch(device):
 
 @lru_cache(maxsize=None)
 def _load_kernel(device, arch, name):
-    metadata = _manifest()[arch][name]
+    if portable_cuda.use_ptx(arch, anima=True, name=name):
+        _, metadata = portable_cuda.image(f"anima/{name}")
+    else:
+        metadata = _manifest()[arch][name]
     driver = _driver()
     module = _load_module(driver, arch, name)
     try:
@@ -143,7 +151,7 @@ def _tensor_map(pointer, rows, cols, tile_rows, tile_cols, swizzle):
     return _tensor_map_args.pack(ct.string_at(address, 128), rows, cols, cols, 1)
 
 
-def blackwell_tma(inputs, weight, name, output, epilogue):
+def blackwell_tma(inputs, weight, name, output, epilogue, *, image_tokens=None):
     n, k = weight.shape
     m = inputs.numel() // k
     with torch.cuda.device(inputs.device):
@@ -156,7 +164,8 @@ def blackwell_tma(inputs, weight, name, output, epilogue):
                      + epilogue)
         tile_m, _ = input_layout["tile"]
         tile_n, _ = weight_layout["tile"]
-        grid = ((m + tile_m - 1) // tile_m * (n // tile_n), 1, 1)
+        rows = m if image_tokens is None else image_tokens
+        grid = ((rows + tile_m - 1) // tile_m * (n // tile_n), m // rows, 1)
         kernel(grid, torch.cuda.current_stream(inputs.device).cuda_stream, arguments)
     return output
 
@@ -197,6 +206,8 @@ def load_adaln(device):
                     result = torch.empty_like(x)
                     residual = torch.empty_like(x) if use_gate else x
                     buffers = (x, projected, gate, shift, scale, residual, result)
+                    if any(t is not None and t.data_ptr() % 8 for t in buffers):
+                        raise RuntimeError("unaligned AdaLN vector")
                     arguments = _adaln_args.pack(*(t.data_ptr() if t is not None else 0 for t in buffers),
                                                 x.shape[2] * x.shape[3], eps)
                     kernel = gated if use_gate else plain
@@ -212,6 +223,10 @@ def load_adaln(device):
 
 def masked_attention(q, k, v, cells, priors, capability, *, variant):
     batch, heads, tokens, width = q.shape
+    if variant.removesuffix('-mma8') in ('staged-padded', 'blackwell-padded-tail'):
+        if (tokens < 128 or priors.ndim != 2 or priors.shape[1] < (tokens + 127) // 128 * 128
+                or priors.stride(1) != 1 or priors.stride(0) % 8 or priors.data_ptr() % 16):
+            raise ValueError("This attention kernel requires a padded, aligned 128-key bias tile")
     output = q.new_empty((batch, tokens, heads, width))
     arch = str(capability[0] * 10 + capability[1])
     kernel = _load_kernel(q.device, arch, f"attention-{variant}")
@@ -230,7 +245,7 @@ def project(x, w, *, kind, capability, table=None, factors=(), positive=0, resid
     n = w.shape[0]
     batch = x.shape[0]
     tokens = m // batch
-    ada = capability == (8, 9)
+    ada = capability == (8, 9) and not portable_cuda.prefer_ptx()
     tiles_m = 64 if not ada and kind == "ffn_up" else 128
     tiles_n = 256 if ada and kind != "ffn_down" else 128
     tail = tokens % tiles_m != 0
@@ -240,6 +255,9 @@ def project(x, w, *, kind, capability, table=None, factors=(), positive=0, resid
     out = x.new_empty((*x.shape[:-1], n))
     buffers = (x, w, table, *(v for pair in factors for v in pair), *([None] * (2 * (2 - len(factors)))),
                residual, gate, out)
+    if any(t.device != x.device or t.dtype != torch.bfloat16 or t.is_neg()
+           or not t.is_contiguous() for t in buffers if t is not None):
+        raise RuntimeError("projection needs contiguous BF16 operands on one device without negative views")
     arguments = _projection_args.pack(*(t.data_ptr() if t is not None else 0 for t in buffers),
                                       m, spatial, positive * tokens, tokens, 0, 0)
     arch = str(capability[0] * 10 + capability[1])

@@ -25,7 +25,7 @@ def compile_attention(arch, *, masked, chunk=64):
                      SUM=TILE_SUM if masked else FLASH_SUM,
                      CONSTRAINTS=SUM_CONSTRAINTS if masked else FLASH_CONSTRAINTS,
                      SHUFFLE=QUAD_SUM if masked else FLASH_QUAD_SUM)
-    fn = flash_moss_ada if arch == 89 else flash_moss_tma
+    fn = flash_moss_ada if arch in (80, 89) else flash_moss_tma
     if arch == 120:
         constants.update(MASKED=masked, CHUNK=chunk)
     layout = NVMMASharedLayout(128, 16)
@@ -37,8 +37,10 @@ def compile_attention(arch, *, masked, chunk=64):
     attributes = {(index,): [["tt.divisibility", 16]] for index, name in enumerate(fn.arg_names)
                   if name in alignment}
     source = GluonASTSource(fn, signature, constants, attributes)
-    kernel = triton.compile(source, target=GPUTarget("cuda", arch, 32),
-                            options=dict(num_warps=warps, num_stages=3, enable_fp_fusion=False))
+    options = dict(num_warps=warps, num_stages=3, enable_fp_fusion=False)
+    if arch == 80:
+        options["ptx_version"] = 87
+    kernel = triton.compile(source, target=GPUTarget("cuda", arch, 32), options=options)
     metadata = kernel.metadata
     if (metadata.num_ctas != 1 or metadata.global_scratch_size or metadata.profile_scratch_size
             or metadata.launch_cooperative_grid or metadata.launch_pdl):
@@ -49,7 +51,8 @@ def compile_attention(arch, *, masked, chunk=64):
                                  or desc["elem_type"] != 10 or desc["fp4_padded"] or desc["is_im2col"]
                                  for desc in maps):
             raise RuntimeError("Unsupported MOSS tensor map ABI")
-    return kernel.asm["cubin"], dict(symbol=metadata.name, threads=warps * 32, shared=metadata.shared)
+    image = kernel.asm["ptx"].encode() if arch == 80 else kernel.asm["cubin"]
+    return image, dict(symbol=metadata.name, threads=warps * 32, shared=metadata.shared)
 
 
 def main():

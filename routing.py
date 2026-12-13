@@ -83,8 +83,33 @@ def token_groups(masks, height, width, device=None, boxes=False):
     return BoxGroups(groups, cells, (codes == 0).nonzero().flatten().to(device))
 
 
+def _caption_bias(q, weights, end, lengths, cache):
+    def build():
+        bias = q.new_empty(end + sum(lengths))
+        bias[:end] = -torch.inf if weights[0] == 0 else math.log(weights[0] / end)
+        offset = end
+        for length in lengths:
+            bias[offset:offset+length] = math.log(weights[1] / (len(lengths) * length))
+            offset += length
+        return bias[None, :]
+
+    if cache is None:
+        return build()
+    return cache.mask(("text", q.dtype, q.device, tuple(weights), end, lengths), build)
+
+
+def _regional_cache(q):
+    if __package__:
+        from .universal_boost import regional_cache
+        return regional_cache(q)
+    return None
+
+
 def box_cross(q, k, v, groups, lengths, kinds, weights, character_gain, include_common, common_tokens, *, attend=None):
     attend = attend or sdpa
+    cache = _regional_cache(q)
+    if cache is not None and cache.region_device is not None and attend is not sdpa:
+        cache = None
     offsets = [0]
     for length in lengths:
         offsets.append(offsets[-1] + length)
@@ -111,18 +136,20 @@ def box_cross(q, k, v, groups, lengths, kinds, weights, character_gain, include_
                 continue
             end = common_end if include_common else 0
             keys, values = [kb[:, :end]], [vb[:, :end]]
-            bias_parts = []
-            if weights is not None:
-                bias_parts.append(q.new_full((end,), -torch.inf if weights[0] == 0 else math.log(weights[0] / end)))
+            sizes = []
             for slot in members:
                 start, stop = offsets[slot+1], offsets[slot+2]
                 keys.append(kb[:, start:stop])
-                values.append(vb[:, start:stop] * character_gain)
-                if weights is not None:
-                    # Share total character prior equally, independent of text length.
-                    bias_parts.append(q.new_full((stop-start,), math.log(weights[1] / (len(members)*(stop-start)))))
-            bias = torch.cat(bias_parts)[None, :] if weights is not None else None
-            result[batch:batch+1, indices] = attend(qb[:, indices], torch.cat(keys, 1), torch.cat(values, 1), bias)
+                value = vb[:, start:stop]
+                skip_scale = cache is not None and cache.region_device is None and character_gain == 1.
+                values.append(value if skip_scale else value * character_gain)
+                sizes.append(stop - start)
+            bias = _caption_bias(q, weights, end, tuple(sizes), cache) if weights is not None else None
+            if cache is not None and attend is sdpa:
+                keys, values = cache.join("k", keys), cache.join("v", values)
+            else:
+                keys, values = torch.cat(keys, 1), torch.cat(values, 1)
+            result[batch:batch+1, indices] = attend(qb[:, indices], keys, values, bias)
     return result
 
 
@@ -152,6 +179,9 @@ def route_cross(q, k, v, groups, text_lengths, kinds, include_common=True, weigh
     if isinstance(groups, BoxGroups):
         return box_cross(q, k, v, groups, text_lengths, kinds, weights,
                          character_gain, include_common, common_tokens, attend=attend)
+    cache = _regional_cache(q)
+    if cache is not None and cache.region_device is not None and attend is not sdpa:
+        cache = None
     offsets = [text_lengths[0]]
     for length in text_lengths[1:]:
         offsets.append(offsets[-1] + length)
@@ -167,11 +197,15 @@ def route_cross(q, k, v, groups, text_lengths, kinds, include_common=True, weigh
                     if not 1 <= common_tokens <= common_end:
                         raise ValueError("Invalid common text token count")
                     common_end = common_tokens
-                keys = torch.cat((kb[:, :common_end], kb[:, offsets[slot]:offsets[slot+1]]), 1)
+                key_parts = (kb[:, :common_end], kb[:, offsets[slot]:offsets[slot+1]])
                 character_values = vb[:, offsets[slot]:offsets[slot+1]]
                 if character_gain != 1.:
                     character_values = character_values * character_gain
-                values = torch.cat((vb[:, :common_end], character_values), 1)
+                value_parts = (vb[:, :common_end], character_values)
+                if cache is not None and attend is sdpa:
+                    keys, values = cache.join("k", key_parts), cache.join("v", value_parts)
+                else:
+                    keys, values = torch.cat(key_parts, 1), torch.cat(value_parts, 1)
                 bias = None
                 if weights is not None:
                     if (not include_common or len(weights) != 2
@@ -180,12 +214,8 @@ def route_cross(q, k, v, groups, text_lengths, kinds, include_common=True, weigh
                         raise ValueError("Common weight must be nonnegative; character weight must be positive")
                     # A log prior acts BEFORE softmax; normalize by group length
                     # so a long common prompt cannot win just by having more keys.
-                    bias = q.new_empty(keys.shape[1])
-                    # Exact ablation: zero excludes common keys from softmax.
-                    # Do not approximate zero with epsilon or empty text.
-                    bias[:common_end] = -torch.inf if weights[0] == 0 else math.log(weights[0] / common_end)
-                    bias[common_end:] = math.log(weights[1] / text_lengths[slot+1])
-                result[batch:batch+1, indices] = attend(qb[:, indices], keys, values, None if bias is None else bias[None, :])
+                    bias = _caption_bias(q, weights, common_end, (text_lengths[slot+1],), cache)
+                result[batch:batch+1, indices] = attend(qb[:, indices], keys, values, bias)
         else:
             raise ValueError("Unsupported CFG condition kind")
     return result

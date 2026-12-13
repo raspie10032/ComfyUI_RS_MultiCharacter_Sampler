@@ -110,6 +110,10 @@ class RSMultiCharacterSampler:
                 "tooltip": "Anima only. Applies the Korean pack to active text boxes whose literal text contains Hangul. The beta pack downloads on first use."}),
             "anima_boost": ("BOOLEAN", {"default": False, "label_on": "Model Boost", "label_off": "Standard",
                 "tooltip": "Selects the boost for the connected model. Acceleration depends on your GPU, driver and workflow. If unavailable, generation uses standard sampling."}),
+            "snapref_adapter": (["auto", "v3", "v3_fp8"], {"default": "auto",
+                "tooltip": "Anima SnapRef. Auto keeps v2a for character references, v2s for shared style and uses v3 BF16 for Two characters. Downloads only the selected adapter on first use. v3_fp8 is smaller and may give different results."}),
+            "snapref_two_characters": ("BOOLEAN", {"default": False,
+                "tooltip": "Use the SnapRef v3 two-character branch with one or two active snapref or snapref_char images. An optional shared style image is separate. Describe the second person in the prompt when using one picture."}),
         }, "hidden": {"workflow_prompt": "PROMPT", "unique_id": "UNIQUE_ID"}}
 
     RETURN_TYPES = ("IMAGE", "LATENT", PIPE_TYPE, "STRING")
@@ -125,7 +129,8 @@ class RSMultiCharacterSampler:
                  use_image_settings=False, region_feather=.04, initial_common_prior=.05,
                  common_after_step3_boost=.1, initial_character_gain=1.7, initial_spatial_separation=.9,
                  boundary_hold_steps=3, boundary_decrement=.2, workflow_prompt=None, unique_id=None,
-                 layout_method="auto", flux_guidance=3.5, korean_text_pack="Off", anima_boost=False):
+                 layout_method="auto", flux_guidance=3.5, korean_text_pack="Off", anima_boost=False,
+                 snapref_adapter="auto", snapref_two_characters=False):
         import comfy.model_management
         import comfy.sample
         import comfy.utils
@@ -218,8 +223,16 @@ class RSMultiCharacterSampler:
                              f'{family} 이미지 참조는 각 번호의 Image Reference에서 anima_method를 reference_frame으로 설정하세요.')
         if use_snapref and (family != 'Anima' or PLAN in model.model_options or len(snap_refs) != len(refs)):
             raise ValueError('SnapRef requires Anima and SnapRef on all active references. Disconnect the reference-frame adapter.')
-        if snap_style is not None and model.get_wrappers(WrappersMP.DIFFUSION_MODEL, 'snapref'):
-            raise ValueError('Disconnect the standalone SnapRef MODEL node to use the RS SnapRef Style Reference.')
+        if use_snapref and model.get_wrappers(WrappersMP.DIFFUSION_MODEL, 'snapref'):
+            raise ValueError('Disconnect the standalone SnapRef MODEL node to use RS SnapRef references.')
+        if use_snapref or snapref_two_characters:
+            from .anima_snapref import select_snapref
+            if use_image_settings and use_snapref:
+                snapref_adapter = stored.get('snapref_adapter', snapref_adapter)
+                if len(snap_refs) in (1, 2):
+                    snapref_two_characters = stored.get('snapref_two_characters', snapref_two_characters)
+            snap_asset, snap_refs = select_snapref(snapref_adapter, snapref_two_characters, snap_refs, snap_style)
+            settings.update(snapref_adapter=snapref_adapter, snapref_two_characters=snapref_two_characters)
         if use_snapref or v2_refs:
             if family != 'Anima':
                 raise ValueError('Choose Anima to use SnapRef or Reference Frame v2.')
@@ -496,14 +509,6 @@ class RSMultiCharacterSampler:
                 # claiming the sampler's normal strength schedule was applied.
                 routing.mode = 'weighted_static'
                 routing.initial_spatial_separation = routing.late_spatial_separation = 0.
-            if use_snapref:
-                from .anima_role_kv import encode_role_references
-                from .anima_snapref import SnapRefRuntime
-                from .reference_assets import _verified_adapter
-                path = _verified_adapter('anima_snapref_v2s' if snap_style is not None else 'anima_snapref', unique_id)
-                snap_inputs = snap_refs if snap_style is None else [*snap_refs, (None, snap_style)]
-                latents = encode_role_references(snap_inputs, vae, work.get_model_object('process_latent_in'))
-                routing.snapref_runtime = SnapRefRuntime(snap_inputs, latents, encode('')[0], path, len(masks), audit)
             work.add_wrapper_with_key(WrappersMP.SAMPLER_SAMPLE, "rs_multicharacter", routing.sample)
             work.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, "rs_multicharacter", routing.forward)
         elif family in ("SD1.5", "SDXL"):
@@ -543,6 +548,15 @@ class RSMultiCharacterSampler:
             audit["lora_application"] = loras.execution
         else:
             audit["lora_application"] = {"requested": lora_application_mode, "effective": "none", "fallback_reason": None}
+        if use_snapref:
+            from .anima_role_kv import encode_role_references
+            from .anima_snapref import SnapRefRuntime
+            from .reference_assets import _adapter_label, _verified_adapter
+            path = _verified_adapter(snap_asset, unique_id)
+            snap_label = _adapter_label(snap_asset) + (' · Two characters' if snapref_two_characters else '')
+            snap_inputs = snap_refs if snap_style is None else [*snap_refs, (None, snap_style)]
+            latents = encode_role_references(snap_inputs, vae, work.get_model_object('process_latent_in'))
+            routing.snapref_runtime = SnapRefRuntime(snap_inputs, latents, encode('')[0], path, len(masks), audit)
         if moss_snap_refs:
             from .moss_snapref import MossSnapRefRuntime, Reference
             from .reference_assets import _verified_adapter
@@ -561,10 +575,15 @@ class RSMultiCharacterSampler:
             work.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, 'rs_ref_frame', frame_runtime.forward)
         if role_refs:
             work.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, 'rs_anima_role_kv', role_runtime.forward)
-        from .generic_boost import audit_generic_boost, patch_generic_boost, remove_generic_boost
+        from .generic_boost import audit_generic_boost, remove_generic_boost
+        from .universal_boost import audit_universal_boost, has_upstream_boost, patch_universal_boost, torch_regions_only
+
+        if not anima_boost and has_upstream_boost(work):
+            audit['boost_from_model'] = True
+            anima_boost = True
 
         boost_fallback = None
-        if family == 'Anima' and (frame_plan or role_refs or use_snapref or pose_control or reference_plan or pose is not None):
+        if family == 'Anima' and (frame_plan or role_refs or (use_snapref and not anima_boost) or pose_control or reference_plan or pose is not None):
             boost_fallback = 'reference or pose control is active'
         elif (family == 'Anima' and audit['lora_application']['effective'] == 'precision'
               and getattr(work, 'is_dynamic', lambda: False)()):
@@ -573,10 +592,15 @@ class RSMultiCharacterSampler:
             from .anima_boost import remove_anima_boost
 
             remove_anima_boost(work)
-        if anima_boost and family in ('Krea2', 'MOSS') and routing is not None:
+        regions_only = anima_boost and torch_regions_only(work)
+        if regions_only:
+            # Non-CUDA devices share only PyTorch region data. Leave all model
+            # operations, including rotary embeddings and grouped attention, alone.
+            boost = {'fallback_reason': 'specialized kernels disabled'}
+        elif anima_boost and family in ('Krea2', 'MOSS') and routing is not None:
             # The regional specialist owns these blocks for the duration of each forward.
             remove_generic_boost(work)
-        if anima_boost and family == 'Anima':
+        if anima_boost and not regions_only and family == 'Anima':
             boost = audit['anima_boost'] = dict.fromkeys(('adaln_calls', 'attention_calls', 'staged_attention_calls',
                 'qkv_calls', 'output_calls', 'ffn_up_calls', 'ffn_down_calls', 'affinity_calls'), 0)
             if boost_fallback:
@@ -596,6 +620,9 @@ class RSMultiCharacterSampler:
                 work.model_options.setdefault('transformer_options', {}).update({COUNT_ADALN: count_adaln,
                                                                                  COUNT_BLACKWELL: count_blackwell,
                                                                                  TEXT_KV_AUDIT: lambda: boost})
+                if use_snapref:
+                    from .anima_boost_text import COMPACT_REFERENCE
+                    work.model_options['transformer_options'][COMPACT_REFERENCE] = True
                 patch_anima_boost(work, clone=False)
                 if work.get_wrappers(WrappersMP.DIFFUSION_MODEL, BOOST_KEY):
                     routing.attention_boost = RegionalAttentionBoost(work.load_device, boost)
@@ -605,34 +632,37 @@ class RSMultiCharacterSampler:
                         routing.token_boost = TokenBoost(token_lora, routing.attention_boost.capability, boost)
                 else:
                     boost['fallback_reason'] = boost_unavailable_reason(work.load_device)
-        elif anima_boost and family == 'Krea2':
+        elif anima_boost and not regions_only and family == 'Krea2':
             from .krea2_boost import KreaBoost
 
             boost = audit['krea_boost'] = {}
             if routing is None:
-                boost['fallback_reason'] = 'requires regional layout'
+                from .krea2_boost import patch_krea2_boost, remove_krea2_boost
+
+                remove_krea2_boost(work)
+                patch_krea2_boost(work, clone=False, audit=boost)
             elif refs or routing.reference_latents or pose_control or routing.pose_runtime is not None:
                 boost['fallback_reason'] = 'reference or pose control is active'
             else:
                 routing.krea_boost = KreaBoost(work.load_device, boost)
-        elif anima_boost and family == 'MOSS':
+        elif anima_boost and not regions_only and family == 'MOSS':
             from .moss_boost import MossAttentionBoost
 
             boost = audit['moss_boost'] = dict(compact_attention_calls=0, dense_fallback_calls=0,
                                                verified_layouts=0, rejected_layouts=0)
             if routing is None:
-                from .moss_generic import patch_moss_boost
+                from .moss_generic import patch_moss_boost, remove_moss_boost
+
+                # This generation's cloned model must report its own counts,
+                # even if an upstream MODEL already carries a native wrapper.
+                remove_moss_boost(work)
                 patch_moss_boost(work, clone=False, audit=boost)
             elif refs or routing.reference_latents or pose_control or routing.pose_runtime is not None:
                 boost['fallback_reason'] = 'reference or pose control is active'
             else:
                 routing.moss_boost = MossAttentionBoost(work.load_device, boost)
-        # When no regional or Anima specialist owns the denoiser, inspect its actual operations.
-        if anima_boost and (family != 'Anima' and (family not in ('MOSS', 'Krea2') or routing is None)):
-            if family == 'Krea2':
-                from .krea2_boost import patch_krea2_boost
-                patch_krea2_boost(work, clone=False)
-            patch_generic_boost(work, clone=False)
+        if anima_boost and (not regions_only or family.startswith('FLUX') or family in ('Krea2', 'MOSS', 'Anima')):
+            patch_universal_boost(work, clone=False, regional=routing is not None)
         latent = torch.zeros((1, 4, settings["height"] // 8, settings["width"] // 8), device=comfy.model_management.intermediate_device())
         if family in ("SD1.5", "SDXL"):
             # Already 4-channel H/8 x W/8; older ComfyUI has no ratio keyword.
@@ -640,9 +670,10 @@ class RSMultiCharacterSampler:
         else:
             latent = comfy.sample.fix_empty_latent_channels(work, latent, downscale_ratio_spacial=8)
         if anima_boost:
-            with audit_generic_boost() as gate_calls:
+            with audit_generic_boost() as gate_calls, audit_universal_boost() as shared_calls:
                 samples = self._sample_latent(work, latent, settings, positive, negative, audit)
             audit['generic_gate_calls'] = dict(gate_calls)
+            audit['universal_boost'] = dict(shared_calls)
         else:
             samples = self._sample_latent(work, latent, settings, positive, negative, audit)
         images = vae.decode(samples)
@@ -661,7 +692,10 @@ class RSMultiCharacterSampler:
             ui['text'].append('3D pose: ' + (f"{family} adapter / 자세 어댑터 적용" if pipe_pose_status['applied']
                 else 'masks only / 영역 마스크만 사용: ' + pipe_pose_status['reason']))
         ui["text"].append(f"Layout: {requested_layout} → {layout_method}")
-        if anima_boost and family == 'Anima':
+        if regions_only:
+            if not audit.get('universal_boost'):
+                ui['text'].append('Model Boost: standard path')
+        elif anima_boost and family == 'Anima':
             stages = [label for key, label in (('attention_calls', 'regional self-attention'), ('adaln_calls', 'AdaLN'),
                       ('qkv_calls', 'Q/K/V projection'), ('output_calls', 'output projection'),
                       ('ffn_up_calls', 'FFN up'), ('ffn_down_calls', 'FFN down'), ('affinity_calls', 'caption CUDA Graph'),
@@ -680,12 +714,16 @@ class RSMultiCharacterSampler:
             ui['text'].append('Krea 2 Boost: ' + (' + '.join(stages) if stages else
                               'standard path · ' + reason))
         elif anima_boost and family == 'MOSS':
-            stages = 'compact regional PyTorch SDPA' if boost['compact_attention_calls'] else 'standard path'
-            if boost.get('fallback_reason'):
-                stages += ' · ' + boost['fallback_reason']
-            ui['text'].append('MOSS Boost: ' + stages)
-        elif anima_boost and not audit.get('generic_gate_calls'):
+            stages = [label for key, label in (('compact_attention_calls', 'compact regional PyTorch SDPA'),
+                      ('fused_ada_calls', 'adaptive normalization'), ('qkv_rope_calls', 'Q/K/V + RoPE'),
+                      ('residual_calls', 'gated residual'), ('vector_situ_calls', 'SiTU')) if boost.get(key)]
+            reason = boost.get('fallback_reason', 'kernel unavailable for this run')
+            ui['text'].append('MOSS Boost: ' + (' + '.join(stages) if stages else 'standard path · ' + reason))
+        elif anima_boost and not audit.get('generic_gate_calls') and not audit.get('universal_boost'):
             ui['text'].append('Model Boost: standard path')
+        if audit.get('universal_boost'):
+            ui['text'].append('Shared operations: ' + ', '.join(
+                f'{name} × {n}' for name, n in audit['universal_boost'].items()))
         if audit.get('generic_gate_calls'):
             ui['text'].append('Model Boost: ' + ', '.join(f'{name} × {n}' for name, n in audit['generic_gate_calls'].items()))
         if korean:
@@ -708,10 +746,10 @@ class RSMultiCharacterSampler:
                               'Role K/V: 균형 영역 제어를 사용하며 기존 강도·경계 스케줄은 적용하지 않습니다.')
         if snap_style is not None:
             label = 'Mix' if snap_refs else 'Style'
-            ui['text'].append(f'SnapRef v2s PRE1 {label} · shared style {snap_style.strength:g}'
+            ui['text'].append(f'{snap_label} {label} · shared style {snap_style.strength:g}'
                               + (f' · character slots {", ".join(str(ref.character_id) for _, ref in snap_refs)}' if snap_refs else ''))
         elif snap_refs:
-            ui['text'].append('SnapRef v2a: ' + ', '.join(f'{ref.character_id} ({ref.mode})' for _, ref in snap_refs))
+            ui['text'].append(snap_label + ': ' + ', '.join(f'{ref.character_id} ({ref.mode})' for _, ref in snap_refs))
         if autosave:
             folder, filename, counter, subfolder, _ = folder_paths.get_save_image_path(
                 "RS_MultiCharacter/RS_MC", folder_paths.get_output_directory(), settings["width"], settings["height"])

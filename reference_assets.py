@@ -44,6 +44,7 @@ def _adapter_label(name):
     return {'anima_role_kv': 'Anima Role K/V', 'anima_frame': 'Anima 2B reference-frame',
             'anima_role_kv_v2': 'Anima Role Ref KV v2', 'anima_role_kv_v3': 'Anima Role Ref KV v3',
             'anima_snapref': 'SnapRef v2a', 'anima_snapref_v2s': 'SnapRef v2s PRE1', 'moss_snapref': 'SnapRef Moss PRE1',
+            'anima_snapref_v3': 'SnapRef v3 BF16', 'anima_snapref_v3_fp8': 'SnapRef v3 FP8',
             'anima29_frame': 'Anima 2.9B reference-frame',
             'anima_frame_v2': 'Anima asymmetric v2', 'krea_pose': 'Krea2 Turbo pose',
             'moss_pose': 'MOSS color/depth pose', 'anima_pose': 'Anima 2B outline pose',
@@ -99,6 +100,7 @@ def _verified_adapter(name, node_id=None):
     filename = Path(spec['file']).name
     size = {'anima_role_kv': '504 MiB', 'anima_role_kv_v2': '252 MiB', 'anima_role_kv_v3': '252 MiB',
             'anima_snapref': '364 MiB', 'anima_snapref_v2s': '518 MiB', 'moss_snapref': '347 MiB',
+            'anima_snapref_v3': '728 MiB', 'anima_snapref_v3_fp8': '374 MiB',
             'anima_frame_v2': '175 MiB', 'anima_pose': '49 MiB',
             'anima_pose_shaded': '49 MiB'}.get(name, '88 MiB')
     progress.report(f'Downloading {label} adapter ({size}) / 어댑터 다운로드 중', force=True)

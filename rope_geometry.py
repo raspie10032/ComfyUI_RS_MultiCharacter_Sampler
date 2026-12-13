@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Reuse one native positional embedding inside a single sampler call."""
+"""Reuse native positional embeddings within one sampler call."""
+from collections import OrderedDict
 from functools import wraps
 from types import MethodType
 import math
@@ -9,6 +10,10 @@ import torch
 
 from .gate_patterns import _has_hooks
 from .krea2_boost import _source_signature
+
+
+_MAX_BYTES = 32 * 1024**2
+_MAX_LAYOUTS = 3
 
 
 def _stream(ids):
@@ -38,11 +43,14 @@ def build_geometry_forward(module, original=None, audit=None):
             or _source_signature(rope) != "d17b892cb8bee082deea2d63"):
         return None
 
-    entry = None
+    # FLUX.3 alternates text, optional references, and joint positions each
+    # step. Keep at most one verified ID snapshot per layout.
+    entries = OrderedDict()
+    reserved = 0
 
     @wraps(original)
     def cached(*args, **kwargs):
-        nonlocal entry
+        nonlocal reserved
         if len(args) != 1 or kwargs:
             return original(*args, **kwargs)
         ids = args[0]
@@ -60,18 +68,40 @@ def build_geometry_forward(module, original=None, audit=None):
                 or type(theta) not in (int, float) or theta <= 0 or not math.isfinite(theta)):
             return original(ids)
         stream = _stream(ids)
-        if stream is None or ids.shape[0] * ids.shape[1] * sum(axes) * 8 > 32 * 1024**2:
+        if stream is None or ids.nbytes + ids.shape[0] * ids.shape[1] * sum(axes) * 8 > _MAX_BYTES:
             return original(ids)
         key = (ids.shape, ids.stride(), ids.device, stream, tuple(axes), type(theta), theta)
-        if entry is not None:
-            saved_key, saved_ids, embedding = entry
-            if key == saved_key and torch.equal(ids.view(torch.int32), saved_ids):
+        if key in entries:
+            saved_ids, embedding = entries[key]
+            if torch.equal(ids.view(torch.int32), saved_ids):
+                entries.move_to_end(key)
                 if audit is not None:
                     audit()
-                return embedding.clone()
+                try:
+                    return embedding.clone()
+                except torch.cuda.OutOfMemoryError:
+                    # Hand over the private copy. Nothing in the cache may
+                    # observe mutations made by the caller after this point.
+                    entries.clear()
+                    reserved = 0
+                    return embedding
+            reserved -= saved_ids.nbytes + embedding.nbytes
+            del entries[key], saved_ids, embedding
         out = original(ids)
-        entry = key, ids.view(torch.int32).clone(), out.clone()
+        size = ids.nbytes + out.nbytes
+        if size > _MAX_BYTES:
+            return out
+        while entries and (len(entries) >= _MAX_LAYOUTS or reserved + size > _MAX_BYTES):
+            _, (saved_ids, embedding) = entries.popitem(last=False)
+            reserved -= saved_ids.nbytes + embedding.nbytes
+            del saved_ids, embedding
+        try:
+            entries[key] = ids.view(torch.int32).clone(), out.clone()
+        except torch.cuda.OutOfMemoryError:
+            entries.clear()
+            reserved = 0
+        else:
+            reserved += size
         return out
 
     return cached
-

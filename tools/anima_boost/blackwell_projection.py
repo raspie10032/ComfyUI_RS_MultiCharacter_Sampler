@@ -6,11 +6,18 @@ import triton.language as tl
 
 
 @triton.jit
-def gemm(X, W, Y, Gelu, Residual, Gate,
-         M: tl.constexpr, N: tl.constexpr, K: tl.constexpr,
-         TM: tl.constexpr, TN: tl.constexpr, TK: tl.constexpr,
-         TOKENS: tl.constexpr, GROUP: tl.constexpr, EPILOGUE: tl.constexpr, STAGES: tl.constexpr):
-    mt: tl.constexpr = triton.cdiv(M, TM)
+def _gemm(X, W, Y, Gelu, Residual, Gate, image_tokens,
+          M: tl.constexpr, N: tl.constexpr, K: tl.constexpr,
+          TM: tl.constexpr, TN: tl.constexpr, TK: tl.constexpr,
+          TOKENS: tl.constexpr, GROUP: tl.constexpr, EPILOGUE: tl.constexpr, STAGES: tl.constexpr,
+          BATCH_GRID: tl.constexpr):
+    if BATCH_GRID:
+        batch = tl.program_id(1)
+        rows = image_tokens
+    else:
+        batch = 0
+        rows = M
+    mt = (rows + TM - 1) // TM
     nt: tl.constexpr = triton.cdiv(N, TN)
     tile = tl.program_id(0)
     group = tile // (GROUP * nt)
@@ -20,20 +27,42 @@ def gemm(X, W, Y, Gelu, Residual, Gate,
     n = (tile % (GROUP * nt)) // group_m
     acc = tl.full((TM, TN), 0, tl.float32)
     for i in tl.range(0, triton.cdiv(K, TK), num_stages=STAGES):
-        a = X.load([m * TM, i * TK])
+        a = X.load([batch * rows + m * TM, i * TK])
         b = W.load([n * TN, i * TK])
         acc = tl.dot(a, b.T, acc)
     y = acc.to(tl.bfloat16)
     r = m * TM + tl.arange(0, TM)
     c = n * TN + tl.arange(0, TN)
-    address = r[:, None] * N + c[None, :]
+    address = (batch * rows + r[:, None]) * N + c[None, :]
+    valid = r[:, None] < rows
     if EPILOGUE == 1:
         y = tl.load(Gelu + y.to(tl.uint16, bitcast=True).to(tl.int32))
     if EPILOGUE == 2:
-        gate = tl.load(Gate + (r[:, None] // TOKENS) * N + c[None, :], r[:, None] < M, 0).to(tl.float32)
-        residual = tl.load(Residual + address, r[:, None] < M, 0).to(tl.float32)
+        if BATCH_GRID:
+            gate = tl.load(Gate + batch * N + c[None, :]).to(tl.float32)
+        else:
+            gate = tl.load(Gate + (r[:, None] // TOKENS) * N + c[None, :], valid, 0).to(tl.float32)
+        residual = tl.load(Residual + address, valid, 0).to(tl.float32)
         y = tl.fma(gate, y.to(tl.float32), residual).to(tl.bfloat16)
-    tl.store(Y + address, y, r[:, None] < M)
+    tl.store(Y + address, y, valid)
+
+
+@triton.jit
+def gemm(X, W, Y, Gelu, Residual, Gate,
+         M: tl.constexpr, N: tl.constexpr, K: tl.constexpr,
+         TM: tl.constexpr, TN: tl.constexpr, TK: tl.constexpr,
+         TOKENS: tl.constexpr, GROUP: tl.constexpr, EPILOGUE: tl.constexpr, STAGES: tl.constexpr):
+    _gemm(X, W, Y, Gelu, Residual, Gate, 0, M, N, K, TM, TN, TK, TOKENS, GROUP, EPILOGUE, STAGES, False)
+
+
+@triton.jit
+def runtime_ffn(X, W, Y, Gelu, Residual, Gate, image_tokens,
+                N: tl.constexpr, K: tl.constexpr, TM: tl.constexpr, TN: tl.constexpr, TK: tl.constexpr,
+                GROUP: tl.constexpr, EPILOGUE: tl.constexpr, STAGES: tl.constexpr):
+    # Each grid row owns one CFG item. Mask the last tile even when its input
+    # descriptor can read across the boundary into the next item.
+    _gemm(X, W, Y, Gelu, Residual, Gate, image_tokens,
+          0, N, K, TM, TN, TK, 0, GROUP, EPILOGUE, STAGES, True)
 
 
 @triton.jit

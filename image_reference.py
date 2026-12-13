@@ -68,7 +68,7 @@ ANIMA_REFERENCE_METHODS = (
 
 def anima_method_input():
     return (list(ANIMA_REFERENCE_METHODS), {'default': 'reference_frame',
-        'tooltip': 'Anima: SnapRef v2a supports LLLite pose. snapref keeps character and style; snapref_char keeps character. '
+        'tooltip': 'Anima: select the SnapRef adapter and v3 Two characters on the sampler. snapref keeps character and style; snapref_char keeps character. '
                    'Role KV v2 is for character references; v3 also accepts pose_image. role_kv keeps legacy v1. '
                    'Reference Frame v2 uses the rank-64 asymmetric adapter.'})
 
@@ -105,7 +105,7 @@ class RSAnimaSnapRefStyle:
     FUNCTION = 'apply'
     CATEGORY = 'RS MultiCharacter/Experimental'
     EXPERIMENTAL = True
-    DESCRIPTION = ('SnapRef v2s PRE1 style across the Anima canvas. Pair with numbered Image Reference nodes '
+    DESCRIPTION = ('SnapRef v2s PRE1 or v3 style across the Anima canvas. Choose the adapter on the sampler. Pair with numbered Image Reference nodes '
                    'set to snapref_char or snapref for independent character references. Connect before Finalize.')
 
     def apply(self, image, resolution=384, strength=.8, enabled=True, building_pipe=None):

@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Numbered SnapRef banks and shared v2s style on native Anima.
+"""Numbered SnapRef banks, shared style and v3 two-character branches on Anima.
 
 Reference prefill and adapter format follow ArcAnima's Apache-2.0 implementation.
 See THIRD_PARTY_NOTICES.md and ANIMA-REF-ADAPTER-LICENSE.
 """
 from contextlib import contextmanager
+from dataclasses import replace
+import hashlib
+from threading import Lock
 import json
 
 from safetensors import safe_open
@@ -18,10 +21,100 @@ from .routing import installed_ops, sdpa
 from .runtime_control import check_interrupted
 
 
+_DUO_MODES = {'cs': 'duo', 'char': 'char_duo'}
+
+
+def select_snapref(adapter, two_characters, refs, style):
+    """Resolve one adapter for the entire sampler before doing any file I/O."""
+    if adapter not in ('auto', 'v3', 'v3_fp8'):
+        raise ValueError('Choose auto, v3 or v3_fp8 for the SnapRef adapter.')
+    if type(two_characters) is not bool:
+        raise ValueError('SnapRef Two characters must be on or off.')
+    if two_characters:
+        if len(refs) not in (1, 2):
+            raise ValueError('SnapRef Two characters needs one or two active snapref or snapref_char images. / '
+                             'SnapRef 2인 모드에는 활성화된 캐릭터 참조 이미지 1~2장이 필요합니다.')
+        refs = [(slot, replace(ref, mode=_DUO_MODES[ref.mode])) for slot, ref in refs]
+        if adapter == 'auto':
+            adapter = 'v3'
+    if adapter == 'auto':
+        return ('anima_snapref_v2s' if style is not None else 'anima_snapref'), refs
+    return 'anima_snapref_' + adapter, refs
+
+
+def _matrix(weights, key):
+    value = weights[key]
+    scale = weights.get(key + '_scale')
+    if scale is not None:
+        if scale.shape != (value.shape[0], 1):
+            raise ValueError(f'Invalid SnapRef row scales for {key}')
+        return (value.float() * scale).to(torch.bfloat16)
+    if value.element_size() == 1:
+        raise ValueError(f'Missing SnapRef row scales for {key}')
+    return value
+
+
+# Read-only CPU adapter tensors only. Never keep the reference image, reference
+# banks, derived GPU layers, model handles or conditioning from a previous run.
+_adapter_lock = Lock()
+_adapter_entry = None
+
+
+def _file_key(path):
+    info = path.stat()
+    return (path.resolve(), info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _adapter_data(path, audit):
+    from .universal_boost import current
+    if current() is not None:
+        from .reference_assets import CATALOG
+        spec = next((s for name, s in CATALOG.items()
+                     if name.startswith('anima_snapref') and path.name == s['file']), None)
+        if spec is not None:
+            result = _snapshot(path, spec['sha256'], audit)
+            if result is not None:
+                return result
+    weights = load_file(str(path))
+    with safe_open(path, framework='pt') as handle:
+        return weights, handle.metadata() or {}
+
+
+def _snapshot(path, digest, audit):
+    """Keep at most one verified adapter. The asset resolver still runs on every request."""
+    global _adapter_entry
+    import psutil
+    from safetensors.torch import load
+    with _adapter_lock:
+        key = _file_key(path), digest
+        size = key[0][3]
+        if size > 768 * 1024**2 or psutil.virtual_memory().available < 8 * 1024**3:
+            _adapter_entry = None
+            return None
+        if _adapter_entry is not None and _adapter_entry[0] == key:
+            audit['adapter_cpu_hit'] = True
+            return _adapter_entry[1]
+        _adapter_entry = None
+        check_interrupted()
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != digest or key[0] != _file_key(path):
+            raise RuntimeError('SnapRef adapter changed during load. Verify the file and retry.')
+        check_interrupted()
+        # Decode both metadata and tensors from the same verified byte sequence.
+        weights = load(raw)
+        length = int.from_bytes(raw[:8], 'little')
+        metadata = json.loads(raw[8:8 + length]).get('__metadata__') or {}
+        result = weights, metadata
+        audit['adapter_cpu_hit'] = False
+        _adapter_entry = key, result
+        return result
+
+
 class SnapRefRuntime:
     def __init__(self, refs, latents, condition, path, slot_count, audit):
         self.refs, self.latents, self.condition, self.path = refs, latents, condition, path
         self.style = dict(refs).get(None)
+        self.duo = any(ref.mode in _DUO_MODES.values() for _, ref in refs)
         self.style_start = 0
         self.weights = None
         self.mode_embeddings = None
@@ -33,61 +126,101 @@ class SnapRefRuntime:
                 self.strengths[slot] = ref.strength
         self.audit = audit['anima_snapref'] = dict(
             adapter=path.name, slots={str(ref.character_id): ref.mode for slot, ref in refs if slot is not None},
-            cache_builds=0, grid_changes=[], cache_bytes=0, cache_released=False)
+            two_characters=self.duo, cache_builds=0, grid_changes=[], cache_bytes=0, cache_released=False)
         if self.style is not None:
             self.audit.update(style_scope='canvas', style_strength=self.style.strength,
                               mode='mix' if len(refs) > 1 else 'style')
 
     def load(self, net):
         mapping = base_block_indices(len(net.blocks))
-        weights = load_file(str(self.path))
-        with safe_open(self.path, framework='pt') as handle:
-            meta = json.loads(handle.metadata()['anima_ref_kv'])
-        if meta['format'] != 'anima_ref_kv/1' or not all(ref.mode in meta['modes'] for _, ref in self.refs):
+        weights, metadata = _adapter_data(self.path, self.audit)
+        meta = json.loads(metadata.get('snapref') or metadata.get('anima_ref_kv') or '{}')
+        if meta.get('format') != 'anima_ref_kv/1':
+            raise ValueError('Unsupported SnapRef adapter format.')
+        self.mode_embeddings = dict(zip(meta['modes'], weights['anima_ref_kv.mode_embed'], strict=True))
+        if self.duo and 'duo' in self.mode_embeddings and 'char' in self.mode_embeddings:
+            # Character-only uses the char embedding with both trained duo branches.
+            self.mode_embeddings['char_duo'] = self.mode_embeddings['char']
+        if not all(ref.mode in self.mode_embeddings for _, ref in self.refs):
             raise ValueError('The SnapRef adapter does not support the requested reference modes.')
+        branches = {'ref': {}, 'tgt': {}}
+        def require_branch(name, stream, mode):
+            spec = meta.get('branches', {}).get(name, {})
+            if (spec.get('stream') != stream or spec.get('combine') != 'add'
+                    or mode not in spec.get('modes', ()) or not spec.get('targets')
+                    or not set(spec['targets']).issubset(meta['lora'][stream]['targets'])):
+                raise ValueError(f'The requested SnapRef mode requires a compatible {name} branch.')
+            branches[stream][mode] = (name, spec['targets'])
+
+        if self.duo:
+            require_branch('duo_ref', 'ref', 'duo')
+            require_branch('duo_tgt', 'tgt', 'duo')
         if self.style is not None:
-            branch = meta.get('branches', {}).get('style', {})
-            if branch.get('stream') != 'ref' or branch.get('combine') != 'add' or 'style' not in branch.get('modes', ()):
-                raise ValueError('Style reference requires the SnapRef v2s PRE1 reference branch.')
+            require_branch('style', 'ref', 'style')
             # Upstream Mix reads style from 10/28 of model depth. Style-only
             # follows the upstream single-mode behavior and reads every block.
             if len(self.refs) > 1:
                 self.style_start = (10 * len(net.blocks) + 14) // 28
             self.audit['style_first_block'] = self.style_start
-        self.mode_embeddings = dict(zip(meta['modes'], weights['anima_ref_kv.mode_embed'], strict=True))
         self.ref_frame = int(meta['ref_t'])
         self.weights = streams = {'ref': [], 'tgt': []}
         for stream, layers in streams.items():
             for index, target in enumerate(mapping):
+                check_interrupted()
                 for part in meta['lora'][stream]['targets']:
                     root = f'anima_ref_kv.{stream}.blocks.{index}.{part}.'
                     module = net.blocks[target].get_submodule(part)
                     base = self.layer(weights, root, 'lora_', module)
-                    style = None
-                    if self.style is not None and stream == 'ref' and part in branch['targets']:
-                        style = self.layer(weights, f'anima_ref_kv.branch.style.blocks.{index}.{part}.', '', module)
-                    layers.append((module, base, style))
+                    extras = {mode: self.layer(weights, f'anima_ref_kv.branch.{name}.blocks.{index}.{part}.', '', module)
+                              for mode, (name, targets) in branches[stream].items() if part in targets}
+                    layers.append((module, base, extras))
         self.audit.update(model_blocks=len(net.blocks), adapter_blocks=len(mapping))
 
     @staticmethod
     def layer(weights, root, prefix, module):
-        down, up = weights[root + prefix + 'down'], weights[root + prefix + 'up']
+        down, up = (_matrix(weights, root + prefix + key) for key in ('down', 'up'))
         if down.shape[1] != module.in_features or up.shape != (module.out_features, down.shape[0]):
             raise ValueError(f'SnapRef weight shape does not match {root}')
         return [down, up, float(weights[root + 'alpha']) / down.shape[0]]
 
     @contextmanager
-    def lora(self, stream, *, mode=None):
+    def lora(self, stream, *, mode=None, kinds=()):
         hooks = []
+        rows = None
+        if stream == 'tgt' and self.duo and 0 in kinds:
+            mode = 'duo'
+            if any(kinds):
+                rows = tuple(i for i, kind in enumerate(kinds) if kind == 0)
+        elif mode == 'char_duo':
+            mode = 'duo'
+
+        from .universal_boost import current, count
+        shared = current()
+
+        def project(x, weights):
+            if weights[0].device != x.device or weights[0].dtype != x.dtype:
+                weights[:2] = [value.to(x) for value in weights[:2]]
+            projected = F.linear(F.linear(x, weights[0]), weights[1])
+            if weights[2] == 1.0 and shared is not None and projected.dtype == torch.bfloat16:
+                count('snapref_unit_scale')
+                return projected
+            return projected * weights[2]
+
         try:
-            for module, base, style in self.weights[stream]:
-                active = (base, style) if mode == 'style' and style is not None else (base,)
-                def delta(_, args, out, active=active):
+            for module, base, extras in self.weights[stream]:
+                def delta(_, args, out, base=base, branch=extras.get(mode)):
                     x = args[0]
-                    for weights in active:
-                        if weights[0].device != x.device or weights[0].dtype != x.dtype:
-                            weights[:2] = [value.to(x) for value in weights[:2]]
-                        out = out + F.linear(F.linear(x, weights[0]), weights[1]) * weights[2]
+                    out = out + project(x, base)
+                    if branch is None:
+                        return out
+                    if rows is None:
+                        return out + project(x, branch)
+                    # The base target LoRA runs on all rows. Only positive CFG
+                    # rows read the banks, regardless of the order Comfy chose.
+                    if x.shape[0] != len(kinds):
+                        raise ValueError('Unexpected SnapRef target batch layout.')
+                    for i in rows:
+                        out[i:i+1].add_(project(x[i:i+1], branch))
                     return out
                 hooks.append(module.register_forward_hook(delta))
             yield
@@ -153,7 +286,7 @@ class SnapRefRuntime:
                                         for pair in bank if pair is not None for t in pair)
         self.grid = key
 
-    def attention(self, q, k, v, groups, target_bias, kinds, block):
+    def attention(self, q, k, v, groups, target_bias, kinds, block, *, negative=None):
         banks = [None] * len(groups)
         shared = None
         for slot, bank in self.banks.items():
@@ -161,9 +294,12 @@ class SnapRefRuntime:
                 banks[slot] = tuple(t.to(q) for t in bank[block])
             elif block >= self.style_start:
                 shared = (tuple(t.to(q) for t in bank[block]), self.style.strength)
+        if negative is None:
+            def negative(qi, ki, vi):
+                return sdpa(qi, ki, vi, target_bias)
         return torch.cat([
             regional_cached_attention(q[i:i+1], k[i:i+1], v[i:i+1], groups, target_bias, banks, self.strengths, shared=shared)
-            if kind == 0 else sdpa(q[i:i+1], k[i:i+1], v[i:i+1], target_bias)
+            if kind == 0 else negative(q[i:i+1], k[i:i+1], v[i:i+1])
             for i, kind in enumerate(kinds)
         ])
 

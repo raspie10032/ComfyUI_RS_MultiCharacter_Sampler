@@ -30,6 +30,20 @@ def _native_core(core):
     ))
 
 
+def _cuda_backend():
+    try:
+        from comfy_kitchen import registry
+        from comfy_kitchen.exceptions import NoCapableBackendError
+    except ImportError:
+        return False
+    try:
+        cuda_ops = all(registry.get_capable_backend(op) == "cuda"
+                       for op in ("rms_adaln", "rms_rope_split_half", "int8_linear"))
+    except (AttributeError, NoCapableBackendError):
+        cuda_ops = False
+    return cuda_ops
+
+
 def _compatible_block(block, block_class):
     from comfy import ops
 
@@ -79,17 +93,7 @@ class _MossBoost(MossAttentionBoost):
                 or patcher.model_options.get("model_function_wrapper") or not _native_core(core)):
             return executor(x, timestep, context, transformer_options, **kwargs)
 
-        try:
-            from comfy_kitchen import registry
-            from comfy_kitchen.exceptions import NoCapableBackendError
-        except ImportError:
-            return executor(x, timestep, context, transformer_options, **kwargs)
-        try:
-            cuda_ops = all(registry.get_capable_backend(op) == "cuda"
-                           for op in ("rms_adaln", "rms_rope_split_half", "int8_linear"))
-        except (AttributeError, NoCapableBackendError):
-            cuda_ops = False
-        if not cuda_ops:
+        if not _cuda_backend():
             return executor(x, timestep, context, transformer_options, **kwargs)
 
         # ComfyUI applies these replacements to this invocation only. The shared

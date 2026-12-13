@@ -51,9 +51,15 @@ For the full Korean walkthrough, see [앱 사용 가이드](app-workspace.ko.md)
 - **Characters:** numbered STRING prompts, character/text choice, per-character
   LoRA and image references. With Role Ref KV v3, use the optional pose image
   selector in the same slot. Inactive slots remain saved but do not execute.
-  In Anima, **SnapRef v2s PRE1 → Use shared style reference** adds one style image
-  for the canvas. Choose `snapref_char` for each numbered appearance reference.
-  [SnapRef Style and Mix](image-reference.md#snapref-v2s-pre1-style-and-mix)
+  In Anima, choose **Characters → SnapRef → SnapRef adapter** to select v3
+  BF16 or FP8. The first generation with a reference downloads the selected
+  file if needed. For **Two characters (v3)**, use one or two active images
+  with `snapref_char` for appearance or `snapref` for appearance and style.
+  With one picture, describe the other person in the prompt.
+  **Use shared style reference** adds a separate image for the whole canvas.
+  Auto selects v3 BF16 in two-character mode and otherwise keeps v2a for
+  numbered references or v2s PRE1 for shared style.
+  [SnapRef v3](image-reference.md#snapref-v3) · [Style and Mix](image-reference.md#snapref-v2s-pre1-style-and-mix)
 - **Wildcards:** search installed TXT files, insert `__name__` into common,
   negative or active character prompts, and preview the expansion for the
   current generation seed. `{A|B}`, nested files and wildcard filename matching
@@ -101,7 +107,7 @@ classify arbitrary renamed text encoders or expose a GGUF loader in this screen.
 Krea2/MOSS scene adapters cannot currently run together with image references
 or progressive resolution. FLUX1 checkpoints need a supported Kontext path for
 image references; the app displays compatibility before execution. Anima 2.9B
-supports Role Ref KV v2/v3, SnapRef v2a and Reference Frame v2.
+supports Role Ref KV v2/v3, SnapRef v2a, v2s PRE1 and v3, and Reference Frame v2.
 
 Graph routing checks do not prove image quality or every combination. See the
 [release validation](app-workspace-validation.md) for tested paths and actual execution evidence.

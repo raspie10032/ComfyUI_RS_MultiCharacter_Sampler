@@ -333,7 +333,10 @@ class JointTests(unittest.TestCase):
                         results.append(tuple((tensor.stride(), tensor.contiguous().view(torch.uint8).clone())
                                              for tensor in (q, k, v, mask) if tensor is not None))
                         return q
-                    return r.attention(backend, q, k, v, 2, **kwargs)
+                    # Only the host PyTorch backend is allowed to share plans.
+                    host = SimpleNamespace(attention_pytorch=backend)
+                    with patch.dict(sys.modules, {"comfy.ldm.modules.attention": host}):
+                        return r.attention(backend, q, k, v, 2, **kwargs)
 
                 plans, outputs = [], []
 

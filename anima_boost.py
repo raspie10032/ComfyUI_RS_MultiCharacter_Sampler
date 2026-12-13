@@ -2,13 +2,17 @@
 """Model-scoped Anima boost for ComfyUI samplers."""
 
 import logging
+import os
 from functools import lru_cache, partial, wraps
 from operator import call
 
 import torch
 from torch.nn.modules import module as nn_module
 
-from .anima_boost_blackwell import BlackwellBlockBoost, BlackwellTextAttention, sdpa_configuration
+from . import portable_cuda
+from .anima_boost_blackwell import (
+    AdaFeedForward, BlackwellBlockBoost, RegionalTextAttention, can_pack_key_norm, resolve_mma_tie, sdpa_configuration,
+)
 from .anima_boost_cuda import supports_bundled_cuda_platform
 from .anima_boost_text import TEXT_KV_KEY, TextKV, sample_text_kv
 from .anima_boost_token import TOKEN_BOOST_KEY, supports_image_tokens
@@ -19,13 +23,12 @@ BOOST_KEY = "rs_anima_boost"
 COUNT_ADALN = "rs_anima_boost_count_adaln"
 COUNT_BLACKWELL = "rs_anima_boost_count_blackwell"
 _TEXT_FRAME = 'rs_anima_boost_text_frame'
-_BUNDLED_SM = {(8, 6), (8, 9), (12, 0)}
 _failed_adaln_devices = set()
 
 
 @lru_cache(maxsize=None)
 def _backend(device):
-    if torch.cuda.get_device_capability(device) not in _BUNDLED_SM:
+    if torch.cuda.get_device_capability(device)[0] < 8:
         return None
     try:
         from .anima_boost_cuda import load_adaln
@@ -81,7 +84,7 @@ def _text_kv(module, context, options, core):
     return frame[1]
 
 
-def _boosted_block(block, original, norm_types, core, token_compatible, blackwell):
+def _boosted_block(block, original, norm_types, core, token_compatible, blackwell, ada=None):
     @wraps(original)
     def forward(x_B_T_H_W_D, emb_B_T_D, crossattn_emb, rope_emb_L_1_1_D=None,
                 adaln_lora_B_T_3D=None, extra_per_block_pos_emb=None, transformer_options=None):
@@ -97,6 +100,7 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
                 or x.ndim != 5 or x.shape[-1] != 2048 or emb.shape[:2] != x.shape[:2]
                 or x.numel() == 0 or not x.is_contiguous() or x.data_ptr() % 8
                 or torch.is_autocast_enabled() or torch.compiler.is_compiling()
+                or nn_module._global_forward_hooks or nn_module._global_forward_pre_hooks
                 or not _stock_norms(block, norm_types)):
             return original(*native_args, transformer_options=options if options is not None else {})
 
@@ -121,10 +125,12 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
             if (residual.device not in _failed_adaln_devices and scale.shape == shift.shape == modulation_shape
                     and residual.device == scale.device == shift.device
                     and residual.dtype == scale.dtype == shift.dtype == torch.bfloat16
-                    and residual.is_contiguous() and all(t.data_ptr() % 8 == 0 for t in (residual, scale, shift))
+                    and residual.is_contiguous()
+                    and all(not t.is_neg() and t.data_ptr() % 8 == 0 for t in (residual, scale, shift))
                     and (update is None or (gate.shape == modulation_shape
                                            and update.device == gate.device == residual.device
                                            and update.dtype == gate.dtype == residual.dtype
+                                           and not update.is_neg() and not gate.is_neg()
                                            and update.is_contiguous() and update.data_ptr() % 8 == gate.data_ptr() % 8 == 0))):
                 core.comfy.ops.run_every_op()
                 try:
@@ -145,7 +151,8 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
                 or nn_module._global_forward_hooks or nn_module._global_forward_pre_hooks
                 or not supports_image_tokens(x.shape[1] * x.shape[2] * x.shape[3]))):
             token_boost = None
-        use_blackwell = blackwell is not None and token_boost is None and blackwell.supports(x)
+        blackwell_eligible = blackwell is not None and token_boost is None
+        use_blackwell = blackwell_eligible and blackwell.supports(x)
         count_blackwell = options.get(COUNT_BLACKWELL)
 
         def attend(module, stage_input, context):
@@ -158,7 +165,10 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
                 ops = core.comfy.ops
                 scale = module.k_norm.weight
                 # An inference tensor has no version counter for in-place updates.
-                key_norm = module.k_norm if use_blackwell and scale is not None and not scale.is_inference() else None
+                live_norm = (text_kv.keep is not None and scale is not None and scale.is_inference()
+                             and scale.dtype == context.dtype and can_pack_key_norm(module, ops))
+                key_norm = module.k_norm if live_norm or (
+                    use_blackwell and scale is not None and not scale.is_inference()) else None
                 k = text_kv.project(module.k_proj, context, call, ops, key_norm=key_norm)
                 v = text_kv.project(module.v_proj, context, call, ops).unflatten(-1, (16, 128))
                 v = module.v_norm(v)
@@ -185,7 +195,11 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
                               text_attention, cross_gate)
         if token_boost is not None:
             return token_boost.feed_forward(block.mlp, normalized.to(emb.dtype), x, mlp_gate.to(x.dtype), core)
-        if use_blackwell:
+        if ada is not None and ada.supports(x):
+            up = ada.activate(block.mlp, normalized, core, count_blackwell)
+            if up is not None:
+                return torch.addcmul(x, mlp_gate.to(x.dtype), block.mlp.layer2(up).to(x.dtype))
+        if use_blackwell or blackwell_eligible and blackwell.supports(x, allow_runtime_ffn=True):
             result = blackwell.feed_forward(block.mlp, normalized, x, mlp_gate, core, count_blackwell)
             if result is not None:
                 return result
@@ -217,23 +231,27 @@ class RSAnimaBoost:
 
 
 def boost_capability(device):
-    if (device.type != "cuda" or torch.version.hip is not None or not torch.cuda.is_available()
+    if (os.environ.get("RS_BOOST_TORCH_ONLY") == "1"
+            or device.type != "cuda" or torch.version.hip is not None or not torch.cuda.is_available()
             or not supports_bundled_cuda_platform()):
         return None
     capability = torch.cuda.get_device_capability(device)
-    return capability if capability in _BUNDLED_SM else None
+    return capability if capability[0] >= 8 else None
 
 
 def boost_unavailable_reason(device):
+    if os.environ.get("RS_BOOST_TORCH_ONLY") == "1":
+        return "RS_BOOST_TORCH_ONLY=1"
     if boost_capability(device) is None:
-        return 'requires 64-bit Linux or Windows, NVIDIA CUDA, and a bundled BF16 kernel (SM 8.6, 8.9 or 12.0)'
+        return 'requires 64-bit Linux or Windows, NVIDIA CUDA, and hardware BF16 (SM 8.0 or newer)'
     return 'requires a compatible BF16 Anima checkpoint and ComfyUI release'
 
 
 def _supports_regional_attention_tokens(tokens, capability):
     # Partial attention tiles also cover intermediate progressive resolutions.
-    minimum = 2204 if capability == (12, 0) else 3072
-    return minimum <= tokens <= 6144 or (capability == (12, 0) and tokens == 1849)
+    if capability is None or capability[0] < 8:
+        return False
+    return 1536 <= tokens <= 16384
 
 
 def _remove_boost_from_delegate(source, clone):
@@ -272,13 +290,17 @@ def patch_anima_boost(model, *, clone=True):
                             getattr(predict2.Attention, 'compute_attention', None),
                             getattr(predict2.GPT2FeedForward, 'forward', None),
                         )))
-    blackwell = BlackwellBlockBoost(model.load_device) if token_compatible and capability == (12, 0) else None
+    portable = portable_cuda.use_ptx(portable_cuda.arch_number(capability), anima=True)
+    blackwell = (BlackwellBlockBoost(model.load_device)
+                 if token_compatible and capability == (12, 0) and not portable else None)
+    ada = (AdaFeedForward(model.load_device, capability)
+           if token_compatible and blackwell is None else None)
     forwards = {}
     for index, block in enumerate(diffusion.blocks):
         path = f"diffusion_model.blocks.{index}.forward"
         original = model.get_model_object(path)
         if getattr(original, "__func__", None) is predict2.Block.forward:
-            forwards[path] = _boosted_block(block, original, norm_types, predict2, token_compatible, blackwell)
+            forwards[path] = _boosted_block(block, original, norm_types, predict2, token_compatible, blackwell, ada)
     if not forwards:
         return model
     patched = model.clone() if clone else model
@@ -311,8 +333,12 @@ class RegionalAttentionBoost:
     def __init__(self, device, audit):
         self.device = device
         self.capability = boost_capability(device)
+        self.portable = self.capability is not None and portable_cuda.use_ptx(
+            portable_cuda.arch_number(self.capability), anima=True, name="attention-staged-padded")
+        if self.portable:
+            audit['kernel_route'] = 'ptx'
         self.audit = audit
-        self.text_attention = BlackwellTextAttention(device, audit) if self.capability == (12, 0) else None
+        self.text_attention = RegionalTextAttention(device, audit) if self.capability is not None else None
         self.verified = {}
         self.clear()
 
@@ -324,14 +350,15 @@ class RegionalAttentionBoost:
                 or q.shape != k.shape or q.shape != v.shape or q.shape[-2:] != (16, 128)
                 or not _supports_regional_attention_tokens(q.shape[1], self.capability)
                 or not torch.is_inference_mode_enabled() or torch.is_autocast_enabled()
-                or torch.compiler.is_compiling()
-                or any(t.dtype != q.dtype or t.device != q.device or t.stride(-1) != 1 for t in (q, k, v))):
+                or torch.compiler.is_compiling() or torch.cuda.is_current_stream_capturing()
+                or any(t.dtype != q.dtype or t.device != q.device or t.stride(-1) != 1
+                       or t.is_neg() for t in (q, k, v))):
             return None
 
         from .reference_spatial import compact_bias
 
         tokens = q.shape[1]
-        if self.groups is not groups:
+        if self.groups is not groups or self.indices is None or self.indices.numel() != tokens:
             self.clear()
             self.groups = groups
             self.indices = torch.zeros(tokens, device=q.device, dtype=torch.int32)
@@ -341,20 +368,24 @@ class RegionalAttentionBoost:
             if self.prior_key is None:
                 for index, (_, rows) in enumerate(prior.cells):
                     self.indices[rows] = index
+            # A complete 128-key bias tile masks out-of-range keys without
+            # padding or copying the full query, key, value or output tensors.
+            if tokens % 128:
+                prior.rows = torch.nn.functional.pad(prior.rows, (0, -tokens % 128), value=-torch.inf)
             self.prior_key, self.prior = prior_key, prior
 
         qt, kt, vt = (t.transpose(1, 2) for t in (q, k, v))
         base_variant = 'full' if tokens % 128 == 0 else 'tail'
         variants = (base_variant,)
-        if self.capability == (12, 0):
-            if all(t.data_ptr() % 16 == 0 and all(s % 8 == 0 for s in t.stride()[:-1])
-                   for t in (qt, kt, vt)):
-                variants = (f'blackwell-{base_variant}', base_variant)
-        elif self.capability == (8, 9) and base_variant == 'full':
-            if all(t.data_ptr() % 16 == 0 and all(s % 8 == 0 for s in t.stride()[:-1])
-                   for t in (kt, vt)):
-                variants = ('staged', base_variant)
-        result = None
+        if all(
+                t.data_ptr() % 16 == 0 and all(s % 8 == 0 for s in t.stride()[:-1]) for t in (qt, kt, vt)):
+            # New names prevent older bundles from launching a full tile on a partial row.
+            if self.portable or self.capability == (8, 9):
+                fast = 'staged-padded'
+            else:
+                fast = 'blackwell-full' if tokens % 128 == 0 else 'blackwell-padded-tail'
+            variants = (fast, base_variant)
+        result = expected = None
         configuration = sdpa_configuration()
         for variant in variants:
             signature = (q.device, q.shape, q.stride(), k.stride(), v.stride(), variant, configuration)
@@ -364,7 +395,7 @@ class RegionalAttentionBoost:
             try:
                 from .anima_boost_cuda import masked_attention
 
-                if not verified:
+                if not verified and expected is None:
                     from .interaction import protected_self_bias
                     from .routing import sdpa
 
@@ -374,13 +405,37 @@ class RegionalAttentionBoost:
                         continue
                     expected = sdpa(q, k, v, native_mask)
                     del native_mask
+                # The SM 8.6 base kernel is a standalone cubin. A failed
+                # staged PTX launch must not disable this fallback.
+                paired = self.portable and portable_cuda.use_ptx(
+                    portable_cuda.arch_number(self.capability), anima=True, name='attention-' + variant)
                 with torch.cuda.device(q.device):
-                    result = masked_attention(qt, kt, vt, self.indices, self.prior.rows, self.capability, variant=variant)
-                if not verified:
-                    if not torch.equal(result.view(torch.int16), expected.view(torch.int16)):
-                        raise RuntimeError('regional attention differs from PyTorch in the BF16 self-check')
-                    self.verified[signature] = True
-                self.audit['staged_attention_calls'] += int(variant == 'staged')
+                    def run(name):
+                        return masked_attention(qt, kt, vt, self.indices, self.prior.rows,
+                                                self.capability, variant=name)
+
+                    if verified:
+                        variant = verified
+                        result = run(variant)
+                    else:
+                        matches = []
+                        for name in ((variant, variant + '-mma8') if paired else (variant,)):
+                            trial = run(name)
+                            if torch.equal(trial.view(torch.int16), expected.view(torch.int16)):
+                                matches.append(name)
+                            del trial
+                        if len(matches) == 2:
+                            suffix = resolve_mma_tie(q.device, configuration, variant)
+                            matches = [] if suffix is None else [variant + suffix]
+                        if not matches:
+                            self.verified[signature] = False
+                            continue
+                        self.verified[signature] = variant = matches[0]
+                        result = expected
+                self.audit['staged_attention_calls'] += int(variant.startswith('staged-padded'))
+                if paired:
+                    counter = 'mma8_calls' if variant.endswith('-mma8') else 'mma16_calls'
+                    self.audit[counter] = self.audit.get(counter, 0) + 1
                 if variant.startswith('blackwell-'):
                     by_tokens = self.audit.setdefault('blackwell_attention_calls_by_tokens', {})
                     by_tokens[tokens] = by_tokens.get(tokens, 0) + 1

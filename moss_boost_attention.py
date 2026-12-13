@@ -10,6 +10,7 @@ from zipfile import BadZipFile, ZipFile
 
 import torch
 
+from . import portable_cuda
 from .anima_boost_cuda import _Kernel, _check, _driver, _encode_tensor_map, _pointer, _tensor_map
 
 
@@ -27,9 +28,12 @@ _DESCRIPTOR = Struct("<128sIIQQ")
 @lru_cache(maxsize=16)
 def _load_kernel(device, arch, name):
     try:
-        with ZipFile(_BUNDLE) as bundle:
-            metadata = json.loads(bundle.read("manifest.json"))[f"{arch}/{name}"]
-            image = bundle.read(f"{arch}/{name}.cubin")
+        if portable_cuda.use_ptx(str(arch)):
+            image, metadata = portable_cuda.image(f"moss/{name}")
+        else:
+            with ZipFile(_BUNDLE) as bundle:
+                metadata = json.loads(bundle.read("manifest.json"))[f"{arch}/{name}"]
+                image = bundle.read(f"{arch}/{name}.cubin")
     except (BadZipFile, KeyError, ValueError) as error:
         raise RuntimeError(f"Invalid packaged MOSS Boost kernel for sm_{arch}") from error
 
@@ -47,7 +51,7 @@ def _supports_qkv(q, k, v, heads):
     return (heads == _HEADS and q.ndim == k.ndim == 3 and v.shape == k.shape
             and q.size(0) == k.size(0) == 1 and q.size(2) == k.size(2) == _CHANNELS
             and q.device.type == "cuda" and not torch.version.hip
-            and all(t.device == q.device and t.dtype == torch.bfloat16 and t.data_ptr() % 16 == 0
+            and all(t.device == q.device and not t.is_neg() and t.dtype == torch.bfloat16 and t.data_ptr() % 16 == 0
                     and t.stride(2) == 1 and t.stride(1) % 16 == 0
                     and _CHANNELS <= t.stride(1) < 32768 for t in (q, k, v)))
 
@@ -70,7 +74,7 @@ def _launch(q, k, v, arch, name, mask_ptr):
     with torch.cuda.device(device):
         kernel = _load_kernel(device, arch, name)
         out = q.new_empty(q.shape)
-        if arch == 89:
+        if arch != 120 or portable_cuda.prefer_ptx():
             arguments = _ADA_ARGS.pack(q.data_ptr(), k.data_ptr(), v.data_ptr(), out.data_ptr(),
                                        mask_ptr, queries, keys, _HEAD_WIDTH, q.stride(1),
                                        _HEAD_WIDTH, k.stride(1), _HEAD_WIDTH, v.stride(1), 0, 0)
@@ -89,7 +93,7 @@ def _launch(q, k, v, arch, name, mask_ptr):
 def masked_attention(q, k, v, heads, mask):
     """Return MOSS regional attention or None for layouts outside the tested route."""
     if (not _supports_qkv(q, k, v, heads) or mask is None or mask.device != q.device
-            or mask.dtype != torch.bfloat16 or mask.data_ptr() % 16):
+            or mask.dtype != torch.bfloat16 or mask.is_neg() or mask.data_ptr() % 16):
         return None
 
     queries, keys = q.size(1), k.size(1)
@@ -98,11 +102,8 @@ def masked_attention(q, k, v, heads, mask):
         return None
 
     capability = torch.cuda.get_device_capability(q.device)
-    if capability == (8, 9) and keys >= 2600:
-        arch = 89
-    elif capability == (12, 0):
-        arch = 120
-    else:
+    arch = int(portable_cuda.arch_number(capability))
+    if arch < 80 or ((arch != 120 or portable_cuda.prefer_ptx()) and keys < 2600):
         return None
 
     return _launch(q, k, v, arch, "masked", mask.data_ptr())
@@ -110,7 +111,7 @@ def masked_attention(q, k, v, heads, mask):
 
 def unmasked_attention(q, k, v, heads):
     """Return MOSS Flash attention on Blackwell for the verified sequence range."""
-    if (not _supports_qkv(q, k, v, heads) or not 2600 <= k.size(1) < 6500
+    if (portable_cuda.prefer_ptx() or not _supports_qkv(q, k, v, heads) or not 2600 <= k.size(1) < 6500
             or not 768 <= q.size(1) < 6500 or torch.cuda.get_device_capability(q.device) != (12, 0)):
         return None
     name = "flash-64" if k.size(1) >= 3800 else "flash-32"

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""SM120 cross-attention for the zero padding produced by Anima."""
+"""SM89 and SM120 cross-attention for the zero padding produced by Anima."""
 
 import triton
 import triton.language as tl

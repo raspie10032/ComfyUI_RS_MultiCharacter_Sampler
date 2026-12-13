@@ -115,7 +115,9 @@ def _masked_attention(
                 value = gl.load(value_ptr + start * VS, value_row[:, None] + start < N, 0)
             scores = mma_v2(q, gl.convert_layout(k, dot_b), zeros)
         prior_ptr = Priors + cell[:, None] * PS + prior_column[None, :] + start
-        if SPLIT_OPERANDS and FULL_TILE:
+        # Split and staged variants receive a -inf padded prior. This avoids
+        # per-element predicates on the 128 bias values in the inner loop.
+        if SPLIT_OPERANDS:
             prior = gl.load(prior_ptr)
         else:
             prior = gl.load(prior_ptr, prior_column[None, :] + start < N, float('-inf'))
@@ -157,8 +159,8 @@ def _masked_attention(
 
 
 @g.jit
-def _enqueue(buffer, pointers):
-    async_copy.async_load(buffer, pointers, cache_modifier=".cg")
+def _enqueue(buffer, pointers, mask=None):
+    async_copy.async_load(buffer, pointers, mask=mask, cache_modifier=".cg")
     async_copy.commit_group()
 
 
@@ -175,7 +177,8 @@ def _async_attention(
     batch = gl.program_id(2)
     width: gl.constexpr = 128
     v_rows: gl.constexpr = 64
-    last_tile = N // width - 1
+    # The host restricts this kernel to N >= 128, so the initial K tile is full.
+    last_tile = gl.cdiv(N, width) - 1
     mma: gl.constexpr = gl.NVMMADistributedLayout(
         version=[2, 0], warps_per_cta=[NW, 1], instr_shape=[16, 8],
     )
@@ -207,17 +210,17 @@ def _async_attention(
     _enqueue(key_buffer, kptr)
     value_buffer0 = gl.allocate_shared_memory(gl.bfloat16, [v_rows, width], value_layout)
     value_buffer1 = gl.allocate_shared_memory(gl.bfloat16, [v_rows, width], value_layout)
-    slot = gl.load(Mask + prior_row)
-    q = gl.load(Q + batch * QB + head * QH + query_row[:, None] * QS + query_depth[None, :])
+    slot = gl.load(Mask + prior_row, prior_row < N, 0)
+    q = gl.load(Q + batch * QB + head * QH + query_row[:, None] * QS + query_depth[None, :], query_row[:, None] < N, 0)
     q = gl.convert_layout(q, dot_a)
     last_max = gl.full((QM,), float("-inf"), gl.float32, gl.SliceLayout(1, ordered))
     denominator = gl.full((QM,), 0.0, gl.float32, gl.SliceLayout(1, ordered))
     numerator = gl.full((QM, width), 0.0, gl.float32, mma)
     zeros = gl.full((QM, width), 0.0, gl.float32, mma)
 
-    for step in range(N // width):
+    for step in range(gl.cdiv(N, width)):
         start = step * width
-        _enqueue(value_buffer0, vptr + start * VS)
+        _enqueue(value_buffer0, vptr + start * VS, value_row[:, None] + start < N)
         async_copy.wait_group(1)
         gl.barrier()
         keys = key_buffer.load(dot_b)
@@ -227,7 +230,10 @@ def _async_attention(
         # valid wraparound copy on the last step keeps wait-group ages fixed.
         gl.barrier()
         next_step = gl.where(step == last_tile, 0, step + 1)
-        _enqueue(key_buffer, kptr + next_step * width * KS)
+        # Load both halves of V before the softmax. Wait for V0, then V1,
+        # leaving the next iteration's K transfer in flight.
+        _enqueue(value_buffer1, vptr + (start + 64) * VS, value_row[:, None] + start + 64 < N)
+        _enqueue(key_buffer, kptr + next_step * width * KS, key_col[None, :] + next_step * width < N)
 
         prior = gl.load(Priors + slot[:, None] * PS + prior_col[None, :] + start)
         scores = gl.convert_layout(scores, ordered) * SCALE + prior.to(gl.float32)
@@ -252,12 +258,11 @@ def _async_attention(
         numerator *= gl.convert_layout(factor, gl.SliceLayout(1, mma))[:, None]
         weights_bf16 = weights.to(gl.bfloat16)
         early, late = gl.split(weights_bf16.reshape(QM, 2, width // 2).permute((0, 2, 1)))
-        _enqueue(value_buffer1, vptr + (start + 64) * VS)
         async_copy.wait_group(2)
         gl.barrier()
         v0 = value_buffer0.load(dot_b)
         numerator = mma_v2(gl.convert_layout(early, dot_a), v0, numerator)
-        async_copy.wait_group(0)
+        async_copy.wait_group(1)
         gl.barrier()
         v1 = value_buffer1.load(dot_b)
         numerator = mma_v2(gl.convert_layout(late, dot_a), v1, numerator)
@@ -269,7 +274,7 @@ def _async_attention(
     inverse = gl.div_rn(1.0, denominator)
     output = numerator * gl.convert_layout(inverse, gl.SliceLayout(1, mma))[:, None]
     output = gl.convert_layout(output.to(gl.bfloat16), src_a)
-    gl.store(O + ((batch * N + query_row[:, None]) * H + head) * width + query_depth[None, :], output)
+    gl.store(O + ((batch * N + query_row[:, None]) * H + head) * width + query_depth[None, :], output, query_row[:, None] < N)
 
 
 _MMA16 = re.compile(r'mma\.sync\.aligned\.m16n8k16\.row\.col\.f32\.bf16\.bf16\.f32\s+'

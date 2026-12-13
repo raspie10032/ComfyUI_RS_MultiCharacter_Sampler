@@ -192,7 +192,7 @@
     "inputs": {
       "anima_boost": {
         "name": "モデル高速化",
-        "tooltip": "モデルを自動判定し、Anima 2B では同梱 CUDA カーネル、MOSS では圧縮した領域マスクと PyTorch SDPA を使います。対応外は標準処理を使います。"
+        "tooltip": "対応する演算に共通の高速化とモデル別カーネルを適用します。前段のブーストは Standard でも有効です。"
       },
       "layout_method": {
         "name": "レイアウト処理",
@@ -279,6 +279,19 @@
       },
       "korean_text_pack": {
         "name": "韓国語テキストパック"
+      },
+      "snapref_adapter": {
+        "name": "SnapRef アダプター",
+        "tooltip": "Anima で自動を選ぶと、キャラクター参照には v2a、共通の画風参照には v2s、2人モードには v3 BF16 を使います。v3 FP8 はファイルが小さく、結果が多少異なる場合があります。",
+        "options": {
+          "auto": "自動（v2a / v2s、2人モードは v3 BF16）",
+          "v3": "v3 (BF16)",
+          "v3_fp8": "v3 (FP8)"
+        }
+      },
+      "snapref_two_characters": {
+        "name": "2人モード（v3）",
+        "tooltip": "snapref または snapref_char でキャラクターの画像を1～2枚参照する場合に使います。共通の画風画像は枚数に含みません。共通プロンプトに 2girls、2boys または 1girl, 1boy を入れ、1枚だけの場合はもう1人の特徴も書いてください。"
       }
     }
   },
@@ -1161,7 +1174,9 @@
         "tooltip": "Anima 2B・2.9B 用。SnapRef と Reference Frame v2 は Anima 2B の LLLite と併用可能。Role Ref KV v3 はポーズ画像も受け取ります。",
         "options": {
           "reference_frame": "従来の参照フレーム",
-          "role_kv": "領域別Role K/V"
+          "role_kv": "領域別Role K/V",
+          "snapref": "snapref · キャラクター＋画風",
+          "snapref_char": "snapref_char · キャラクター"
         }
       }
     },
@@ -1282,7 +1297,7 @@
     "inputs": {
       "anima_boost": {
         "name": "モデル高速化",
-        "tooltip": "モデルを自動判定し、Anima 2B では同梱 CUDA カーネル、MOSS では圧縮した領域マスクと PyTorch SDPA を使います。対応外は標準処理を使います。"
+        "tooltip": "対応する演算に共通の高速化とモデル別カーネルを適用します。前段のブーストは Standard でも有効です。"
       },
       "layout_method": {
         "name": "レイアウト処理",
@@ -1373,6 +1388,19 @@
       },
       "korean_text_pack": {
         "name": "韓国語テキストパック"
+      },
+      "snapref_adapter": {
+        "name": "SnapRef アダプター",
+        "tooltip": "Anima で自動を選ぶと、キャラクター参照には v2a、共通の画風参照には v2s、2人モードには v3 BF16 を使います。v3 FP8 はファイルが小さく、結果が多少異なる場合があります。",
+        "options": {
+          "auto": "自動（v2a / v2s、2人モードは v3 BF16）",
+          "v3": "v3 (BF16)",
+          "v3_fp8": "v3 (FP8)"
+        }
+      },
+      "snapref_two_characters": {
+        "name": "2人モード（v3）",
+        "tooltip": "snapref または snapref_char でキャラクターの画像を1～2枚参照する場合に使います。共通の画風画像は枚数に含みません。共通プロンプトに 2girls、2boys または 1girl, 1boy を入れ、1枚だけの場合はもう1人の特徴も書いてください。"
       }
     }
   },
@@ -1434,7 +1462,9 @@
         "tooltip": "Anima 2B・2.9B 用。SnapRef と Reference Frame v2 は Anima 2B の LLLite と併用可能。Role Ref KV v3 はポーズ画像も受け取ります。",
         "options": {
           "reference_frame": "従来の参照フレーム",
-          "role_kv": "領域別Role K/V"
+          "role_kv": "領域別Role K/V",
+          "snapref": "snapref · キャラクター＋画風",
+          "snapref_char": "snapref_char · キャラクター"
         }
       }
     }
@@ -1576,5 +1606,13 @@
         "name": "モデル"
       }
     }
+  },
+  "RSUniversalModelBoost": {
+    "display_name": "RS 汎用モデル高速化",
+    "description": "KSampler または RS サンプラーの MODEL 入力に接続します。非対応の演算は通常の処理を使います。"
+  },
+  "RSModelBoost": {
+    "display_name": "RS モデル高速化",
+    "description": "KSampler または RS サンプラーの MODEL 入力に接続します。非対応の演算は通常の処理を使います。"
   }
 }

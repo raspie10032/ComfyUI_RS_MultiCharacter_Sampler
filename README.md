@@ -4,7 +4,7 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.30 Hangeul](docs/release-1.1.30.md)** adds **SnapRef v2s PRE1** for Anima 2B and 2.9B. A shared style image can guide the full canvas on its own or alongside numbered character references. [Setup and usage](docs/image-reference.md#snapref-v2s-pre1-style-and-mix)
+**[1.1.31 Hangeul](docs/release-1.1.31.md)** adds **RS Universal Model Boost** for KSampler and shared regional caches for RS sampling. Anima now supports [SnapRef v3](docs/image-reference.md#snapref-v3) with a two-character option and automatic adapter downloads.
 
 ## Download a workflow
 
@@ -52,7 +52,9 @@ Thanks to **Larve_X** for sharing the Krea 2 character LoRA token-routing method
 
 Coordinates and masks guide prompt regions. Exact people counts, identity, poses and text spelling remain model-dependent. [Character image references](docs/image-reference.md) are also available as an **experimental, not recommended** option; prefer a matching character LoRA when available.
 
-**Anima image references (experimental).** Choose SnapRef v2a, Reference Frame v2, or Role Ref KV v2/v3 in each numbered Image Reference node. These adapters support Anima 2B and 2.9B. On 2B, SnapRef and Reference Frame v2 also work with 3D pose LLLite. [Setup and limits](docs/image-reference.md#anima-reference-methods)
+**Anima image references (experimental).** Choose SnapRef, Reference Frame v2, or Role Ref KV v2/v3 in each numbered Image Reference node. These adapters support Anima 2B and 2.9B. On 2B, SnapRef and Reference Frame v2 also work with 3D pose LLLite. [Setup and limits](docs/image-reference.md#anima-reference-methods)
+
+**[SnapRef v3](docs/image-reference.md#snapref-v3)** is available as `v3` (BF16) or `v3_fp8` on the sampler. RS downloads the selected file on first use. The default `auto` keeps v2a for numbered references and v2s PRE1 for shared style. Turning on **Two characters** with `auto` selects v3 BF16.
 
 ## Install or update
 
@@ -125,29 +127,81 @@ Choose each character's file and model/CLIP strengths in **RS Character LoRA**. 
 
 Thanks to the author of the Blackwell FlashAttention 2 kernel patch. Their post inspired us to investigate bit-identical generation speedups in RS. [Original post](https://arca.live/b/hypernetworks/190995511)
 
-Enable **Model Boost** in RS Workspace → Settings. The regular and progressive RS samplers choose the boost from the connected model family. The input keeps its `anima_boost` name for saved workflows and defaults to off. Boosts need no separate Triton or CUDA Toolkit installation or ComfyUI startup flag.
+**RS Universal Model Boost** selects shared optimizations for the operations in your model and adds compatible model-specific kernels. Choose one way to enable it.
 
-Connect **Load Diffusion Model (or Load Checkpoint) → RS Model Boost → KSampler** to use the operation-based boost. The node recognizes compatible GEGLU and SwiGLU implementations on the loaded denoiser and combines activation and multiplication into one CUDA kernel. It calls the original projections, uses FP16 or BF16 activations, and verifies the first result for each layout against PyTorch. It also selects the existing Anima boost or Krea 2 block kernels on supported configurations. Krea 2 can share FP8 input quantization between projections and fuse normalization, rotary embedding, and gated residual operations. The development build recognizes a gated residual expression used by FLUX.2. With Triton available it can fuse the multiply and addition while retaining the intermediate FP16 or BF16 rounding. The generic kernel targets NVIDIA SM 8.0+ and has been exercised on Linux with an RTX 5060 Ti. Small tensors and unmatched implementations use their original operations. In RS sampling, `routing_audit.generic_gate_calls` counts the actual fused calls.
+[Anima KSampler example](examples/universal-boost-ksampler-anima.json) · [API JSON](examples/universal-boost-ksampler-anima-api.json)
 
-Standard KSampler can also use the MOSS Image Base INT8 ConvRot projection kernels. On dense MOSS SFT BF16, a separate Triton kernel computes SiTU from two tables of native BF16 activations. Compatible Z-Image BF16 blocks can fuse scale modulation, SwiGLU and gated residual updates.
+| Model | Workflow | API | Steps | CFG |
+|---|---|---|---:|---:|
+| FLUX.2 Klein 4B | [JSON](examples/universal-boost-ksampler-flux2-klein-4b.json) | [JSON](examples/universal-boost-ksampler-flux2-klein-4b-api.json) | 4 | 1 |
+| FLUX.3 Klein | [JSON](examples/universal-boost-ksampler-flux3-klein.json) | [JSON](examples/universal-boost-ksampler-flux3-klein-api.json) | 16 | 1 |
+| MOSS Image Base INT8 | [JSON](examples/universal-boost-ksampler-moss-image-base-int8.json) | [JSON](examples/universal-boost-ksampler-moss-image-base-int8-api.json) | 50 | 3 |
+| Krea 2 Genesis V2 | [JSON](examples/universal-boost-ksampler-krea2-genesis-v2.json) | [JSON](examples/universal-boost-ksampler-krea2-genesis-v2-api.json) | 8 | 1 |
 
-**Minimum for Anima Boost:** 64-bit Linux or Windows, CUDA PyTorch with a working NVIDIA driver, a bundled GPU architecture (SM 8.6, 8.9 or 12.0), and a compatible BF16 Anima model. Use ComfyUI **0.46.0 or newer** as the starting point. The published GPU tests ran on Linux with ComfyUI 0.46.0, PyTorch 2.14.0+cu130 and driver 620.70.06. Windows GPU execution is unverified. [Linux benchmark](docs/release-1.1.22.md)
+These four examples use 1024×1024 and Euler/simple with one shared prompt in KSampler. Use the RS sampler to assign character regions. Select your local model files in the loaders if their names differ.
 
-The switch is available on RTX 20–50. **Acceleration may be unavailable on your GPU, driver or workflow.** Anima includes CUDA kernels for SM 8.6, 8.9 and 12.0. The RTX 4070 Ti SUPER and RTX 5060 Ti were tested on hardware. SM 8.6 (RTX 30) is build-tested only. RTX 20 uses standard sampling. Check `generation_info` to see which stages ran or why the boost fell back.
+The Anima example uses Anima 2B at 768×768 with 10 steps, CFG 4, Euler and the `simple` scheduler. Select your local model, text encoder and VAE in their loaders if the names differ. For comparisons on existing workflows, keep your scheduler and warm up once before running both variants. The CPU and GPU can round noise levels (σ) differently when the model moves to the GPU.
 
-The Anima kernels fuse AdaLN and residual updates for compatible BF16 checkpoints with 28, 40 or 52 blocks of width 2048. Regional self-attention tries 3,072–6,144 image tokens on SM 8.6/8.9 and 1,849 or 2,204–6,144 on SM 12.0. Its first output for each tensor layout is checked against PyTorch efficient SDPA. Eligible Token LoRA workflows also fuse image Q/K/V, output and FFN projections and replay caption affinity using a CUDA Graph. Projection fusion supports 3,072–4,608 image tokens in multiples of 16, with up to two rank-32 additive LoRAs and one positive CFG row. `generation_info` records which kernels ran. Unsupported configurations, active image references or pose control, and dynamic Precision LoRA use the standard path.
+- **RS MultiCharacter Sampler or Progressive Sampler** — Turn on **Model Boost** on the sampler or in RS Workspace → Settings. The switch defaults to **Standard** and keeps the input name `anima_boost` for existing workflows.
+- **KSampler** — Connect **Load Checkpoint or Load Diffusion Model → RS Universal Model Boost → KSampler** through the `MODEL` ports. Existing **RS Model Boost** nodes use the same implementation. KSampler alone does not add RS character regions.
 
-On SM 12.0, the bundled Anima kernels also fuse Q/K projection with RMSNorm and RoPE, and FFN projection with GELU or the residual update. These kernels support 1,849, 2,809 and 4,096 image tokens with one or two CFG rows. Eligible regional text attention can skip empty K/V tiles. Each new path checks its first output against the existing implementation and falls back when the check fails.
+For a **Standard** comparison, feed the sampler the same `MODEL` without any upstream boost node and turn off the RS switch. The switch does not remove patches already applied to its input. Keep the seed, sampler, schedule, step count, conditioning and GPU fixed. To test bit identity, compare the latent bytes before VAE decoding.
 
-**Krea 2** speeds up RS regional sampling on NVIDIA SM 8.9 and 12.0 with compatible ComfyUI Krea 2 code. With BF16 activations it can reuse FP8 projection inputs and fuse RMSNorm, RoPE and pointwise operations. With FP16 activations and ComfyUI PyTorch SDPA it can reuse compact regional masks and use grouped K/V when the dense mask exceeds the existing 64 MiB cache limit. The first optimized result is checked against the standard path. Enable **Model Boost** and check `routing_audit.krea_boost` in `generation_info`. Active references, pose controls and unsupported hooks use the standard path. [FP16 requirements and benchmarks](docs/release-1.1.27.md) · [FP8 scaled benchmarks](docs/release-1.1.25.md)
+### GPU support
 
-**MOSS-Image** accelerates RS regional sampling with bundled attention and ConvRot projection kernels, plus fused residual updates from comfy-kitchen. The kernel path requires 64-bit Linux or Windows, an NVIDIA CUDA GPU with SM 8.9 or 12.0, CUDA-enabled PyTorch with ComfyUI's PyTorch SDPA, and MOSS Image INT8 ConvRot with BF16 activations. ComfyUI 0.46.0 and comfy-kitchen 0.2.41 are the verified baseline on Linux. Windows GPU execution is unverified. In RS Workspace, enable **Use RS regional layout** and **Model Boost**. Regular and progressive sampling use the available kernels after their first bitwise comparison. Existing compact-mask acceleration is available on other NVIDIA GPUs with hardware BF16 (SM 8.0+). Native layout and active references or pose controls use the standard path. Check `routing_audit.moss_boost` in `generation_info` for actual execution.
+**PyTorch regional cache** runs without GPU-specific instructions in the RS sampler. Model Boost selects it automatically on non-CUDA devices and ROCm. Anima reuses text masks. FLUX, MOSS and Krea 2 can reuse regional indices and attention plans. When a shared caption and the background select the same keys and values, RS can gather them once. Ordinary KSampler has no RS regions and gets no acceleration from this cache.
 
-Anima Boost reuses text K/V projections within a sampling run while the conditioning and projection weights match. RS records reuse in `generation_info` or the detailer's `region_report`.
+Your model and its PyTorch operations still need to support your device. Tests used small CPU tensors and full sampling on two NVIDIA GPUs. AMD and Apple GPUs remain untested. For diagnostics, set `RS_BOOST_TORCH_ONLY=1` before starting ComfyUI to skip specialized RS kernels. This takes precedence over `RS_BOOST_PORTABLE=1`. In `routing_audit.universal_boost`, `torch_regions` indicates activation. The reuse counters are `mask_hits`, `partition_hits`, `joint_plan_hits` and `background_kv_hits`.
 
-For standard `KSampler`, connect `Load Diffusion Model → RS Anima Boost → KSampler` through the `MODEL` ports. The node enables fused AdaLN and residual updates along with text K/V reuse.
+The bundled **Anima, MOSS and Krea 2** kernels require 64-bit Linux or Windows, CUDA-enabled PyTorch and an NVIDIA GPU with hardware BF16 (SM 8.0 or newer). RS selects a kernel for each operation. The bundled kernels need no separate Triton or CUDA Toolkit installation.
 
-**RS MultiCharacter Detailer** has its own `anima_boost` switch, also available in RS Workspace Settings under Detailer. It accelerates AdaLN and residual updates during masked crop sampling. Each crop's `region_report` records whether a kernel ran. Crops with dynamic Precision LoRA use the standard path.
+| GPU compute capability | Default kernel selection |
+|---|---|
+| SM 8.9 and 12.0 | Precompiled kernels (`cubin`) tuned for the GPU. Some operations are exclusive to SM 12.0. |
+| SM 8.6 | Anima uses existing cubins for AdaLN, basic self-attention and projections. Staged self-attention, masked text attention, MOSS and Krea 2 use PTX where available. |
+| Other SM 8.0+ GPUs | The NVIDIA driver compiles the bundled PTX at runtime for supported operations. |
+
+The portable bundle requires a driver that understands **PTX 8.7**. If the driver cannot compile a kernel or a bitwise check fails, RS can try another compatible kernel or use the standard operation. The first run can take longer while the driver compiles kernels and RS checks the results. For internal development and diagnostics only, setting `RS_BOOST_PORTABLE=1` before starting ComfyUI selects the PTX path even on GPUs with tuned kernels. Leave it unset for normal use.
+
+**Hardware tested** on Linux includes the RTX 4070 Ti SUPER and RTX 5060 Ti only. Other GPUs and Windows GPU execution remain unverified. The [published Anima benchmark](docs/release-1.1.22.md) used ComfyUI 0.46.0, PyTorch 2.14.0+cu130 and driver 620.70.06. Speed depends on the GPU, driver and workflow.
+
+### Shared optimizations
+
+Within one sampling call, RS can reuse regional masks and temporary buffers. Compatible cross-attention layers can also reuse text K/V projections when both the conditioning and the projection weights match. RS skips reuse when it cannot verify the weights or lacks free VRAM. Control inputs, hooks and custom model wrappers can disable individual paths.
+
+RS regional sampling on FLUX, MOSS and Krea 2 reuses indices and masks across compatible blocks. On compatible CUDA devices, RS gathers the regional Q/K/V rows and scales V in a single launch. It tries Triton first, then a separate driver-compiled PTX kernel if Triton is unavailable. RS checks the first result for each layout and backend byte for byte against PyTorch and uses native operations on mismatch or insufficient memory. In `routing_audit.universal_boost`, `joint_gathers` counts successful fused calls and `joint_gathers_ptx` counts the PTX subset. Ordinary KSampler does not perform this regional operation.
+
+The shared K/V cache requires at least 1,024 tokens. It shares a 192 MiB budget with masks, buffers and graph estimates for the current sample. Anima has its own cache. When the shared boost is active and at least 8 GiB of RAM is available, Anima SnapRef retains one verified adapter (up to 768 MiB) on the CPU for later requests. Reference images and GPU reference data are released after each request.
+
+On **SD 1.5 and SDXL**, RS can capture repeated regional cross-attention in a CUDA Graph. It checks the first replay against the original output bit for bit. Each replay uses the current Q/K/V and schedule values. If capture or validation fails, RS keeps the original routing.
+
+The shared GEGLU and SwiGLU kernels target NVIDIA SM 8.0+ with FP16 or BF16 activations. They keep the original projections, combine the activation and multiplication, and check the first result for each layout against PyTorch. Small tensors and unmatched implementations use their original operations. Bundled kernels need no separate Triton or CUDA Toolkit installation or ComfyUI startup flag.
+
+In the RS sampler’s `generation_info`, open `routing_audit`. Under `universal_boost`, `mask_hits`, `buffer_hits`, `text_kv_hits` and `graph_replays` count actual reuse. A skip or fallback count alone does not indicate reuse. Check `generic_gate_calls` for fused operations and position reuse, and `anima_boost`, `krea_boost` or `moss_boost` for the corresponding model.
+
+### Model-specific paths
+
+Compatible **FLUX** blocks can reuse unchanged rotary position embeddings. With Triton available, RS can fuse the gated residual in FLUX.2 while retaining the intermediate FP16 or BF16 rounding. **Z-Image BF16** can use fused scale modulation, SwiGLU and gated residual updates. Standard KSampler can use **MOSS Image Base INT8 ConvRot** projection kernels. On dense MOSS SFT BF16, a Triton kernel computes SiTU from two tables of native BF16 activations.
+
+**FLUX.3 Klein INT8 ConvRot** can quantize a shared QKV and MLP input once per block. Both projections keep their own matrix multiplication. This path checks the ComfyUI and comfy-kitchen implementations and the first output bytes for a given token count. It requires BF16, batch size one, 1,024–16,384 tokens and CUDA CUTLASS. Incompatible hooks, weight transforms and dynamic weight offloading keep the original projections.
+
+**Anima** can fuse AdaLN and residual updates for compatible BF16 checkpoints with 28, 40 or 52 blocks of width 2048. Start with ComfyUI **0.46.0 or newer**. RS tries regional self-attention for 1,536–16,384 image tokens and checks the first output for each tensor layout against PyTorch efficient SDPA. Partial 128-key tiles pad only the bias rows. In this range the standard BF16 FFN can fuse its first projection with GELU for token counts divisible by 16 after a bitwise check. Masked regional text attention over 1,024 tokens can skip matrix products for empty K/V tiles.
+
+Eligible **Anima Token LoRA** workflows also fuse image Q/K/V, output and FFN projections and replay caption affinity using a CUDA Graph. Projection fusion supports 3,072–4,608 image tokens in multiples of 16, with up to two rank-32 additive LoRAs and one positive CFG row. `generation_info` records which kernels ran. Reference Frame, Role Ref KV, pose control and Precision LoRA on a dynamic model disable the Anima-specific kernels.
+
+**Anima SnapRef is an exception.** With **Model Boost** enabled on the RS sampler, SnapRef keeps its per-character reference attention. Eligible generation blocks can still use Anima kernels, and negative CFG rows can use regional self-attention. RS can reuse reference masks and omit multiplication by exactly 1 for BF16 SnapRef LoRA outputs. Token LoRA projection fusion stays off with SnapRef.
+
+**Anima on SM 12.0** has additional tuned kernels for Q/K projection with RMSNorm and RoPE, FFN projection with GELU or the residual update, and unmasked 512-token text attention. Fixed-size projection kernels cover 1,849, 2,809 and 4,096 image tokens with one or two CFG rows. At other sizes from 1,849 to 16,384 image tokens, the FFN kernel uses the current token count and handles partial tiles. `RS Universal Model Boost` selects it automatically for eligible BF16 Anima in standard KSampler. These SM 12.0 specializations are unavailable in portable mode.
+
+**Krea 2** requires compatible ComfyUI Krea 2 code. With BF16 activations it can reuse FP8 projection inputs and fuse RMSNorm, RoPE and pointwise operations. With FP16 activations and ComfyUI PyTorch SDPA it can reuse compact regional masks and use grouped K/V when the dense mask exceeds the existing 64 MiB cache limit. The first optimized result is checked against the standard path. Enable **Model Boost** and check `routing_audit.krea_boost` in `generation_info`. Active references, pose controls and unsupported hooks use the standard path. [FP16 requirements and benchmarks](docs/release-1.1.27.md) · [FP8 scaled benchmarks](docs/release-1.1.25.md)
+
+**MOSS-Image** uses bundled masked attention and ConvRot projection kernels for RS regional sampling, plus fused residual updates from comfy-kitchen. The tuned unmasked attention kernel is exclusive to SM 12.0. For MOSS Image INT8 ConvRot, use BF16 activations and ComfyUI's PyTorch SDPA. ComfyUI 0.46.0 and comfy-kitchen 0.2.41 are the verified baseline on Linux. In RS Workspace, enable **Use RS regional layout** and **Model Boost**. Regular and progressive sampling use the available kernels after their first bitwise comparison. Compact masks can still work if a kernel is unavailable. Active references and pose controls disable the regional MOSS kernels. Native layout can use compatible ConvRot projection kernels. Check `routing_audit.moss_boost` in `generation_info` for actual execution.
+
+Anima Boost reuses text K/V projections within a sampling run while the conditioning and projection weights match. When the full projections exceed the existing memory budget, RS can store one copy of the padding and reuse each projection only after verifying that the restored bits match the original. Compact entries share a 384 MiB limit within that budget, excluding temporary buffers. When caching raw keys with an inference-mode RMSNorm scale, RS reapplies the current scale to the packed keys and checks the first restored result against dense normalization. RS records reuse in `generation_info` or the detailer's `region_report`.
+
+For Anima alone, the existing `RS Anima Boost` node also enables fused AdaLN and residual updates along with text K/V reuse in KSampler. Use one boost node per branch.
+
+**RS MultiCharacter Detailer** has its own `anima_boost` switch. In RS Workspace, the Anima 2B profile exposes this switch under Settings → Detailer. It accelerates AdaLN and residual updates during masked crop sampling. Each crop's `region_report` records whether a kernel ran. Crops with dynamic Precision LoRA use the standard path.
 
 ## Placement, masks and local detailing
 

@@ -4,7 +4,7 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.30 Hangeul](docs/release-1.1.30.md)** では Anima 2B・2.9B 向けの **SnapRef v2s PRE1** に対応します。1 枚のスタイル画像をキャンバス全体に適用し、番号別のキャラクター参照と組み合わせられます。 [設定と使い方](docs/image-reference.md#snapref-v2s-pre1-style-and-mix)
+**[1.1.31 Hangeul](docs/release-1.1.31.md)** では KSampler 用の **RS Universal Model Boost** と RS サンプラー用の領域キャッシュを追加しました。Anima では [SnapRef v3](docs/image-reference.md#snapref-v3) の2人モードとアダプターの自動ダウンロードを利用できます。
 
 ## ワークフローのダウンロード
 
@@ -118,17 +118,21 @@ Krea 2・MOSSの領域生成は実験的対応です。MOSSは通常のComfyUI C
 
 **T-LoRA・GLoKr・その他の独自テンソル・レイヤー形状を変更するパッチは、このアダプター経路の対応範囲外です。** モデル・CLIPの制限と数値検証は[形式ガイド](docs/adapter-formats.md)を参照してください。[LoRA設定](docs/regional-lora.md) · [モード比較](docs/shared-lora-experiment.md) · [人物LoRAの検証組み合わせ](docs/character-lora-matrix-20261021.md)
 
-## Anima Boost
+## モデル高速化
 
 Blackwell 向け FlashAttention 2 カーネルパッチの記事をきっかけに、RS でも出力をビット単位で維持しながら生成を高速化できるか検証しました。元記事の筆者に感謝します。 [元記事](https://arca.live/b/hypernetworks/190995511)
 
-RS MultiCharacter Sampler または Progressive Sampler の `anima_boost` をオンにします。RS Workspace の生成設定からも変更できます。既定値はオフです。RS には NVIDIA SM 8.6・8.9・12.0 向けのコンパイル済みカーネルが含まれています。CUDA が動作する ComfyUI に RS を導入し、スイッチをオンにするだけで使えます。Triton や CUDA Toolkit の追加インストール、ComfyUI の起動フラグは不要です。 GPU、ドライバー、ワークフローによっては高速化が使えない場合があります。その場合は通常のサンプリングで生成します。RTX 30（SM 8.6）はビルドのみ確認済みです。RTX 20 は通常のサンプリングを使います。
+RS MultiCharacter Sampler または Progressive Sampler の **モデル高速化**（`anima_boost`）をオンにします。RS Workspace の生成設定からも変更できます。既定値はオフです。標準の `KSampler` では、`Load Diffusion Model → RS 汎用モデル高速化 → KSampler` の順に `MODEL` を接続します。
 
-**Anima 高速化の必要条件**は 64 ビットの Linux または Windows、動作する NVIDIA ドライバーと CUDA 対応 PyTorch、SM 8.6・8.9・12.0 の GPU、対応する BF16 Anima です。GPU の性能は Linux 上の ComfyUI 0.46.0 で実測しました。Windows での GPU 動作は未検証です。[Linux での測定結果](docs/release-1.1.22.md)
+**PyTorch 領域キャッシュ**は GPU 固有の命令を使いません。CUDA 以外のデバイスや ROCm では、モデル高速化を有効にすると RS サンプラーが自動でこの経路を選びます。Anima のテキストマスクや FLUX・MOSS・Krea 2 の領域インデックスなどを再利用できます。通常の KSampler には適用されません。モデルと PyTorch のデバイス対応が必要です。CPU の小さなテンソルと NVIDIA GPU 2 台で検証しました。AMD と Apple の GPU は未検証です。診断用に `RS_BOOST_TORCH_ONLY=1` を設定すると RS 専用カーネルを無効にできます。
 
-BF16 Anima 2B の AdaLN と条件を満たす領域セルフアテンションを高速化します。対応する Token LoRA では、画像の Q/K/V・出力投影と FFN の投影を融合し、キャプションのスコアを CUDA Graph で計算します。投影の融合は正の CFG 行 1 つと最大 2 つのランク 32 加算 LoRA に対応します。実際に使われたカーネルは `generation_info` に記録されます。対応条件を満たさない場合は通常の処理を使います。
+**NVIDIA 向けの共通カーネル**には、64 ビット版の Linux または Windows、CUDA 対応の PyTorch、BF16 をハードウェアで処理できる NVIDIA GPU（SM 8.0 以上）が必要です。RS は GPU 向けに最適化したコンパイル済みカーネルを優先します。該当するものがない場合、PTX 8.7 対応のドライバーが同梱の PTX を実行時にコンパイルします。Triton や CUDA Toolkit の追加インストールは不要です。
 
-テキスト条件と投影の重みが同じ間は、1 回のサンプリング内でテキスト K/V 投影を再利用します。標準 `KSampler` で AdaLN の高速化と K/V の再利用を使うには、`Load Diffusion Model → RS Anima Boost → KSampler` の順に `MODEL` を接続します。
+カーネルが使えない場合やビット単位の比較で差が出た場合は、その演算だけ通常の処理に戻ります。実機での検証は Linux 上の RTX 4070 Ti SUPER と RTX 5060 Ti に限られます。[Anima の Linux 測定結果](docs/release-1.1.22.md)
+
+BF16 Anima 2B では AdaLN を高速化し、画像トークン数が 1,536～16,384 の場合に領域セルフアテンションの高速化を試みます。対応する Token LoRA では、画像の Q/K/V・出力投影と FFN の投影を融合し、キャプションのスコアを CUDA Graph で計算します。投影の融合は正の CFG 行 1 つと最大 2 つのランク 32 加算 LoRA に対応します。実際に使われたカーネルは `generation_info` に記録されます。
+
+テキスト条件と投影の重みが同じ間は、1 回のサンプリング内でテキスト K/V 投影を再利用します。
 
 ## 配置・マスク・部分補正
 

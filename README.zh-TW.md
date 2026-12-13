@@ -4,7 +4,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [詳細文件](docs/README.md) · [更新記錄](CHANGELOG.md) · [釋出版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
-**[1.1.30 Hangeul](docs/release-1.1.30.md)** 支援 Anima 2B 與 2.9B 的 **SnapRef v2s PRE1**。一張畫風參考圖可套用至整張畫布，也可搭配各編號的角色參考圖使用。[設定與用法](docs/image-reference.md#snapref-v2s-pre1-style-and-mix)
+**[1.1.31 Hangeul](docs/release-1.1.31.md)** 為 KSampler 新增 **RS Universal Model Boost**，並為 RS 取樣器加入區域快取。Anima 支援 [SnapRef v3](docs/image-reference.md#snapref-v3) 雙人模式及自動下載配接器。
 
 ## 下載工作流
 
@@ -120,17 +120,21 @@ Krea 2 和 MOSS 的區域支援為實驗性。MOSS 使用 ComfyUI 普通 CFG，�
 
 **T-LoRA、GLoKr、其他自訂張量及改變形狀的補丁不在此介面卡路徑的支援範圍內。** 模型/CLIP 限制和數值檢查見[介面卡格式指南](docs/adapter-formats.md)。另見 [LoRA 配置](docs/regional-lora.md)、[模式比較](docs/shared-lora-experiment.md)和[角色 LoRA 測試矩陣](docs/character-lora-matrix-20261021.md)。
 
-## Anima 加速
+## 模型加速
 
 受到 Blackwell FlashAttention 2 核心修補文章啟發，我們測試了 RS 能否在輸出逐位一致的情況下縮短生成時間。感謝原文作者。 [原文](https://arca.live/b/hypernetworks/190995511)
 
-在 RS MultiCharacter Sampler 或 Progressive Sampler 中啟用 `anima_boost`，也可在 RS Workspace 的生成設定中開啟。預設關閉。RS 內建 NVIDIA SM 8.6、8.9、12.0 的預先編譯核心。在 CUDA 可用的 ComfyUI 中安裝 RS 後，開啟開關即可使用。無須另外安裝 Triton 或 CUDA Toolkit，也無須設定 ComfyUI 啟動參數。 加速功能取決於 GPU、驅動程式和工作流程。無法加速時會使用標準取樣生成。RTX 30（SM 8.6）僅驗證了編譯。RTX 20 使用標準取樣。
+在 RS MultiCharacter Sampler 或 Progressive Sampler 中啟用**模型加速**（`anima_boost`），也可在 RS Workspace 的生成設定中開啟。預設關閉。使用標準 `KSampler` 時，透過 `MODEL` 連接埠依序連接 `Load Diffusion Model → RS 通用模型加速 → KSampler`。
 
-**Anima 加速條件**為 64 位元 Linux 或 Windows、可用的 NVIDIA 驅動與 CUDA 版 PyTorch、SM 8.6/8.9/12.0 的 GPU，以及相容的 BF16 Anima。GPU 效能在 Linux 上使用 ComfyUI 0.46.0 實測。Windows 上的 GPU 執行尚未驗證。[Linux 測速](docs/release-1.1.22.md)
+**PyTorch 區域快取**無須特定 GPU 指令。在非 CUDA 裝置或 ROCm 上開啟模型加速時，RS 取樣器會自動選擇這條路徑。它可重用 Anima 的文字遮罩以及 FLUX、MOSS、Krea 2 的區域索引等資料。一般 KSampler 不使用此快取。模型和 PyTorch 仍須支援使用的裝置。已在 CPU 小張量和兩張 NVIDIA 顯示卡上測試，尚未實測 AMD 和 Apple GPU。偵錯時可設定 `RS_BOOST_TORCH_ONLY=1` 略過 RS 專用核心。
 
-可加速 BF16 Anima 2B 的 AdaLN 和符合條件的區域自注意力。符合條件的 Token LoRA 也會融合圖像 Q/K/V、輸出投影與 FFN 投影，並透過 CUDA Graph 計算提示詞分數。投影融合支援一個正向 CFG 列及最多兩個秩為 32 的加性 LoRA。`generation_info` 會記錄實際執行的核心。未滿足加速條件時使用一般路徑。
+**NVIDIA 通用核心**需要 64 位元 Linux 或 Windows、CUDA 版 PyTorch 和原生支援 BF16 的 NVIDIA GPU（SM 8.0 以上）。RS 優先使用針對目前 GPU 最佳化的預先編譯核心。若沒有相符的核心，支援 PTX 8.7 的驅動程式可即時編譯內建的 PTX。無須另裝 Triton 或 CUDA Toolkit。
 
-同一次採樣中，文字條件和投影權重相同時會重用文字 K/V 投影。若要在標準 `KSampler` 中使用 AdaLN 加速和 K/V 重用，請透過 `MODEL` 連接埠依序連接 `Load Diffusion Model → RS Anima Boost → KSampler`。
+核心無法使用或未通過逐位元一致性檢查時，只有該項運算會改用原本的處理方式。實機測試僅涵蓋 Linux 上的 RTX 4070 Ti SUPER 和 RTX 5060 Ti。[Anima 在 Linux 上的測速結果](docs/release-1.1.22.md)
+
+使用 BF16 Anima 2B 時，RS 可加速 AdaLN，並在影像 token 數為 1,536–16,384 時嘗試加速區域自注意力。符合條件的 Token LoRA 也會融合圖像 Q/K/V、輸出投影與 FFN 投影，並透過 CUDA Graph 計算提示詞分數。投影融合支援一個正向 CFG 列及最多兩個秩為 32 的加性 LoRA。`generation_info` 會記錄實際執行的核心。
+
+同一次採樣中，文字條件和投影權重相同時會重用文字 K/V 投影。
 
 ## 佈局、遮罩與區域性修復
 

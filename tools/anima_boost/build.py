@@ -19,7 +19,7 @@ from triton.compiler import ASTSource
 from triton.experimental.gluon._runtime import GluonASTSource
 
 from attention import _MMA16, _async_attention, _masked_attention, _reduction, _split_mma
-from blackwell_projection import gemm, norm_projection
+from blackwell_projection import gemm, norm_projection, runtime_ffn
 from blackwell_text import check_text_tiles, cross_zero_tiles, flash_pad, flash_reduction
 from projection import _project
 
@@ -81,6 +81,9 @@ def compile_triton(fn, target, signature, constants, *, aligned=(), warps, stage
     source_type = GluonASTSource if fn.is_gluon() else ASTSource
     source = source_type(fn, sig, constants, attrs)
     options = dict(num_warps=warps, num_stages=stages, enable_fp_fusion=False)
+    portable = target.arch == 80
+    if portable:
+        options["ptx_version"] = 87
     kernel = triton.compile(source, target=target, options=options)
 
     if fn in (_masked_attention, cross_zero_tiles) and target.arch == 120:
@@ -105,37 +108,37 @@ def compile_triton(fn, target, signature, constants, *, aligned=(), warps, stage
             raise RuntimeError(f"Unsupported BF16 tensor maps for {fn.__name__}")
         launch["tensor_maps"] = [dict(tile=desc["block_size"], swizzle=desc["swizzle"])
                                  for desc in metadata.tensordesc_meta]
-    return kernel.asm["cubin"], launch
+    return (kernel.asm["ptx"].encode() if portable else kernel.asm["cubin"]), launch
 
 
 def attention_kernels(target):
     variants = ("full", "tail")
-    if target.arch == 89:
-        variants = ("staged", *variants)
+    if target.arch in (80, 89):
+        variants = ("staged-padded", *variants)
     elif target.arch == 120:
-        variants += ("blackwell-full", "blackwell-tail")
+        variants += ("blackwell-full", "blackwell-padded-tail")
     warps = 8 if target.arch == 89 else 4
     common = dict(H=16, SCALE=1 / math.sqrt(128))
     bases = tuple((16 << index, 0) for index in range(warps.bit_length() - 1))
     constraints = ",".join(["=f"] * 32 + ["f"] * 64)
     sig = ("*bf16", "*bf16", "*bf16", "*i32", "*bf16", "*bf16") + ("i32",) * 11
     for variant in variants:
-        if variant == "staged":
+        if variant == "staged-padded":
             constants = dict(**common, QM=16 * warps, NW=warps, ASM=_reduction(interleaved=True),
                              CONSTRAINTS=constraints, WARP_BASES=bases)
-            aligned = [(name, 16) for name in ("K", "V")]
-            aligned += [(name, 8) for name in ("KB", "KH", "KS", "VB", "VH", "VS")]
+            aligned = [(name, 16) for name in ("Q", "K", "V", "Priors", "O")]
+            aligned += [(name, 8) for name in ("QB", "QH", "QS", "KB", "KH", "KS", "VB", "VH", "VS", "PS")]
             fn = _async_attention
         else:
             split = variant.startswith("blackwell-")
             full = variant.endswith("full")
             constants = dict(**common, WARPS=warps, FULL_TILE=full, WARP_BASES=bases,
-                             REDUCTION=_reduction(interleaved=split and full), CONSTRAINTS=constraints,
+                             REDUCTION=_reduction(interleaved=split), CONSTRAINTS=constraints,
                              SPLIT_OPERANDS=split)
             aligned = []
             if split:
-                aligned = [(name, 16) for name in ("Q", "K", "V", "Priors")]
-                aligned += [(name, 8) for name in ("QB", "QH", "QS", "KB", "KH", "KS", "VB", "VH", "VS")]
+                aligned = [(name, 16) for name in ("Q", "K", "V", "Priors", "Out")]
+                aligned += [(name, 8) for name in ("QB", "QH", "QS", "KB", "KH", "KS", "VB", "VH", "VS", "PS")]
             fn = _masked_attention
         yield f"attention-{variant}", compile_triton(
             fn, target, sig, constants, aligned=aligned, warps=warps, stages=1,
@@ -164,17 +167,19 @@ def projection_kernels(target):
                 )
 
 
-def blackwell_kernels(target):
-    if target.arch != 120:
+def text_kernels(target):
+    if target.arch not in (80, 89, 120):
         return
     warps = 4
-    for parts in (16, 32):
+    for parts in ((16, 32) if target.arch == 120 else (32,)):
         yield f"text-tile-flags-{parts}", compile_triton(
             check_text_tiles, target, ("*bf16", "*bf16", "*i32", "i32", "i32"),
             dict(PARTS=parts), aligned=(("K", 16), ("V", 16), ("KS", 8), ("VS", 8)),
             warps=warps, stages=1,
         )
     for name, fn in (("text-attention-masked", cross_zero_tiles), ("text-attention-flash", flash_pad)):
+        if fn is flash_pad and target.arch != 120:
+            continue
         lengths = 32 if fn is cross_zero_tiles else 16
         constants = dict(WARPS=warps, CONSTRAINTS=",".join(["=f"] * lengths + ["f"] * (lengths * 2)))
         if fn is cross_zero_tiles:
@@ -188,6 +193,11 @@ def blackwell_kernels(target):
         aligned = [(arg, 16) for arg in pointers] + [(arg, 8) for arg in ("QS", "KS", "VS")]
         yield name, compile_triton(fn, target, signature, constants, aligned=aligned, warps=warps, stages=1)
 
+
+def blackwell_kernels(target):
+    if target.arch != 120:
+        return
+    warps = 4
     for batch in (1, 2):
         for tokens in (1849, 2809, 4096):
             rows = batch * tokens
@@ -209,6 +219,18 @@ def blackwell_kernels(target):
             )
 
 
+def blackwell_runtime_ffn_kernels(target):
+    if target.arch != 120:
+        return
+    for epilogue, n, k, tm in ((1, 8192, 2048, 64), (2, 2048, 8192, 128)):
+        sig = (f"tensordesc<bf16[{tm},64]>", "tensordesc<bf16[64,64]>") + ("*bf16",) * 4 + ("i32",)
+        constants = dict(N=n, K=k, TM=tm, TN=64, TK=64, GROUP=8, EPILOGUE=epilogue, STAGES=3)
+        aligned = tuple((arg, 16) for arg in ("Y", "Gelu", "Residual", "Gate"))
+        yield f"tma-ffn-runtime-{epilogue}", compile_triton(
+            runtime_ffn, target, sig, constants, aligned=aligned, warps=4, stages=3,
+        )
+
+
 def main():
     if triton.__version__ != "3.8.0" or torch.version.cuda != "13.0":
         raise RuntimeError("Use Triton 3.8.0 and CUDA 13.0 to build the reference kernels")
@@ -222,7 +244,8 @@ def main():
                 target = GPUTarget("cuda", arch, 32)
                 kernels = manifest[str(arch)] = {}
                 bundle.writestr(f"{arch}/adaln.cubin", compile_adaln(arch))
-                for build in (attention_kernels, projection_kernels, blackwell_kernels):
+                for build in (attention_kernels, projection_kernels, text_kernels,
+                              blackwell_kernels, blackwell_runtime_ffn_kernels):
                     for name, (cubin, metadata) in build(target):
                         bundle.writestr(f"{arch}/{name}.cubin", cubin)
                         kernels[name] = metadata

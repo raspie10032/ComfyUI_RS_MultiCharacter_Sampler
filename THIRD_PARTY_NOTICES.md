@@ -101,6 +101,20 @@ The pinned v2s PRE1 weights are downloaded separately from
 [the upstream model repository](https://huggingface.co/0ppxnhximxr/snapref-v2s/tree/90e62257e732583d7cd6bde2b3eb7fad716cf9c9)
 under the [CircleStone Labs Non-Commercial License v1.2](https://huggingface.co/0ppxnhximxr/snapref-v2s/blob/90e62257e732583d7cd6bde2b3eb7fad716cf9c9/LICENSE.md).
 
+## SnapRef v3
+
+RS follows the two-character modes, reference and target branches, and FP8
+weight decoding in [ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)
+([v3 source snapshot](https://huggingface.co/0ppxnhximxr/snapref-v3/tree/b5afbafe78da7fe16aeb90deeba467005919811a/comfyui/snapref),
+Apache-2.0, text in `ANIMA-REF-ADAPTER-LICENSE`). The RS integration keeps
+numbered regional attention and a shared canvas style. [Release post](https://arca.live/b/aiart/191999971)
+
+The separately downloaded [BF16 and FP8 weights](https://huggingface.co/0ppxnhximxr/snapref-v3/tree/b5afbafe78da7fe16aeb90deeba467005919811a)
+derive from Anima base v1.0 and use the
+[CircleStone Labs Non-Commercial License v1.2](https://huggingface.co/0ppxnhximxr/snapref-v3/blob/b5afbafe78da7fe16aeb90deeba467005919811a/LICENSE.md).
+See the [upstream notice](https://huggingface.co/0ppxnhximxr/snapref-v3/blob/b5afbafe78da7fe16aeb90deeba467005919811a/NOTICE.txt)
+for attribution, derivative model terms and disclaimers.
+
 ## Character LoRA token routing
 
 **Larve_X** shared attention-based dynamic token routing for character LoRAs in
@@ -183,6 +197,17 @@ The library conversion helper reads positional samples from
 `8e659f1f1995715621ac3f50d9c34d55faf5296d`. Converted samples and original data
 remain in a user-selected local directory, outside this repository and package.
 
+## Portable CUDA kernels
+
+The package includes `portable_boost_kernels.zip` with PTX 8.7 images and
+launch metadata for selected Anima, MOSS and Krea 2 operations.
+[`tools/build_portable.py`](tools/build_portable.py) builds these images
+from the kernel sources credited below using NVIDIA nvcc and Triton.
+The NVIDIA driver compiles the PTX for the current GPU at runtime.
+The regional Q/K/V gather for FLUX, MOSS and Krea 2 uses separate RS
+implementations in `joint_gather_cuda.py` (Triton) and `joint_gather_ptx.py`
+(driver-compiled PTX).
+
 ## Anima Boost
 
 The Blackwell FlashAttention 2 kernel patch inspired the investigation into
@@ -192,7 +217,7 @@ their work. [Original post](https://arca.live/b/hypernetworks/190995511)
 The RS block and attention wrappers follow ComfyUI's Predict2 execution order.
 The ComfyUI source credits NVIDIA Cosmos Predict2. [ComfyUI Predict2](https://github.com/Comfy-Org/ComfyUI/blob/a277b5bf213e8a44fa34817b7770b54f86ef4cea/comfy/ldm/cosmos/predict2.py)
 
-The packaged CUDA images are compiled from the RS kernel sources in
+The GPU-specific cubins are compiled from the RS kernel sources in
 `tools/anima_boost/` using NVIDIA NVRTC and Triton at build time.
 
 ## MOSS Boost CUDA kernels

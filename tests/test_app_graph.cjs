@@ -19,13 +19,15 @@ function createNode(type) {
   });
   if(type==='RSUnifiedCameraControl') values.camera_mode='merged_lora_only';
   if(['RSMultiCharacterSampler','RSMultiCharacterProgressiveSampler','RSMultiCharacterDetailer'].includes(type)) values.anima_boost=false;
+  if(['RSMultiCharacterSampler','RSMultiCharacterProgressiveSampler'].includes(type)) Object.assign(values,{snapref_adapter:'auto',snapref_two_characters:false});
   if(type==='RSMultiCharacterLoRA') values.lora_application_mode='precision';
   if(type==='RSMultiCharacterReference') Object.assign(values,{anima_method:'reference_frame',moss_method:'native_edit',moss_fidelity:1,enabled:true,strength:1});
   if(type==='RSAnimaSnapRefStyle') Object.assign(values,{enabled:true,strength:.8});
   for(let i=1;i<=10;i++) Object.assign(values,{['character'+i+'_kind']:'character',['character'+i+'_enable']:true,['character'+i+'_lora']:'None',['character'+i+'_lora_strength']:1});
   const inputs=['building_pipe','base_prompt','model','clip','vae','images','image','scene_json','model_patch','character_pipe','detectors','tagger',...Array.from({length:10},(_,i)=>'character'+(i+1))];
   if(type==='RSMultiCharacterReference') inputs.push('pose_image','reference_mask');
-  return {type,widgets:Object.entries(values).map(([name,value])=>({name,value,options:{values:name==='name'?['anima_3dpose_6200.safetensors']:undefined}})),
+  const options={name:['anima_3dpose_6200.safetensors'],snapref_adapter:['auto','v3','v3_fp8']};
+  return {type,widgets:Object.entries(values).map(([name,value])=>({name,value,options:{values:options[name]}})),
     inputs:inputs.map(name=>({name,link:null})),outputs:(type==='RSUnifiedCameraControl'
       ? ['building_pipe','prompt','camera_prompt','model']
       : ['result','pose_image','scene_json','character_pipe']).map(name=>({name})),
@@ -222,4 +224,66 @@ cameraPanelNode.widgets[0].value = 'prompt_only'; cameraPanelNode.widgets[2].hid
 const promptPanel = {editors:[]}; panelContext.controls(cameraPanelNode, promptPanel);
 assert(promptPanel.names.includes('azimuth') && !promptPanel.names.includes('lora_strength'));
 assert.deepEqual(promptPanel.editors,['rs_camera_editor']);
+
+// Exercise the actual Workspace controls and inspect what the sampler receives.
+const controls = [], snapPanel = {
+  app:{graph,registerExtension(){}},widget,setValue,workspaceText:context.workspaceText,owner:w,
+  document:{createElement(tag) {
+    const element = {tag,children:[],dataset:{},append(child){this.children.push(child);},
+      setAttribute(){},addEventListener(key,callback){this[key]=callback;}};
+    controls.push(element); return element;
+  }},
+};
+vm.runInNewContext(workspacePanel + '\nworkspace = owner; this.draw = snapRefControls;',snapPanel);
+function snapControls() {
+  controls.length = 0; snapPanel.draw();
+  return Object.fromEntries(controls.filter(c=>c.dataset.widget).map(c=>[c.dataset.widget,c]));
+}
+const samplerInputs = () => closure()[w.sample().id].inputs;
+w.state.masks=false; w.state.snaprefStyle=true; w.state.refs={}; w.route();
+const styleOnly = snapControls();
+assert.deepEqual(styleOnly.snapref_adapter.children.map(o=>o.value),['auto','v3','v3_fp8']);
+assert.equal(styleOnly.snapref_two_characters,undefined);
+styleOnly.snapref_adapter.value='v3'; styleOnly.snapref_adapter.change();
+setValue(w.sample(),'snapref_two_characters',true); w.route();
+assert.equal(samplerInputs().snapref_adapter,'v3','Style can use v3 without a character picture');
+assert.equal(samplerInputs().snapref_two_characters,false,'Style ignores stale two-character settings');
+w.state.refs={1:true}; setValue(characterPrompt,'character_count',3); w.route();
+const oneRef=snapControls();
+assert.ok(controls.some(c=>c.textContent?.includes('2girls')));
+oneRef.snapref_adapter.value='auto'; oneRef.snapref_adapter.change();
+oneRef.snapref_two_characters.checked=true; oneRef.snapref_two_characters.change(); w.route();
+assert.equal(samplerInputs().snapref_adapter,'auto');
+assert.equal(samplerInputs().snapref_two_characters,true,'one reference and extra prompt-only slots are allowed');
+w.state.refs[2]=true; setValue(w.node('ref2'),'anima_method','snapref'); w.route();
+assert.equal(samplerInputs().snapref_two_characters,true,'Mix excludes the shared style from the reference count');
+assert.ok(closure()[sharedStyle.id]);
+setValue(w.sample(),'snapref_adapter','v3_fp8'); w.switchSampler(true);
+assert.equal(samplerInputs().snapref_adapter,'v3_fp8');
+assert.equal(snapControls().snapref_two_characters.checked,true);
+w.switchSampler(false); w.select(moss);
+assert.deepEqual(snapControls(),{});
+assert.equal(samplerInputs().snapref_adapter,'auto');
+assert.equal(samplerInputs().snapref_two_characters,false);
+w.select(model('anima29','anima_points',null));
+assert.equal(snapControls().snapref_two_characters.checked,false);
+assert.equal(samplerInputs().snapref_adapter,'auto');
+w.select(anima);
+assert.equal(samplerInputs().snapref_adapter,'v3_fp8');
+assert.equal(samplerInputs().snapref_two_characters,true,'returning to Anima restores its choices');
+w.state.refs[3]=true; w.route();
+setValue(w.node('ref3'),'anima_method','snapref'); setValue(w.sample(),'snapref_two_characters',true); w.route();
+assert.equal(snapControls().snapref_two_characters,undefined);
+assert.ok(controls.some(c=>c.textContent?.includes('3 active character images')));
+assert.equal(samplerInputs().snapref_two_characters,false);
+assert.equal(samplerInputs().snapref_adapter,'v3_fp8','large scenes can still use the v3 adapter');
+for (const [node,name,off,on] of [[w.node('ref3'),'strength',0,1],[w.node('ref3'),'enabled',false,true],
+    [characterPrompt,'character3_enable',false,true],[characterPrompt,'character3_kind','text','character'],
+    [characterPrompt,'character_count',2,3]]) {
+  setValue(node,name,off); w.route(); assert.ok(snapControls().snapref_two_characters,name);
+  if (off==='text') assert.equal(closure()[w.node('ref3').id],undefined);
+  setValue(node,name,on);
+}
+w.state.refs={1:true,2:true}; setValue(w.node('ref2'),'anima_method','reference_frame'); w.route();
+assert.equal(snapControls().snapref_two_characters,undefined,'mixed reference backends cannot use two-character mode');
 console.log('App graph: model restoration, mandatory tagger, inactive-slot exclusion, combination gates and persistence passed.');

@@ -69,6 +69,10 @@ function field(node, name, parent, label) {
             optionLabels = {normal: 'loraNormal', precision: 'loraPrecision', token: 'loraToken'};
         } else if (node.type === 'RSMultiCharacterReference' && name === 'moss_method') {
             optionLabels = {native_edit: 'mossNativeEdit', snapref_moss: 'snaprefMoss'};
+        } else if (node.type === 'RSMultiCharacterReference' && name === 'anima_method') {
+            optionLabels = {snapref: 'snapRefCharacterStyle', snapref_char: 'snapRefCharacter'};
+        } else if (name === 'snapref_adapter') {
+            optionLabels = {auto: 'snapRefAuto', v3: 'snapRefBF16', v3_fp8: 'snapRefFP8'};
         }
         for (const value of options) {
             const caption = optionLabels && Object.hasOwn(optionLabels, value) ? t(optionLabels[value]) : String(value);
@@ -104,7 +108,7 @@ function field(node, name, parent, label) {
             if (input.type === 'number' && (!input.checkValidity() || !Number.isFinite(value))) throw Error(t('range', {name}));
             change(node, name, value); wildcardPreview=null;
             if (currentTab === 'wildcards') overlay?.querySelector('.rs-app-wildcard-preview')?.remove();
-            if (name === 'character_count') { workspace.characters(); render(); }
+            if (name === 'character_count') { if (workspace.model) workspace.route(); else workspace.characters(); render(); }
             else if (name.endsWith('_enable') || name.endsWith('_kind') || ['pose_control', 'pose_strength', 'lora_application_mode'].includes(name) || (node.type === 'RSMultiCharacterReference' &&
                 ['anima_method', 'moss_method', 'strength', 'enabled'].includes(name))) { workspace.route(); render(); }
             else if (workspace.model?.profile === 'moss' && node.type === 'RSMultiCharacterLoRA' &&
@@ -250,7 +254,7 @@ function render() {
             field(sample, 'anima_boost', box, t('modelBoost'));
             el('p', t('modelBoostWarning'), box, 'rs-app-hint');
         }
-        const hidden = [...primary, 'anima_boost'];
+        const hidden = [...primary, 'anima_boost', 'snapref_adapter', 'snapref_two_characters'];
         if (profile === 'moss') hidden.push('layout_method');
         advanced(sample, box, hidden);
         if (workspace.state.globalLora) fields(workspace.node('global_lora'), section(t('globalLora'), panel));
@@ -291,23 +295,37 @@ function referenceImage(image, label, box) {
         } catch (error) { report(error); }
     };
 }
+function snapRefControls(parent) {
+    if (!workspace.supportsSnapRefStyle()) return;
+    const box = section('SnapRef', parent), sampler = workspace.sample();
+    if (field(sampler, 'snapref_adapter', box, t('snapRefAdapter'))) {
+        const refs = workspace.activeReferences();
+        if (workspace.supportsSnapRefPair(refs)) {
+            field(sampler, 'snapref_two_characters', box, t('snapRefPair'));
+            el('p', t('snapRefPairHint'), box, 'rs-app-hint');
+        } else if (refs.length > 2) {
+            el('p', t('snapRefPairLimit', {count: refs.length}), box, 'rs-app-error');
+        } else {
+            el('p', t('snapRefPairRequirements'), box, 'rs-app-hint');
+        }
+    }
+    toggle('snaprefStyle', t('useSnapRefStyle'), box);
+    if (workspace.state.snaprefStyle) {
+        referenceImage(workspace.node('snapref_style_image'), t('referenceImage'), box);
+        fields(workspace.node('snapref_style'), box, ['resolution','strength']);
+    }
+}
 function characters(parent) {
     el('p', t('characterHint'), parent, 'rs-app-hint');
     field(workspace.node('prompt'), 'character_count', parent, t('regionCount'));
     const loras = workspace.node('loras'); field(loras, 'lora_application_mode', parent, t('loraMode'));
-    if (workspace.supportsSnapRefStyle()) {
-        const box = section(t('snapRefStyle'), parent);
-        toggle('snaprefStyle', t('useSnapRefStyle'), box);
-        if (workspace.state.snaprefStyle) {
-            referenceImage(workspace.node('snapref_style_image'), t('referenceImage'), box);
-            fields(workspace.node('snapref_style'), box, ['resolution','strength']);
-        }
-    }
+    snapRefControls(parent);
     for (let i = 1; i <= workspace.count(); i++) {
         const box = section(t('region', {number: i}), parent), prompt = workspace.node('prompt');
         field(prompt, `character${i}_enable`, box, t('enabled')); field(prompt, `character${i}_kind`, box, t('regionKind'));
         field(workspace.node(`text${i}`), 'value', box, widget(prompt, `character${i}_kind`).value === 'text' ? t('literalText') : t('characterPrompt'));
         for (const name of [`character${i}_lora`,`character${i}_lora_strength`,`character${i}_lora_clip_strength`]) field(loras, name, box);
+        if (widget(prompt, `character${i}_kind`).value === 'text') continue;
         const ref = el('label', null, box, 'rs-app-toggle'), check = el('input', null, ref); check.type = 'checkbox'; check.checked = !!workspace.state.refs[i]; el('span',t('useReference'),ref);
         check.onchange = () => { try { workspace.state.refs[i] = check.checked; workspace.route(); render(); } catch (error) { report(error); } };
         if (check.checked) {

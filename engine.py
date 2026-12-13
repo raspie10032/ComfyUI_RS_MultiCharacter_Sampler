@@ -253,7 +253,7 @@ class AnimaRouting:
             else:
                 text_boost = self.attention_boost.text_attention if (
                     self.attention_boost is not None and reference_q is None and token_boost is None
-                    and self.role_kv_runtime is None and self.snapref_runtime is None
+                    and self.role_kv_runtime is None
                     and not any(options.get(key) for key in ('patches', 'patches_replace', 'optimized_attention_override'))
                 ) else None
                 result = route_cross(q, k, v, self.groups, lengths, kinds,
@@ -322,8 +322,18 @@ class AnimaRouting:
                     record["self_bias_foreign"] = float(self.spatial_bias[self.groups[0][0], self.groups[1][0]])
                     record["self_bias_own"] = float(self.spatial_bias[self.groups[0][0], self.groups[0][0]])
                 if snapref is not None:
+                    def negative(qi, ki, vi):
+                        if (self.attention_boost is not None and not reference_slots and
+                                not any(options.get(key) for key in ('rs_reference_frame', 'patches',
+                                        'patches_replace', 'optimized_attention_override'))):
+                            fast = self.attention_boost.attend(qi, ki, vi, self.groups, separation,
+                                                               exclusive_separation, record)
+                            if fast is not None:
+                                return fast
+                        return sdpa(qi, ki, vi, self.spatial_bias)
+
                     result = snapref.attention(q, k, v, self.groups, self.spatial_bias,
-                                               kinds, transformer_options['block_index'])
+                                               kinds, transformer_options['block_index'], negative=negative)
                 elif reference_slots:
                     from .anima_ref_frame import route_character_references
                     result = route_character_references(q, k, v, self.groups,
@@ -343,7 +353,7 @@ class AnimaRouting:
             if snapref is None:
                 result = executor(x, timesteps, joined, *args, **kwargs)
             else:
-                with snapref.lora('tgt'):
+                with snapref.lora('tgt', kinds=kinds):
                     result = executor(x, timesteps, joined, *args, **kwargs)
         self.audit["restored_forwards"] += 1
         return result

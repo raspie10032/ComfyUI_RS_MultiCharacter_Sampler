@@ -5,6 +5,7 @@ from contextlib import contextmanager
 
 import torch
 
+from . import portable_cuda
 from .anima_boost_cuda import supports_bundled_cuda_platform
 
 
@@ -32,7 +33,9 @@ class MossAttentionBoost:
             return
         if self.device.index is None:
             self.device = torch.device("cuda", torch.cuda.current_device())
-        self.advanced = capability in ((8, 9), (12, 0)) and supports_bundled_cuda_platform()
+        self.advanced = supports_bundled_cuda_platform()
+        if self.advanced and portable_cuda.use_ptx(portable_cuda.arch_number(capability)):
+            audit['kernel_route'] = 'ptx'
 
         from comfy.ldm.modules.attention import attention_pytorch
         self.backend = getattr(attention_pytorch, '__wrapped__', attention_pytorch)
@@ -108,7 +111,7 @@ class MossAttentionBoost:
                     if (heads != 24 or q.ndim != 3 or q.shape[-1] != 3072 or q.shape[1] < 768
                             or k.shape[-1] != 3072 or v.shape[-1] != 3072
                             or not hasattr(torch, "_fused_sdp_choice")
-                            or torch.cuda.get_device_capability(q.device) != (12, 0)):
+                            or portable_cuda.prefer_ptx() or torch.cuda.get_device_capability(q.device) != (12, 0)):
                         self.exact[key] = False
                         return None
                     operands = (t.unflatten(-1, (24, 128)).transpose(1, 2) for t in (q, k, v))

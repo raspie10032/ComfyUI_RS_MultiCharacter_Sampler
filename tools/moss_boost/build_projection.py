@@ -28,7 +28,7 @@ SITU = {
 
 
 def compile_qkv(arch, captions):
-    ada = arch == 89
+    ada = arch in (80, 89)
     options = dict(M=0, BM=128, BN=128, BK=64, GROUP=8 if captions else 4,
                    STAGES=3, IMAGE=0, BOUNDARIES=(), query_order=None,
                    symmetric_rope=False, pointer_inputs=ada)
@@ -46,8 +46,10 @@ def compile_qkv(arch, captions):
     attrs = {(i,): [["tt.divisibility", 16]]
              for i, name in enumerate(_qkv.arg_names) if args[name].startswith("*")}
     source = ASTSource(_qkv, signature, options, attrs)
-    kernel = triton.compile(source, target=GPUTarget("cuda", arch, 32),
-                            options=dict(num_warps=4, num_stages=3, enable_fp_fusion=False))
+    compiler = dict(num_warps=4, num_stages=3, enable_fp_fusion=False)
+    if arch == 80:
+        compiler["ptx_version"] = 87
+    kernel = triton.compile(source, target=GPUTarget("cuda", arch, 32), options=compiler)
     meta = kernel.metadata
     if (meta.num_ctas != 1 or meta.global_scratch_size or meta.profile_scratch_size
             or meta.launch_cooperative_grid or meta.launch_pdl):
@@ -56,7 +58,7 @@ def compile_qkv(arch, captions):
     if not ada:
         launch["tensor_maps"] = [dict(tile=d["block_size"], swizzle=d["swizzle"])
                                  for d in meta.tensordesc_meta]
-    return kernel.asm["cubin"], launch
+    return (kernel.asm["ptx"].encode() if arch == 80 else kernel.asm["cubin"]), launch
 
 
 def compile_native(arch, source, compiler, headers, directory):
@@ -68,6 +70,7 @@ def compile_native(arch, source, compiler, headers, directory):
 
 
 def main():
+    triton.knobs.compilation.disable_line_info = True
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--nvcc", type=Path, required=True)
     parser.add_argument("--kitchen-headers", type=Path, required=True)

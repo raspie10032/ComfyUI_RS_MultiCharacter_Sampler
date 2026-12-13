@@ -53,7 +53,7 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(self.audit.call_count, 2)
 
     @torch.inference_mode()
-    def test_one_entry_invalidates_shape_stream_configuration(self):
+    def test_layout_reuse_and_stream_configuration(self):
         self.cached(self.ids)
         self.cached(self.ids[:, :2])
         self.cached(self.ids)
@@ -64,7 +64,50 @@ class GeometryTests(unittest.TestCase):
         self.module.axes_dim = [6, 4, 2]
         self.cached(self.ids)
         self.cached(self.ids)
-        self.assertEqual(self.module.calls, 6)
+        self.assertEqual(self.module.calls, 5)
+        self.assertEqual(self.audit.call_count, 2)
+
+    @torch.inference_mode()
+    def test_interleaved_text_and_joint_ids_and_lru(self):
+        x = self.ids
+        for _ in range(6):
+            self.cached(x[:, :2]).zero_()
+            self.cached(x).fill_(1)
+        self.assertEqual(self.audit.call_count, 10)
+        self.cached(x[:, :3])
+        self.cached(x[:, :2])
+        self.cached(x[:, :1])
+        self.cached(x)
+        self.assertEqual(self.module.calls, 5)
+        self.assertEqual(self.audit.call_count, 11)
+
+    @torch.inference_mode()
+    def test_combined_byte_limit_and_no_store_on_oom(self):
+        x = self.ids
+        with patch.object(geometry, "_MAX_BYTES", 360):
+            self.cached(x)
+            self.cached(x)
+            self.audit.assert_not_called()
+        with patch.object(geometry, "_MAX_BYTES", 370):
+            self.cached(x)
+            self.cached(x)
+            with patch.object(torch.Tensor, "clone", side_effect=[
+                    x[:, :3].clone(), torch.cuda.OutOfMemoryError()]):
+                self.assertTrue(torch.equal(self.cached(x[:, :3]), x[:, :3]))
+            self.cached(x)
+            self.assertEqual(self.audit.call_count, 1)
+
+    @torch.inference_mode()
+    def test_out_of_memory_on_hit_transfers_ownership(self):
+        self.cached(self.ids)
+        self.cached(self.ids[:, :2])
+        with patch.object(torch.Tensor, "clone", side_effect=torch.cuda.OutOfMemoryError):
+            result = self.cached(self.ids)
+        self.assertTrue(torch.equal(result, self.ids))
+        result.fill_(3)
+        self.assertTrue(torch.equal(self.cached(self.ids), self.ids))
+        self.cached(self.ids[:, :2])
+        self.assertEqual(self.module.calls, 4)
         self.audit.assert_called_once_with()
 
     @torch.inference_mode()
@@ -95,4 +138,3 @@ class GeometryTests(unittest.TestCase):
             other(self.ids)
         self.assertEqual(self.module.calls, 5)
         self.audit.assert_not_called()
-

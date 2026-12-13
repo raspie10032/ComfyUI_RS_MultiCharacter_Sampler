@@ -216,7 +216,7 @@
     "inputs": {
       "anima_boost": {
         "name": "模型加速",
-        "tooltip": "自動辨識模型。Anima 2B 使用內建 CUDA 核心，MOSS 使用壓縮區域遮罩和 PyTorch SDPA。不符合條件時使用標準路徑。"
+        "tooltip": "對相容的運算套用通用加速及模型專用核心。Standard 會保留上游節點的加速。"
       },
       "layout_method": {
         "name": "佈局方式",
@@ -324,6 +324,19 @@
       },
       "korean_text_pack": {
         "name": "韓文文字套件"
+      },
+      "snapref_adapter": {
+        "name": "SnapRef 配接器",
+        "tooltip": "在 Anima 中選擇自動時，角色參考使用 v2a，全域畫風參考使用 v2s，雙人模式使用 v3 BF16。v3 FP8 檔案較小，結果可能略有不同。",
+        "options": {
+          "auto": "自動（v2a / v2s，雙人模式用 v3 BF16）",
+          "v3": "v3 (BF16)",
+          "v3_fp8": "v3 (FP8)"
+        }
+      },
+      "snapref_two_characters": {
+        "name": "雙人模式（v3）",
+        "tooltip": "使用 snapref 或 snapref_char 參考 1–2 張角色圖時可開啟。全域畫風參考圖另計。在全域提示詞中加入 2girls、2boys 或 1girl, 1boy。如果只有一張角色圖，請同時描述另一名角色。"
       }
     },
     "outputs": {
@@ -1766,7 +1779,9 @@
         "tooltip": "適用於 Anima 2B/2.9B。SnapRef 和 Reference Frame v2 可與 Anima 2B LLLite 一起使用。Role Ref KV v3 可接收姿勢圖像。",
         "options": {
           "reference_frame": "原有參考影格",
-          "role_kv": "分區Role K/V"
+          "role_kv": "分區Role K/V",
+          "snapref": "snapref · 角色與畫風",
+          "snapref_char": "snapref_char · 角色"
         }
       }
     },
@@ -1918,7 +1933,7 @@
     "inputs": {
       "anima_boost": {
         "name": "模型加速",
-        "tooltip": "自動辨識模型。Anima 2B 使用內建 CUDA 核心，MOSS 使用壓縮區域遮罩和 PyTorch SDPA。不符合條件時使用標準路徑。"
+        "tooltip": "對相容的運算套用通用加速及模型專用核心。Standard 會保留上游節點的加速。"
       },
       "layout_method": {
         "name": "佈局方式",
@@ -2030,6 +2045,19 @@
       },
       "korean_text_pack": {
         "name": "韓文文字套件"
+      },
+      "snapref_adapter": {
+        "name": "SnapRef 配接器",
+        "tooltip": "在 Anima 中選擇自動時，角色參考使用 v2a，全域畫風參考使用 v2s，雙人模式使用 v3 BF16。v3 FP8 檔案較小，結果可能略有不同。",
+        "options": {
+          "auto": "自動（v2a / v2s，雙人模式用 v3 BF16）",
+          "v3": "v3 (BF16)",
+          "v3_fp8": "v3 (FP8)"
+        }
+      },
+      "snapref_two_characters": {
+        "name": "雙人模式（v3）",
+        "tooltip": "使用 snapref 或 snapref_char 參考 1–2 張角色圖時可開啟。全域畫風參考圖另計。在全域提示詞中加入 2girls、2boys 或 1girl, 1boy。如果只有一張角色圖，請同時描述另一名角色。"
       }
     },
     "outputs": {
@@ -2105,7 +2133,9 @@
         "tooltip": "適用於 Anima 2B/2.9B。SnapRef 和 Reference Frame v2 可與 Anima 2B LLLite 一起使用。Role Ref KV v3 可接收姿勢圖像。",
         "options": {
           "reference_frame": "原有參考影格",
-          "role_kv": "分區Role K/V"
+          "role_kv": "分區Role K/V",
+          "snapref": "snapref · 角色與畫風",
+          "snapref_char": "snapref_char · 角色"
         }
       }
     }
@@ -2247,5 +2277,13 @@
         "name": "模型"
       }
     }
+  },
+  "RSUniversalModelBoost": {
+    "display_name": "RS 通用模型加速",
+    "description": "連接到 KSampler 或 RS 取樣器的 MODEL 輸入。不支援的運算沿用預設路徑。"
+  },
+  "RSModelBoost": {
+    "display_name": "RS 模型加速",
+    "description": "連接到 KSampler 或 RS 取樣器的 MODEL 輸入。不支援的運算沿用預設路徑。"
   }
 }

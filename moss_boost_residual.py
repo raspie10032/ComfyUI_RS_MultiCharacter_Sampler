@@ -1,59 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Fuse MOSS ConvRot INT8 projection and its BF16 gated residual."""
 
-from contextlib import nullcontext
-from struct import pack
-from zipfile import BadZipFile
-
 import torch
-
-
-def _quantize_situ(boost, dense, kitchen):
-    from .moss_boost_projection import _kernel
-
-    rows = dense.shape[0]
-    if (rows < 1800 or dense.data_ptr() % 8
-            or torch.cuda.get_device_capability(dense.device) != (12, 0)):
-        return None
-    threads = 512 if rows >= 3800 else 256
-    key = ("situ", dense.device, rows, threads)
-    check = boost.exact.get(key)
-    if check is False:
-        return None
-    stream = torch.cuda.current_stream(dense.device)
-    tables = boost.__dict__.setdefault("_situ_tables", {})
-    table = tables.get(stream)
-    if (table is None or check is None) and torch.cuda.is_current_stream_capturing():
-        return None
-    try:
-        kernel = _kernel(dense.device, f"situ-{threads}")
-        if table is None:
-            # Build and consume on the same stream. Keeping a separate table per
-            # stream gives every consumer an ordered initialization and lifetime.
-            try:
-                from comfy.model_prefetch import pause_malloc_graph
-            except ImportError:
-                pause_malloc_graph = nullcontext
-            # The table belongs to the patcher and survives sampling invocations.
-            with pause_malloc_graph():
-                table = torch.empty(2 * 65536, dtype=torch.float32, device=dense.device)
-                build_table = _kernel(dense.device, "situ-table")
-                build_table((256, 1, 1), stream.cuda_stream, pack("@Q", table.data_ptr()))
-            tables[stream] = table
-        quantized = torch.empty((rows, 8192), dtype=torch.int8, device=dense.device)
-        scales = torch.empty((rows, 1), dtype=torch.float32, device=dense.device)
-        args = pack("@4Q", *(t.data_ptr() for t in (dense, quantized, scales, table)))
-        kernel((rows, 1, 1), stream.cuda_stream, args)
-        result = (quantized, scales)
-        if check is None:
-            reference = kitchen.quantize_int8_rowwise_convrot64(dense, 256, input_act="situ")
-            if not boost.verify(key, reference, result):
-                return reference
-    except (BadZipFile, KeyError, OSError, RuntimeError, TypeError, ValueError):
-        boost.exact[key] = False
-        return None
-    boost.count("vector_situ_calls")
-    return result
 
 
 def residual_projection(boost, x, linear, inputs, mod, activation=None):
@@ -110,10 +58,10 @@ def residual_projection(boost, x, linear, inputs, mod, activation=None):
                 dense = inputs.reshape(rows, -1).contiguous()
                 if not kitchen._convrot_fused_shared_memory_fits(dense, width, 256):
                     return None
-                operands = _quantize_situ(boost, dense, kitchen) if activation == "situ" else None
-                if operands is None:
-                    operands = kitchen.quantize_int8_rowwise_convrot64(dense, 256, input_act=activation)
-                quantized, scales = operands
+                # The SM120 SiTU lookup-table path diverged from ConvRot on real
+                # BF16 inputs. Keep native activation rounding on every block,
+                # including steps after the first projection check.
+                quantized, scales = kitchen.quantize_int8_rowwise_convrot64(dense, 256, input_act=activation)
                 weight_scale = weight_scale.reshape(-1).expand(channels).contiguous()
                 empty = kitchen._empty_cuda_tensor(x.device, x.dtype)
                 gate = kitchen._gemm_vector_arg(mod.reshape(channels), x.device, x.dtype)

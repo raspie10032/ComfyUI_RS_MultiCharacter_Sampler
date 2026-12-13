@@ -4,7 +4,7 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**[1.1.30 한글](docs/release-1.1.30.md)**에서 Anima 2B·2.9B용 **SnapRef v2s PRE1**을 지원합니다. 그림체 이미지 한 장을 화면 전체에 적용하거나 번호별 캐릭터 참조와 Mix로 함께 쓸 수 있습니다. [설정과 사용법](docs/image-reference.md#snapref-v2s-pre1-style-and-mix)
+**[1.1.31 한글](docs/release-1.1.31.md)**에서 KSampler용 **RS 공통 모델 부스트**와 RS 샘플러용 영역 캐시를 추가했습니다. Anima에서는 [SnapRef v3](docs/image-reference.md#snapref-v3)의 2인 모드와 어댑터 자동 다운로드를 지원합니다.
 
 ## 워크플로 다운로드
 
@@ -56,7 +56,9 @@ Krea 2 캐릭터 LoRA의 토큰 라우팅 방식을 공유해 주신 **Larve_X**
 
 좌표와 마스크는 프롬프트를 적용할 영역을 유도합니다. 정확한 인원수·정체성·자세·철자는 모델에 따라 달라집니다. [캐릭터 이미지 참조](docs/image-reference.md)도 **실험적으로 지원하지만 권장하지 않습니다.** 맞는 캐릭터 LoRA가 있다면 우선 사용하세요.
 
-**Anima 이미지 참조 (실험 기능).** 번호별 **이미지 참조** 노드에서 SnapRef v2a, Reference Frame v2, Role Ref KV v2·v3를 고를 수 있습니다. 모두 2B·2.9B를 지원합니다. 2B에서는 SnapRef와 Reference Frame v2를 3D 포즈 LLLite와 함께 쓸 수 있습니다. [사용법과 지원 범위](docs/image-reference.md#anima-reference-methods)
+**Anima 이미지 참조 (실험 기능).** 번호별 **이미지 참조** 노드에서 SnapRef, Reference Frame v2, Role Ref KV v2·v3를 고를 수 있습니다. 모두 2B·2.9B를 지원합니다. 2B에서는 SnapRef와 Reference Frame v2를 3D 포즈 LLLite와 함께 쓸 수 있습니다. [사용법과 지원 범위](docs/image-reference.md#anima-reference-methods)
+
+**[SnapRef v3](docs/image-reference.md#snapref-v3)**를 쓰려면 샘플러에서 `v3`(BF16) 또는 `v3_fp8`을 선택하세요. 선택한 파일은 첫 사용 시 자동으로 받습니다. `auto`는 번호별 참조에 v2a, 공통 그림체에 v2s PRE1을 유지하며 **2인 모드**를 켜면 v3 BF16을 사용합니다.
 
 ## 설치와 업데이트
 
@@ -129,29 +131,81 @@ Krea 2·MOSS의 영역 생성은 실험 지원입니다. MOSS는 일반 ComfyUI 
 
 블랙웰용 FlashAttention 2 커널 패치 글을 보고 RS에서도 출력 비트를 유지하며 생성 시간을 줄일 수 있는지 실험했습니다. 계기를 만들어주신 원글 작성자께 감사드립니다. [원글](https://arca.live/b/hypernetworks/190995511)
 
-RS Workspace → 생성 설정에서 **모델 부스트**를 켭니다. 일반·프로그레시브 RS 샘플러는 연결된 MODEL의 계열에 따라 부스트를 선택합니다. 기존 워크플로를 위해 입력 이름은 `anima_boost`이며 기본값은 꺼짐입니다. 별도 Triton·CUDA Toolkit 설치와 ComfyUI 실행 플래그는 필요 없습니다.
+**RS 공통 모델 부스트**(RS Universal Model Boost)는 모델에서 사용할 수 있는 공통 최적화와 모델별 전용 커널을 함께 선택합니다. 사용하는 샘플러에 맞춰 한 가지 방법으로 켭니다.
 
-일반 워크플로에서는 **체크포인트 또는 확산 모델 로더 → RS Model Boost → KSampler** 순서로 MODEL을 연결합니다. 새 노드는 확산 모델에서 GEGLU·SwiGLU 연산을 찾아 활성화와 곱셈을 CUDA 커널 한 번으로 처리합니다. 원래 선형층을 호출하고, FP16·BF16 활성값의 첫 결과를 텐서 배치별로 PyTorch와 비트 단위로 비교합니다. 지원되는 구성에서는 Anima 또는 Krea 2 전용 부스트를 적용합니다. Krea 2에서는 여러 투영이 같은 FP8 입력 변환을 공유하고 정규화·회전 위치 임베딩 및 게이트 잔차 등의 연산을 합칠 수 있습니다. 개발판은 FLUX.2에서 쓰는 게이트 잔차 수식도 인식합니다. Triton이 있으면 곱셈의 중간 반올림을 유지하면서 덧셈까지 한 번에 실행합니다. 범용 커널의 대상은 NVIDIA SM 8.0 이상이며 Linux의 RTX 5060 Ti에서 실측했습니다. 텐서가 작거나 연산 패턴이 다르면 원래 계산을 사용합니다. RS 샘플러에서는 `routing_audit.generic_gate_calls`에 실제 융합 호출 횟수가 기록됩니다.
+[Anima 일반 KSampler 예제](examples/universal-boost-ksampler-anima.json) · [API JSON](examples/universal-boost-ksampler-anima-api.json)
 
-일반 KSampler에서도 MOSS Image Base INT8 ConvRot의 투영 커널을 사용할 수 있습니다. MOSS SFT BF16에서는 기본 BF16 활성값을 담은 두 개의 조회표로 SiTU를 한 번에 계산합니다. Z-Image BF16의 호환 블록에서는 스케일 변조, SwiGLU, 게이트 잔차 연산을 융합합니다.
+| 모델 | 워크플로 | API | 스텝 | CFG |
+|---|---|---|---:|---:|
+| FLUX.2 Klein 4B | [JSON](examples/universal-boost-ksampler-flux2-klein-4b.json) | [JSON](examples/universal-boost-ksampler-flux2-klein-4b-api.json) | 4 | 1 |
+| FLUX.3 Klein | [JSON](examples/universal-boost-ksampler-flux3-klein.json) | [JSON](examples/universal-boost-ksampler-flux3-klein-api.json) | 16 | 1 |
+| MOSS Image Base INT8 | [JSON](examples/universal-boost-ksampler-moss-image-base-int8.json) | [JSON](examples/universal-boost-ksampler-moss-image-base-int8-api.json) | 50 | 3 |
+| Krea 2 Genesis V2 | [JSON](examples/universal-boost-ksampler-krea2-genesis-v2.json) | [JSON](examples/universal-boost-ksampler-krea2-genesis-v2-api.json) | 8 | 1 |
 
-**Anima 부스트 최소 조건**은 64비트 Linux 또는 Windows, 정상 작동하는 NVIDIA 드라이버와 CUDA용 PyTorch, SM 8.6·8.9·12.0 GPU, 호환 BF16 Anima입니다. ComfyUI는 **0.46.0 이상**을 기준으로 안내합니다. GPU 실측 환경은 Linux, ComfyUI 0.46.0, PyTorch 2.14.0+cu130, 드라이버 620.70.06입니다. Windows GPU 실동작은 아직 미검증입니다. [Linux 실측](docs/release-1.1.22.md)
+위 네 예제는 1024×1024와 Euler/simple을 사용합니다. 일반 KSampler에서는 공통 프롬프트 한 개를 사용합니다. 캐릭터별 영역을 지정하려면 RS 샘플러를 사용하세요. 설치한 모델과 파일명이 다르면 로더에서 다시 선택하세요.
 
-RTX 20~50 시리즈에서 스위치를 켤 수 있습니다. **GPU·드라이버·워크플로에 따라 가속이 작동하지 않을 수 있습니다.** Anima는 SM 8.6·8.9·12.0용 CUDA 커널을 포함합니다. 실기에서 검증한 카드는 RTX 4070 Ti SUPER·RTX 5060 Ti이며, SM 8.6(RTX 30)은 빌드까지만 확인했습니다. RTX 20은 기본 샘플링으로 생성합니다. 적용 단계와 폴백 사유는 `generation_info`에서 확인할 수 있습니다.
+Anima 예제는 Anima 2B, 768×768, 10스텝, CFG 4, Euler와 `simple` 스케줄러를 사용합니다. 파일 이름이 다르면 각 로더에서 설치한 모델·텍스트 인코더·VAE를 선택하세요. 기존 워크플로에서 비교할 때는 스케줄러를 유지하고 한 번 예열한 뒤 양쪽을 실행하세요. 모델 로딩 전후에 CPU와 GPU에서 계산한 노이즈 강도(σ)의 반올림이 달라지는 경우가 있습니다.
 
-너비 2048인 블록을 28·40·52개 갖는 호환 BF16 Anima의 AdaLN·잔차 계산을 융합합니다. 영역 셀프 어텐션은 SM 8.6·8.9에서 이미지 토큰 3,072–6,144개, SM 12.0에서 1,849개 또는 2,204–6,144개에 시도하며 텐서 배치별 첫 출력을 PyTorch와 비트 단위로 비교합니다. 조건을 만족하는 Token LoRA에서는 이미지 Q/K/V·출력 투영과 FFN의 두 투영을 융합하고, 캡션 점수는 CUDA Graph로 계산합니다. 투영 융합은 이미지 토큰 3,072–4,608개(16의 배수), 양성 CFG 행 1개, rank 32 가산 LoRA 최대 2개를 지원합니다. 실행된 커널은 `generation_info`에 표시합니다. 미지원 환경, 활성 이미지 참조·포즈 제어, 동적 모델의 정밀 LoRA는 기본 경로를 사용합니다.
+- **RS 멀티캐릭터 샘플러·프로그레시브 샘플러** — 샘플러 또는 RS Workspace → 생성 설정에서 **모델 부스트**를 켭니다. 기본값은 **Standard**이며 기존 워크플로를 위해 입력 이름은 `anima_boost`로 유지합니다.
+- **KSampler** — **체크포인트 또는 확산 모델 로더 → RS 공통 모델 부스트 → KSampler** 순서로 `MODEL`을 연결합니다. 기존 **RS 모델 부스트**(RS Model Boost) 노드도 같은 코드를 사용합니다. 이 노드를 연결해도 일반 KSampler에 RS 캐릭터 영역이 추가되지는 않습니다.
 
-SM 12.0에서는 Q·K 투영에 RMSNorm과 RoPE를, FFN 투영에 GELU와 잔차 갱신을 합친 커널을 포함합니다. 이미지 토큰 1,849·2,809·4,096개와 CFG 배치 1·2를 지원합니다. 영역 텍스트 어텐션에서는 조건을 만족하는 빈 K·V 타일을 건너뜁니다. 각 경로의 첫 출력을 기존 구현과 비트 단위로 비교하고, 차이가 나면 기존 경로로 돌아갑니다.
+**Standard**와 비교할 때는 부스트 노드를 거치기 전의 같은 `MODEL`을 연결하고 RS 샘플러의 부스트를 끕니다. 스위치를 꺼도 앞단에서 이미 적용한 패치는 남습니다. GPU·시드·샘플러·스케줄러·스텝 수·조건 입력을 고정하고, 비트 일치 여부는 VAE 디코딩 전 잠재 텐서의 바이트를 비교해 확인합니다.
 
-**Krea 2**는 호환 ComfyUI Krea 2 구현을 사용하는 NVIDIA SM 8.9·12.0에서 영역별 샘플링을 가속합니다. BF16 활성값에서는 FP8 투영 입력을 재사용하고 RMSNorm·RoPE·활성화 융합 커널을 적용할 수 있습니다. FP16 활성값과 ComfyUI PyTorch SDPA를 쓰고 영역 마스크가 기존 64 MiB 캐시 한도를 넘으면, 기본 경로와 출력 비트를 비교한 뒤 영역별로 마스크 한 행을 공유하고 그룹 K·V를 사용할 수 있습니다. **모델 부스트**를 켜고 `generation_info`의 `routing_audit.krea_boost`를 확인하세요. 활성 참조·포즈 제어와 미지원 훅은 기본 경로를 사용합니다. [FP16 사용 조건과 실측](docs/release-1.1.27.md) · [FP8 scaled 실측](docs/release-1.1.25.md)
+### GPU 지원 범위
 
-**MOSS-Image**는 내장 어텐션·ConvRot 투영 커널과 comfy-kitchen의 잔차 갱신 융합으로 RS 영역별 샘플링을 가속합니다. 커널 경로의 조건은 64비트 Linux 또는 Windows, NVIDIA CUDA SM 8.9 또는 12.0, ComfyUI의 PyTorch SDPA, BF16 활성값을 쓰는 MOSS Image INT8 ConvRot입니다. Linux 검증 환경은 ComfyUI 0.46.0과 comfy-kitchen 0.2.41입니다. Windows GPU 실동작은 아직 미검증입니다. RS Workspace에서 **RS 영역별 배치 사용**과 **모델 부스트**를 켜면 일반·프로그레시브 샘플링에서 첫 비트 비교를 통과한 커널이 적용됩니다. 하드웨어 BF16(SM 8.0 이상)을 지원하는 다른 NVIDIA GPU에는 기존 압축 마스크 가속이 적용됩니다. 네이티브 배치와 활성 참조·포즈 제어는 기본 경로를 사용합니다. 실제 실행은 `generation_info`의 `routing_audit.moss_boost`에서 확인할 수 있습니다.
+**PyTorch 영역 캐시**는 RS 샘플러에서 특정 GPU 명령 없이 동작합니다. CUDA 이외의 장치와 ROCm에서는 모델 부스트를 켜면 이 경로를 자동으로 선택합니다. Anima는 텍스트 마스크를, FLUX·MOSS·Krea 2는 호환되는 어텐션에서 영역 인덱스와 계산 계획을 재사용합니다. 공통 프롬프트와 배경이 같은 키와 값을 참조하면 한 번만 복사할 수 있습니다. 일반 KSampler에는 RS 영역이 없어 이 캐시가 적용되지 않습니다.
 
-Anima 부스트는 한 번의 샘플링 안에서 텍스트 조건과 가중치가 같은 K/V 투영을 재사용합니다. 생성은 `generation_info`, 디테일러는 영역 보고서에 재사용 횟수를 기록합니다.
+이 경로도 모델과 PyTorch가 해당 장치에서 지원하는 연산이 필요합니다. CPU에서 작은 텐서로 검사했고 전체 샘플링은 NVIDIA GPU 두 대에서 확인했습니다. AMD와 Apple GPU는 실기 미검증입니다. 진단하려면 ComfyUI를 시작하기 전에 `RS_BOOST_TORCH_ONLY=1`을 설정하세요. RS의 전용 커널을 건너뛰며 `RS_BOOST_PORTABLE=1`보다 우선합니다. `routing_audit.universal_boost`에서 `torch_regions`는 캐시 활성화, `mask_hits`·`partition_hits`·`joint_plan_hits`·`background_kv_hits`는 항목별 재사용 횟수입니다.
 
-일반 `KSampler`에서 AdaLN·잔차 융합과 텍스트 K/V 재사용을 쓰려면 `Load Diffusion Model → RS Anima Boost → KSampler` 순서로 `MODEL`을 연결합니다.
+**Anima·MOSS·Krea 2** 내장 커널은 64비트 Linux 또는 Windows, CUDA용 PyTorch, 하드웨어 BF16을 지원하는 NVIDIA GPU(SM 8.0 이상)에서 사용할 수 있습니다. RS가 연산별로 커널을 선택합니다. 내장 커널을 쓰기 위해 Triton이나 CUDA Toolkit을 따로 설치할 필요는 없습니다.
 
-**RS 멀티캐릭터 디테일러**의 `anima_boost`는 생성 샘플러와 별도로 켭니다. RS Workspace에서는 생성 설정의 디테일러 항목에 있습니다. 보정 영역의 샘플링에서 AdaLN·잔차를 가속하고, 영역 보고서에 커널 실행 여부를 기록합니다. 동적 모델에서 정밀 LoRA를 적용하는 영역은 기본 경로를 사용합니다.
+| GPU 연산 능력 | 기본 커널 선택 방식 |
+|---|---|
+| SM 8.9·12.0 | GPU에 맞춰 미리 컴파일한 전용 커널(`cubin`)을 사용합니다. 일부 연산은 SM 12.0 전용입니다. |
+| SM 8.6 | Anima의 AdaLN·기본 셀프 어텐션·투영에는 기존 전용 커널을 씁니다. 단계를 나눠 처리하는 셀프 어텐션과 마스크가 있는 텍스트 어텐션, MOSS·Krea 2의 지원 연산에는 PTX를 사용합니다. |
+| 그 밖의 SM 8.0 이상 | NVIDIA 드라이버가 지원 연산에 맞는 내장 PTX를 실행 시점에 컴파일합니다. |
+
+공통 커널 묶음을 컴파일하려면 **PTX 8.7**을 지원하는 드라이버가 필요합니다. 드라이버가 커널을 컴파일하지 못하거나 비트 비교에서 차이가 나면 해당 연산에 다른 호환 커널을 시도하거나 기본 계산으로 돌아갑니다. 처음 실행할 때는 컴파일과 결과 검증에 시간이 더 걸릴 수 있습니다. ComfyUI를 시작하기 전에 설정하는 환경 변수 `RS_BOOST_PORTABLE=1`은 전용 커널이 있는 GPU에서도 PTX 경로를 시험하는 내부 개발·진단용입니다. 평소에는 설정하지 않아도 됩니다.
+
+**실기 검증**은 Linux에서 RTX 4070 Ti SUPER와 RTX 5060 Ti로 진행했습니다. 다른 GPU와 Windows에서의 GPU 실행은 아직 검증하지 않았습니다. [기존 Anima 실측](docs/release-1.1.22.md)에는 ComfyUI 0.46.0, PyTorch 2.14.0+cu130, 드라이버 620.70.06을 사용했습니다. 속도는 GPU·드라이버·워크플로에 따라 달라집니다.
+
+### 공통 최적화
+
+한 번의 샘플링 안에서 영역 마스크와 임시 버퍼를 재사용합니다. 호환되는 교차 어텐션 레이어에서는 텍스트 조건과 투영 가중치가 모두 같을 때 텍스트 K/V 투영도 재사용할 수 있습니다. 가중치가 같은지 확인할 수 없거나 여유 VRAM이 부족하면 재사용을 건너뜁니다. 제어 입력·훅·사용자 정의 모델 래퍼에 따라 일부 기능이 꺼질 수 있습니다.
+
+FLUX·MOSS·Krea 2의 RS 영역별 샘플링은 같은 블록 배치에서 영역 인덱스와 마스크를 재사용합니다. 호환 CUDA 환경에서는 영역별 Q/K/V 선택과 V 가중치 적용을 한 번에 처리합니다. Triton을 먼저 시도하고 사용할 수 없으면 드라이버가 별도 PTX 커널을 컴파일합니다. 텐서 배치와 실행 경로별로 첫 결과의 바이트를 PyTorch와 비교하고, 검증에 실패하거나 여유 메모리가 부족하면 기본 계산을 사용합니다. `routing_audit.universal_boost`의 `joint_gathers`는 전체 융합 실행 횟수, `joint_gathers_ptx`는 그중 PTX로 실행한 횟수입니다. 이 영역 연산은 일반 KSampler에서는 실행되지 않습니다.
+
+긴 텍스트의 공통 K/V 캐시는 조건이 1,024토큰 이상일 때만 시도하며, 샘플링 중 마스크·버퍼·그래프와 합산해 최대 192MiB를 예약합니다. Anima 전용 캐시는 별도입니다. Anima SnapRef는 공통 부스트가 동작하고 RAM 여유가 8GiB 이상이면 검증한 어댑터 한 개(최대 768MiB)를 CPU에 유지해 다음 요청에 재사용합니다. 참조 이미지와 GPU 참조 데이터는 요청이 끝나면 해제합니다.
+
+**SD 1.5·SDXL**에서는 반복되는 RS 영역별 교차 어텐션을 CUDA Graph로 캡처할 수 있습니다. 첫 재실행 결과를 기존 출력과 비트 단위로 비교합니다. 매번 현재 Q/K/V와 스케줄 값을 반영하며 캡처나 검증에 실패하면 기존 방식으로 계산합니다.
+
+공통 GEGLU·SwiGLU 커널은 NVIDIA SM 8.0 이상에서 FP16·BF16 활성값을 처리합니다. 원래 선형층을 그대로 호출하고 활성화와 곱셈을 한 번에 계산합니다. 텐서 배치별 첫 결과를 PyTorch와 비트 단위로 비교합니다. 텐서가 작거나 연산 패턴이 다르면 원래 계산을 사용합니다. 내장 커널은 별도 Triton·CUDA Toolkit 설치나 ComfyUI 실행 플래그가 필요 없습니다.
+
+RS 샘플러의 `generation_info`에서 `routing_audit`를 확인하세요. `universal_boost`의 `mask_hits`·`buffer_hits`·`text_kv_hits`·`graph_replays`는 실제 재사용 횟수입니다. 건너뛰거나 기본 경로로 전환한 횟수만 기록될 수도 있습니다. 연산 융합과 위치 임베딩 재사용은 `generic_gate_calls`, 모델별 실행 내역은 `anima_boost`·`krea_boost`·`moss_boost`에 기록합니다.
+
+### 모델별 최적화
+
+**FLUX**의 호환 블록에서는 변하지 않은 회전 위치 임베딩을 재사용합니다. Triton이 있으면 FLUX.2의 게이트 잔차 계산에서 FP16·BF16 곱셈의 중간 반올림을 유지하면서 덧셈까지 한 번에 실행할 수 있습니다. **Z-Image BF16**의 호환 블록에서는 스케일 변조·SwiGLU·게이트 잔차 연산을 융합합니다. 일반 KSampler에서도 **MOSS Image Base INT8 ConvRot**의 투영 커널을 사용할 수 있습니다. MOSS SFT BF16에서는 Triton 커널이 기본 BF16 활성값을 담은 두 개의 조회표로 SiTU를 한 번에 계산합니다.
+
+**FLUX.3 Klein INT8 ConvRot**에서 QKV와 MLP의 입력이 같은 객체이면 해당 블록 안에서만 입력을 한 번 양자화합니다. 두 투영은 각각 계산합니다. 호환되는 ComfyUI 및 comfy-kitchen 구현에서 BF16 배치 1, 1,024~16,384토큰, CUDA CUTLASS 경로를 사용하고 첫 출력 비트를 대조합니다. 미지원 훅이나 가중치 변환, 동적 가중치 오프로딩이 있으면 기본 투영을 유지합니다.
+
+**Anima**는 너비 2048인 블록을 28·40·52개 갖는 호환 BF16 체크포인트에서 AdaLN·잔차 계산을 융합합니다. ComfyUI는 **0.46.0 이상**을 기준으로 안내합니다. 영역 셀프 어텐션은 이미지 토큰 1,536~16,384개일 때 시도하며, 텐서 배치별 첫 출력을 PyTorch의 메모리 효율적 SDPA와 비트 단위로 비교합니다. 마지막 타일이 128개에 못 미치면 마스크 행만 채웁니다. 이 범위에서 토큰 수가 16의 배수이면 표준 BF16 FFN의 첫 투영과 GELU도 비트 일치를 확인한 뒤 융합할 수 있습니다. 마스크가 있는 1,024토큰 영역 텍스트 어텐션에서는 빈 K·V 타일의 행렬곱을 건너뜁니다.
+
+조건을 만족하는 **Anima Token LoRA**에서는 이미지 Q/K/V·출력 투영과 FFN의 두 투영을 융합하고, 캡션 점수는 CUDA Graph로 계산합니다. 투영 융합은 이미지 토큰 3,072~4,608개(16의 배수), 양성 CFG 행 1개, rank 32 가산 LoRA 최대 2개를 지원합니다. 실행된 커널은 `generation_info`에 표시합니다. Reference Frame·Role Ref KV·포즈 제어 또는 동적 모델의 정밀 LoRA를 사용하면 Anima 전용 커널이 꺼집니다.
+
+**Anima SnapRef는 예외입니다.** RS 샘플러에서 **모델 부스트**를 켜면 캐릭터별 참조 어텐션을 유지하면서 조건에 맞는 생성 블록에 Anima 커널을 적용할 수 있습니다. CFG에서 네거티브 프롬프트를 처리하는 행에는 영역별 셀프 어텐션 커널을 사용할 수 있습니다. 참조 마스크를 재사용하고 BF16 SnapRef LoRA 출력에 곱하는 배율이 정확히 1이면 곱셈을 생략할 수 있습니다. SnapRef 사용 중에는 토큰 LoRA 투영 융합이 꺼집니다.
+
+**Anima의 SM 12.0 전용 커널**은 Q·K 투영에 RMSNorm과 RoPE를, FFN 투영에 GELU 또는 잔차 갱신을 합칩니다. 마스크가 없는 512토큰 텍스트 어텐션도 가속합니다. 고정 크기 투영 커널은 이미지 토큰 1,849·2,809·4,096개와 CFG 배치 1·2를 지원합니다. 1,849~16,384개 범위의 다른 토큰 수에서는 실제 길이로 FFN 커널을 실행하고 마지막 타일에 남은 토큰도 처리합니다. 일반 KSampler에서 호환 BF16 Anima에 `RS 공통 모델 부스트`를 연결하면 해당 경로를 자동으로 선택합니다. PTX 경로에서는 이 전용 커널을 사용하지 않습니다.
+
+**Krea 2**는 호환되는 ComfyUI 구현에서 영역별 샘플링 커널을 사용합니다. BF16 활성값에서는 FP8 투영 입력을 재사용하고 RMSNorm·RoPE·활성화 융합 커널을 적용할 수 있습니다. FP16 활성값과 ComfyUI PyTorch SDPA를 쓰고 영역 마스크가 기존 64 MiB 캐시 한도를 넘으면, 기본 경로와 출력 비트를 비교한 뒤 영역별로 마스크 한 행을 공유하고 그룹 K·V를 사용할 수 있습니다. **모델 부스트**를 켜고 `generation_info`의 `routing_audit.krea_boost`를 확인하세요. 활성 참조·포즈 제어와 미지원 훅은 기본 경로를 사용합니다. [FP16 사용 조건과 실측](docs/release-1.1.27.md) · [FP8 scaled 실측](docs/release-1.1.25.md)
+
+**MOSS-Image**는 RS 영역별 샘플링에서 마스크가 있는 어텐션과 ConvRot 투영에 내장 커널을 사용하고, 잔차 갱신에는 comfy-kitchen의 융합 연산을 사용합니다. 마스크가 없는 어텐션용 커널은 SM 12.0 전용입니다. MOSS Image INT8 ConvRot에서는 BF16 활성값과 ComfyUI의 PyTorch SDPA를 사용하세요. Linux 검증 환경은 ComfyUI 0.46.0과 comfy-kitchen 0.2.41입니다. RS Workspace에서 **RS 영역별 배치 사용**과 **모델 부스트**를 켜면 일반·프로그레시브 샘플링에서 첫 비트 비교를 통과한 커널이 적용됩니다. 커널을 사용할 수 없어도 압축 마스크는 쓸 수 있습니다. 이미지 참조나 포즈 제어를 사용하면 MOSS 영역별 전용 커널이 꺼집니다. 네이티브 배치에서는 호환되는 ConvRot 투영 커널을 사용할 수 있습니다. 실제 실행은 `generation_info`의 `routing_audit.moss_boost`에서 확인할 수 있습니다.
+
+Anima 부스트는 한 번의 샘플링 안에서 텍스트 조건과 가중치가 같은 K/V 투영을 재사용합니다. 전체 투영이 기존 메모리 예산을 넘으면 중복되는 패딩을 한 행만 저장하고, 복원 결과가 원본과 비트 단위로 일치하는 투영만 재사용합니다. 압축 캐시 합계는 기존 예산 안에서 최대 384MiB이며 임시 작업 공간은 별도입니다. 추론 모드의 RMSNorm 가중치는 압축된 K에 매번 다시 적용하며 첫 복원 결과를 전체 K의 정규화 결과와 비트 단위로 비교합니다. 생성은 `generation_info`, 디테일러는 영역 보고서에 재사용 횟수를 기록합니다.
+
+Anima만 사용하는 일반 KSampler에서는 기존 `RS Anima Boost` 노드로도 AdaLN·잔차 융합과 텍스트 K/V 재사용을 켤 수 있습니다. 같은 경로에는 부스트 노드를 하나만 연결하세요.
+
+**RS 멀티캐릭터 디테일러**의 `anima_boost`는 생성 샘플러와 별도로 켭니다. RS Workspace의 Anima 2B 프로필에서는 생성 설정의 디테일러 항목에 있습니다. 보정 영역의 샘플링에서 AdaLN·잔차를 가속하고, 영역 보고서에 커널 실행 여부를 기록합니다. 동적 모델에서 정밀 LoRA를 적용하는 영역은 기본 경로를 사용합니다.
 
 ## 배치·마스크·부분 보정
 

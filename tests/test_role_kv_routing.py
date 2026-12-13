@@ -102,7 +102,7 @@ class RoleRoutingTests(unittest.TestCase):
         linear.weight.data.zero_()
         ref = [torch.ones(1, 1), torch.ones(1, 1), 2.]
         style = [torch.ones(1, 1), torch.ones(1, 1), 3.]
-        obj.weights = {'ref': [(linear, ref, style)], 'tgt': [(linear, ref, None)]}
+        obj.weights = {'ref': [(linear, ref, {'style': style})], 'tgt': [(linear, ref, {})]}
         for stream, mode, expected in [('ref', 'char', 2.), ('ref', 'style', 5.), ('tgt', None, 2.)]:
             with obj.lora(stream, mode=mode):
                 self.assertEqual(linear(torch.ones(1, 1)).item(), expected)

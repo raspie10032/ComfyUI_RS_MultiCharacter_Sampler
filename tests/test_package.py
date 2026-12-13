@@ -191,11 +191,15 @@ class PackageTests(unittest.TestCase):
             for arch, entries in manifest.items():
                 self.assertIn('attention-full', entries)
                 self.assertIn('attention-tail', entries)
-                self.assertEqual('attention-staged' in entries, arch == '89')
-                for variant in ('full', 'tail'):
+                self.assertEqual('attention-staged-padded' in entries, arch == '89')
+                for variant in ('full', 'padded-tail'):
                     self.assertEqual(f'attention-blackwell-{variant}' in entries, arch == '120')
-                self.assertEqual({'text-tile-flags-16', 'text-tile-flags-32',
-                                  'text-attention-flash', 'text-attention-masked'} <= entries.keys(), arch == '120')
+                for name in ('text-tile-flags-32', 'text-attention-masked'):
+                    self.assertEqual(name in entries, arch in ('89', '120'))
+                for name in ('text-tile-flags-16', 'text-attention-flash'):
+                    self.assertEqual(name in entries, arch == '120')
+                for name in ('tma-ffn-runtime-1', 'tma-ffn-runtime-2'):
+                    self.assertEqual(name in entries, arch == '120')
                 for batch in (1, 2):
                     for tokens in (1849, 2809, 4096):
                         for projection in ('tma-qk-rope', 'tma-ffn-1', 'tma-ffn-2'):
@@ -211,7 +215,7 @@ class PackageTests(unittest.TestCase):
                 for name in names:
                     self.assertTrue(bundle.read(f'{arch}/{name}.cubin').startswith(b'\x7fELF'))
 
-    def test_anima_boost_uses_only_matching_architectures_and_leaves_the_switch_available(self):
+    def test_anima_boost_accepts_ptx_targets_and_leaves_the_switch_available(self):
         boost = importlib.import_module(pkg.__name__ + '.anima_boost')
         cuda = importlib.import_module(pkg.__name__ + '.anima_boost_cuda')
         model = SimpleNamespace(load_device=torch.device('cuda:0'))
@@ -222,10 +226,10 @@ class PackageTests(unittest.TestCase):
             for platform in ('linux', 'win32'):
                 with self.subTest(platform=platform):
                     host.platform = platform
-                    for sm in ((8, 6), (8, 9), (12, 0)):
+                    for sm in ((8, 0), (8, 6), (8, 9), (9, 0), (12, 0), (12, 1)):
                         capability.return_value = sm
                         self.assertEqual(boost.boost_capability(model.load_device), sm)
-                    for sm in ((7, 5), (12, 1)):
+                    for sm in ((7, 0), (7, 5)):
                         capability.return_value = sm
                         with self.assertLogs(boost.log, 'WARNING') as warnings:
                             self.assertIs(boost.RSAnimaBoost().patch(model)[0], model)
@@ -242,10 +246,10 @@ class PackageTests(unittest.TestCase):
         with patch.object(cuda, 'sys', SimpleNamespace(platform='win32')), patch.dict(sys.modules, patches), \
                 patch.object(torch.version, 'hip', None), patch.object(torch.cuda, 'is_available', return_value=True), \
                 patch.object(torch.cuda, 'get_device_capability') as capability:
-            for sm, advanced in (((8, 6), False), ((8, 9), True), ((12, 0), True)):
+            for sm in ((8, 0), (8, 6), (8, 9), (9, 0), (12, 0), (12, 1)):
                 capability.return_value = sm
                 boost = moss.MossAttentionBoost('cuda:0', {})
-                self.assertIs(boost.advanced, advanced)
+                self.assertTrue(boost.advanced)
                 self.assertIs(boost.backend, attention.attention_pytorch)
 
     def test_packaged_boost_binds_cuda_driver_on_linux_and_windows(self):
@@ -316,7 +320,7 @@ class PackageTests(unittest.TestCase):
         x = torch.zeros((1, 128, 4), dtype=torch.bfloat16)
         weight = x.new_zeros((256, 4))
         with patch.object(torch.cuda, 'device'), patch.object(torch.cuda, 'current_stream'), \
-                patch.object(cuda, '_load_kernel') as load:
+                patch.object(cuda.portable_cuda, 'prefer_ptx', return_value=False), patch.object(cuda, '_load_kernel') as load:
             for sm, arch, grid in (((8, 6), '86', (2, 1, 1)), ((8, 9), '89', (1, 1, 1)),
                                     ((12, 0), '120', (2, 1, 1))):
                 cuda.project(x, weight, kind='qkv', capability=sm)

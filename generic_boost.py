@@ -12,6 +12,7 @@ import torch
 from torch.nn import functional as F
 
 from .anima_boost_cuda import supports_bundled_cuda_platform
+from .flux3_pair import build_pair
 from .gate_patterns import build_gate_forward, kernel_errors
 from .moss_situ import MossSiTU, build_moss_situ_forward
 from .zimage_boost import ZImagePointwise, build_zimage_forward
@@ -157,6 +158,7 @@ class _GateScope:
         # Bind to the actual loaded modules for this sample and restore those same objects.
         installed = []
         token = object()
+        checked = {}
         saved = _active.set(token)
         try:
             with _patch_lock:
@@ -167,6 +169,8 @@ class _GateScope:
                         continue
                     accelerated = _build_forward(module, module.forward, self.product, self.residual,
                                                  self.moss_situ, self.zimage)
+                    if accelerated is None:
+                        accelerated = build_pair(module, module.forward, checked, _count)
                     if accelerated is None and self.geometry_factory is not None:
                         accelerated = self.geometry_factory(module, audit=_geometry_hit)
                     if accelerated is None:
@@ -214,7 +218,9 @@ def patch_generic_boost(model, *, clone=True, geometry_factory=None):
         # Discovery may run while a sibling clone has its forward installed. The scope
         # rechecks the effective implementation, fresh weights and hooks at execution.
         original = MethodType(type(module).forward, module)
-        if geometry_factory is not None and geometry_factory(module, original=original) is not None:
+        if type(module).__module__ == "comfy.ldm.flux3.model" and type(module).__name__ == "Block":
+            names.append(name)
+        elif geometry_factory is not None and geometry_factory(module, original=original) is not None:
             names.append(name)
         elif not specialist and _build_forward(module, original, _native) is not None:
             names.append(name)
@@ -225,21 +231,8 @@ def patch_generic_boost(model, *, clone=True, geometry_factory=None):
     return patched
 
 
-class RSModelBoost:
-    CATEGORY = "RS MultiCharacter"
-    RETURN_TYPES = ("MODEL",)
-    FUNCTION = "patch"
-    DESCRIPTION = ("Accelerates compatible denoiser operations and selects specialized paths "
-                   "for supported model architectures and weight formats on NVIDIA GPUs.")
+from .universal_boost import RSUniversalModelBoost
 
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {"required": {"model": ("MODEL",)}}
 
-    def patch(self, model):
-        from .anima_boost import patch_anima_boost
-        from .krea2_boost import patch_krea2_boost
-        from .moss_generic import patch_moss_boost
-        selected = patch_krea2_boost(patch_anima_boost(model))
-        selected = patch_moss_boost(selected, clone=selected is model)
-        return (patch_generic_boost(selected, clone=selected is model),)
+class RSModelBoost(RSUniversalModelBoost):
+    """Compatibility entry point for existing RS Model Boost graphs."""

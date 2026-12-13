@@ -11,11 +11,11 @@ from zipfile import ZipFile
 import torch
 from torch.nn import functional as F
 
+from . import portable_cuda
 from .anima_boost_cuda import _arch, _check, _driver, _Kernel, _pointer, supports_bundled_cuda_platform
 
 
 BUNDLE = Path(__file__).with_name("krea2_boost_kernels.zip")
-_ARCHITECTURES = {"89", "120"}
 _THREADS = 128
 _POINTWISE_TILE = _THREADS * 8
 _INT_LIMIT = 2**31 - 1
@@ -34,8 +34,11 @@ _activation_lock = Lock()
 @lru_cache(maxsize=None)
 def _kernels(device, arch, group):
     driver = _driver()
-    with ZipFile(BUNDLE) as bundle:
-        image = bundle.read(f"{arch}/{group}.cubin")
+    if portable_cuda.use_ptx(arch):
+        image, _ = portable_cuda.image(f"krea/{group}")
+    else:
+        with ZipFile(BUNDLE) as bundle:
+            image = bundle.read(f"{arch}/{group}.cubin")
     module = _pointer()
     _check(driver.cuModuleLoadData, ct.byref(module), ct.cast(ct.c_char_p(image), _pointer))
     try:
@@ -55,8 +58,10 @@ def _eligible(x, *others):
     return (
         x.is_cuda and x.dtype == torch.bfloat16 and 0 < x.numel() <= _INT_LIMIT
         and torch.is_inference_mode_enabled()
-        and all(other.device == x.device and other.dtype == x.dtype for other in others)
-        and supports_bundled_cuda_platform() and _arch(x.device) in _ARCHITECTURES
+        and not x.is_neg() and all(other.device == x.device and other.dtype == x.dtype
+                                   and not other.is_neg() for other in others)
+        and supports_bundled_cuda_platform() and not torch.version.hip
+        and torch.cuda.get_device_capability(x.device)[0] >= 8
     )
 
 
@@ -88,7 +93,7 @@ def _batch_stride(tensor, x):
 def norm_affine(norm, x, scale, shift):
     if x.ndim != 3 or not x.is_contiguous() or not _norm_eligible(norm, x, 6144):
         return None
-    if any(t.device != x.device or t.dtype != x.dtype or t.data_ptr() % 8 for t in (scale, shift)):
+    if any(t.device != x.device or t.dtype != x.dtype or t.is_neg() or t.data_ptr() % 8 for t in (scale, shift)):
         return None
     scale_stride = _batch_stride(scale, x)
     shift_stride = _batch_stride(shift, x)
@@ -108,7 +113,7 @@ def norm_rotary(norm, x, freqs):
             or freqs.device != x.device or freqs.dtype != torch.float32
             or freqs.ndim != 6 or freqs.shape[1:] != (1, x.size(2), 64, 2, 2)
             or freqs.size(0) not in (1, x.size(0)) or freqs.numel() > _INT_LIMIT
-            or not freqs.is_contiguous() or freqs.data_ptr() % 16):
+            or freqs.is_neg() or not freqs.is_contiguous() or freqs.data_ptr() % 16):
         return None
     out = torch.empty(x.shape, dtype=x.dtype, device=x.device)
     rows = x.numel() // 128

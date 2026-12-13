@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {workspaceText, WorkspaceError} from './app_messages.js';
 import {modelMissingMessages} from './app_diagnostics.js';
+const isSnapRef = method => ['snapref', 'snapref_char'].includes(method);
 // The graph is the document. This module only connects existing public nodes.
 export const VERSION = 1;
 // These values cross the workflow JSON boundary. Frontends may wrap otherwise
@@ -147,6 +148,8 @@ export class Workspace {
             const sampler = this.node(role);
             for (const [key, value] of Object.entries(preset.settings)) setValue(sampler, key, value);
             setValue(sampler, 'anima_boost', false);
+            setValue(sampler, 'snapref_adapter', 'auto');
+            setValue(sampler, 'snapref_two_characters', false);
         }
         const detail = this.node('detail');
         if (detail) {
@@ -179,11 +182,16 @@ export class Workspace {
     activeReferences() {
         const prompt = this.node('prompt'), count = this.count();
         return Object.keys(this.state.refs)
-            .filter(i => Number(i) <= count && this.state.refs[i] && widget(prompt, `character${i}_enable`)?.value !== false)
+            .filter(i => Number(i) <= count && this.state.refs[i] && widget(prompt, `character${i}_enable`)?.value !== false
+                && widget(prompt, `character${i}_kind`)?.value !== 'text')
             .map(i => this.node(`ref${i}`))
             .filter(ref => widget(ref, 'enabled')?.value !== false && Number(widget(ref, 'strength')?.value ?? 1) > 0);
     }
     supportsSnapRefStyle() { return ['anima', 'anima29'].includes(this.model?.profile); }
+    supportsSnapRefPair(refs = this.activeReferences()) {
+        return this.supportsSnapRefStyle() && refs.length > 0 && refs.length <= 2 &&
+            refs.every(ref => isSnapRef(widget(ref, 'anima_method')?.value));
+    }
     issues(t = workspaceText) {
         if (!this.model) return [t('chooseInstalled')];
         const errors = modelMissingMessages(this.model, t), cap = this.model.capabilities;
@@ -198,7 +206,7 @@ export class Workspace {
         const style = this.node('snapref_style');
         const usesStyle = this.supportsSnapRefStyle() && this.state.snaprefStyle &&
             widget(style, 'enabled')?.value !== false && Number(widget(style, 'strength')?.value ?? 0) > 0;
-        if (usesStyle && methods.some(method => !['snapref', 'snapref_char'].includes(method))) {
+        if (usesStyle && !methods.every(isSnapRef)) {
             errors.push(t('matchSnapRefStyle'));
         }
         const mossRefs = this.model.profile === 'moss'
@@ -208,7 +216,7 @@ export class Workspace {
         if (this.model.profile === 'anima29' && methods.includes('role_kv')) errors.push(t('legacyRoleKV'));
         const learnedPose = this.state.pose && widget(this.node('pose'), 'pose_control')?.value !== 'masks_only' && Number(widget(this.node('pose'), 'pose_strength')?.value ?? 1) > 0;
         const animaRefPose = this.model.profile === 'anima' &&
-            (methods.every(method => ['snapref', 'snapref_char'].includes(method)) ||
+            (methods.every(isSnapRef) ||
              methods.every(method => method === 'reference_frame_v2'));
         const mossRefPose = mossRefs > 0 && mossRefs === activeRefs.length;
         if (learnedPose && cap.pose && refs && !cap.pose_reference && !animaRefPose && !mossRefPose) {
@@ -266,6 +274,7 @@ export class Workspace {
             }
         }
         for (let i = 1; i <= this.count(); i++) if (this.state.refs[i]) {
+            if (widget(this.node('prompt'), `character${i}_kind`)?.value === 'text') continue;
             const ref = this.node(`ref${i}`, 'RSMultiCharacterReference'), image = this.node(`image${i}`, 'LoadImage');
             setValue(ref, 'character_id', i); connect(image, 0, ref, 'image');
             const maskInput = inputIndex(ref, 'reference_mask');
@@ -299,6 +308,14 @@ export class Workspace {
         connect(...m, sampler, 'model'); connect(...c, sampler, 'clip'); connect(...vae, sampler, 'vae');
         connect(this.node('finalize'), 0, sampler, 'character_pipe');
         const refs = this.activeReferences();
+        if (!this.supportsSnapRefStyle() && widget(sampler, 'snapref_adapter')?.value !== 'auto') {
+            setValue(sampler, 'snapref_adapter', 'auto');
+        }
+        // Two characters is a v3 branch for character images. Keep the selected
+        // adapter for Style or larger scenes, but never queue a hidden checkbox.
+        if (widget(sampler, 'snapref_two_characters')?.value && !this.supportsSnapRefPair(refs)) {
+            setValue(sampler, 'snapref_two_characters', false);
+        }
         const snapRefPose = model.profile === 'moss' && this.state.pose &&
             widget(this.node('pose'), 'pose_control')?.value !== 'masks_only' &&
             Number(widget(this.node('pose'), 'pose_strength')?.value ?? 1) > 0 &&

@@ -41,7 +41,7 @@ active reference slots. SnapRef modes can differ by slot.
 |---|---|
 | `reference_frame` | Default pilot frame for 2B / 2.9B. |
 | `reference_frame_v2` | Asymmetric rank-64 Ref Adapter for 2B / 2.9B with sample-scoped K/V caching. Supports LLLite on 2B. [Guide](anima-reference-v2.md) |
-| `snapref` / `snapref_char` | SnapRef v2a for 2B / 2.9B. Choose character + style or character mode. Supports LLLite 3D pose on 2B and compatible character LoRAs in Normal or Token mode. [Upstream model](https://huggingface.co/0ppxnhximxr/snapref-v2a) |
+| `snapref` / `snapref_char` | Character + style or character only for 2B / 2.9B. The sampler selects [v2a](https://huggingface.co/0ppxnhximxr/snapref-v2a), v2s PRE1 or [v3](#snapref-v3). Supports LLLite 3D pose on 2B and compatible character LoRAs in Normal or Token mode. |
 | `role_kv_v2` / `role_kv_v3` | Role Ref KV BF16 weights for 2B / 2.9B. V3 accepts a separate pose image on the node. [Guide](anima-role-kv.md) |
 | `role_kv` | Legacy v1 for 2B and existing workflows. |
 
@@ -49,6 +49,43 @@ The new reference adapters use the original 28 blocks on Anima 2.9B. Reference
 quality on 2.9B depends on how well the 2B-trained weights transfer. Use the
 numbered image input for each character to keep the adapter's K/V bank assigned
 to that slot.
+
+### SnapRef v3
+
+Keep your numbered **RS Image Reference** nodes and optional **RS SnapRef Style
+Reference**. Choose `snapref_adapter` on **RS MultiCharacter Sampler**.
+In RS Workspace, open **Characters → SnapRef**.
+
+| Adapter | With `snapref_two_characters` off (default) | With it on |
+|---|---|---|
+| `auto` (default) | v2a for numbered references, v2s PRE1 for shared Style or Mix | v3 BF16 |
+| `v3` | v3 BF16 | v3 BF16 |
+| `v3_fp8` | v3 FP8 | v3 FP8 |
+
+For a two-person scene, turn on `snapref_two_characters`. The branch was
+trained for two people. Give each character a solo picture, or give one a
+picture and describe the other in the prompt. Keep a people-count tag such as
+`2girls` in the scene prompt. You need one or two active numbered SnapRef
+references. Extra prompt slots for props and an optional shared style picture
+do not count toward this limit. For style alone, leave the switch off.
+
+The switch adds v3's trained two-character branch to RS regional guidance.
+`snapref` uses `duo` for character and style. `snapref_char` uses `char_duo`
+for character only. Both use the branch during reference encoding and target
+attention. The upstream author tested Character and Mix with this branch but
+trained it in Character & Style mode. Use RS positions to guide placement.
+Picture order cannot guarantee left and right, and outfits can still mix.
+
+To reuse saved settings, reconnect your reference images and enable
+`use_image_settings`. RS restores the adapter for active SnapRef inputs and
+the two-character switch when one or two numbered references are active.
+The saved metadata contains no reference pixels.
+
+RS verifies the selected file on first use and downloads it if missing.
+`snapref_v3.safetensors` is 728 MiB. `snapref_v3_fp8.safetensors` is 374 MiB
+and stores scaled FP8 weights that are restored to BF16 for use. Results can
+differ between the two files and from v2 at the same seed.
+[Upstream guide](https://huggingface.co/0ppxnhximxr/snapref-v3) · [Release post](https://arca.live/b/aiart/191999971) · [CircleStone Labs Non-Commercial License and notice](../THIRD_PARTY_NOTICES.md#snapref-v3)
 
 ### SnapRef v2s PRE1 Style and Mix
 
@@ -60,11 +97,11 @@ canvas. [Original post](https://arca.live/b/aiart/190994608) · [Upstream Mix gu
    character's appearance. Choose `snapref` to also bring in that image's style.
 2. Connect **RS SnapRef Style Reference (Anima)** anywhere on the building pipe
    before **Finalize**. Give it one style image and set its own **Strength**.
-   In RS Workspace, use **Characters → SnapRef v2s PRE1 → Use shared style reference**.
+   In RS Workspace, use **Characters → SnapRef → Use shared style reference**.
 3. Queue **RS MultiCharacter Sampler** or **RS Progressive Resolution Sampler**.
-   Style alone can also be used with characters described by prompts. Set style
-   strength to 0 or turn it off to use the original SnapRef v2a route for any
-   remaining SnapRef character references.
+   Style alone can also be used with characters described by prompts. With
+   default sampler settings, setting style strength to 0 or turning style off
+   returns remaining SnapRef character references to v2a.
 
 Mix reads numbered references in their own regions and reads the shared style
 across the full canvas, including the background. Both use positive CFG.
@@ -128,11 +165,34 @@ Krea 2는 Identity Edit v2, FLUX는 네이티브 참조**를 사용합니다. An
 **FLUX.1은 Kontext 체크포인트를 직접 선택**하세요. 일반 Dev/Schnell이 자동으로
 Kontext가 되는 것은 아닙니다.
 
+**Anima에서 SnapRef v3 사용하기.** 기존 번호별 **이미지 참조**와 **RS SnapRef
+그림체 참조** 연결을 유지하고 샘플러의 `snapref_adapter`에서 `v3`(BF16) 또는
+`v3_fp8`을 선택합니다. 기본값 `auto`는 번호별 참조만 있으면 v2a, 공통 그림체가
+있으면 v2s PRE1을 사용합니다. `snapref_two_characters`를 켜면 `auto`는 v3 BF16을
+선택합니다. FP8은 저장 용량을 줄인 파일이며 실행할 때 BF16으로 복원합니다.
+같은 시드에서도 BF16 파일과 결과가 달라질 수 있습니다.
+
+이미지 설정을 재사용하려면 참조 이미지를 다시 연결하고 `use_image_settings`를
+켜세요. 활성 SnapRef 입력이 있으면 어댑터를 복원합니다. 번호별 참조가 한두 장이면
+2인 모드 설정도 복원합니다. 참조 이미지의 픽셀은 메타데이터에 저장하지 않습니다.
+
+두 사람을 그릴 때는 `snapref_two_characters`를 켭니다. Workspace에서는
+**캐릭터 → SnapRef**에서 **2인 모드 (v3)** 옵션을 켭니다.
+각 캐릭터가 혼자 나온 이미지를 한 장씩 연결하거나
+한 명만 이미지로 참조하고 다른 한 명은 프롬프트로 설명하세요. 장면 프롬프트에는
+`2girls`처럼 인원수를 적습니다. 번호별 참조는 한두 장이 필요합니다. 소품을 적은
+프롬프트 슬롯과 공통 그림체 한 장은 이 제한에 포함되지 않습니다.
+그림체만 참조할 때는 이 옵션을 끕니다.
+기존 RS 영역 지정에 v3의 2인용 학습 분기가 추가됩니다. `snapref`는 `duo`,
+`snapref_char`는 `char_duo`를 사용합니다. 이미지 순서만으로 좌우 위치가
+보장되지는 않으며 의상이 섞일 수 있습니다.
+[공개 원문](https://arca.live/b/aiart/191999971) · [가중치 및 비상업용 라이선스](../THIRD_PARTY_NOTICES.md#snapref-v3)
+
 **Anima의 SnapRef v2s Mix.** Mix를 공개해 주신 원작자에게 감사드립니다.
 원글의 기능을 RS에서 번호별 캐릭터와 공통 그림체를 따로 참조하도록 확장했습니다.
 번호별 **이미지 참조**를 `snapref_char`로 두고, **RS SnapRef 그림체 참조**에
 그림체 이미지 한 장을 연결한 뒤 **파이프 완성**으로 이어 주세요.
-Workspace에서는 **캐릭터 → SnapRef v2s PRE1 → 공통 그림체 참조 사용**을 켭니다.
+Workspace에서는 **캐릭터 → SnapRef → 공통 그림체 참조 사용**을 켭니다.
 그림체 강도는 캐릭터 강도와 독립적으로 조절할 수 있습니다. [공개 원문](https://arca.live/b/aiart/190994608)
 
 **MOSS-Image Base에서 SnapRef Moss PRE1 사용하기.** 번호별 이미지 참조 노드의
@@ -158,6 +218,14 @@ Edit v2、FLUXはネイティブ参照へ切り替えます。FLUX.1はKontext�
 ください。MOSS-Image Base では `moss_method=snapref_moss` で SnapRef Moss PRE1 を選べます。番号をPrompt・Positionと
 合わせてください。重なりでは特徴が混ざる場合があります。画像はメタデータに
 含まれず、Detailerには適用しません。
+
+**Anima の SnapRef v3** は既存の番号付き画像参照と共通画風の接続を使い、
+サンプラーの `snapref_adapter` で `v3`（BF16）または `v3_fp8` を選びます。
+既定の `auto` は番号付き参照のみなら v2a、共通画風を使うと v2s PRE1、
+`snapref_two_characters` を有効にすると v3 BF16 を選びます。2人用の設定では
+各人物が単独で写った画像を1枚ずつ、または1人分だけ用意し、もう1人をプロンプトで指定します。
+人物の参照画像は1〜2枚です。小物用のプロンプト枠や共通画風の画像は別に追加できます。
+画風だけの場合は2人用の設定をオフにします。画像の順序で左右の配置は保証されません。
 
 ## References
 

@@ -187,6 +187,10 @@ class SDXLRouting:
                               self.part_cells[(h, w, q.device)], len(self.masks),
                               self.pose['strength'], (r['common_prior'], 1.),
                               r['character_value_gain'], self.pose.get('bank_ids'))
+        elif q.is_cuda:
+            from .regional_graph import regional_cross
+            out = regional_cross(qh, kh, vh, groups, r['text_lengths'], r['kinds'],
+                                 r['common_prior'], r['character_value_gain'])
         else:
             out = route_cross(qh, kh, vh, groups, r["text_lengths"], r["kinds"],
                               weights=(r["common_prior"], 1.), character_gain=r["character_value_gain"])
@@ -203,7 +207,12 @@ class SDXLRouting:
         if separation or exclusive:
             key = (q.shape[1], qh.dtype, q.device)
             if key not in self.biases:
-                self.biases[key] = protected_self_bias(groups,q.shape[1],qh,separation,exclusive)
+                from .universal_boost import current
+                cache = current()
+                def build():
+                    return protected_self_bias(groups, q.shape[1], qh, separation, exclusive)
+                self.biases[key] = build() if cache is None else cache.mask(
+                    ("spatial", tuple(groups), *key, separation, exclusive), build)
             bias = self.biases[key]
         out = sdpa(qh, kh, vh, bias)
         self.audit["self_calls"] += 1

@@ -16,6 +16,7 @@ from zipfile import BadZipFile
 import torch
 from torch.nn import functional as F
 
+from . import portable_cuda
 from .anima_boost_cuda import supports_bundled_cuda_platform
 from .token_lora import TokenRegionalLora, caption_constants, selected_caption_affinity
 
@@ -98,9 +99,11 @@ class KreaBoost:
 
         if (self.device.type != 'cuda' or torch.version.hip or not torch.cuda.is_available()
                 or not supports_bundled_cuda_platform()
-                or torch.cuda.get_device_capability(self.device) not in ((8, 9), (12, 0))):
-            audit['fallback_reason'] = 'requires 64-bit Linux or Windows and NVIDIA CUDA SM 8.9 or 12.0'
+                or (capability := torch.cuda.get_device_capability(self.device))[0] < 8):
+            audit['fallback_reason'] = 'requires 64-bit Linux or Windows and NVIDIA CUDA SM 8.0 or newer'
             return
+        if portable_cuda.use_ptx(portable_cuda.arch_number(capability)):
+            audit['kernel_route'] = 'ptx'
         if self.device.index is None:
             self.device = torch.device('cuda', torch.cuda.current_device())
         try:
