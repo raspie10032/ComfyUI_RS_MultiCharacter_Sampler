@@ -14,6 +14,7 @@ from torch.nn import functional as F
 from .anima_boost_cuda import supports_bundled_cuda_platform
 from .flux3_pair import build_pair
 from .gate_patterns import build_gate_forward, kernel_errors
+from .minimax_image_boost import build_image_forward, compatible_block
 from .moss_situ import MossSiTU, build_moss_situ_forward
 from .zimage_boost import ZImagePointwise, build_zimage_forward
 from .gated_residual import GatedResidual, build_residual_forward
@@ -171,6 +172,8 @@ class _GateScope:
                                                  self.moss_situ, self.zimage)
                     if accelerated is None:
                         accelerated = build_pair(module, module.forward, checked, _count)
+                    if accelerated is None and type(module).__module__ == "comfy.ldm.minimax.model":
+                        accelerated = build_image_forward(diffusion, module, module.forward, checked, _count)
                     if accelerated is None and self.geometry_factory is not None:
                         accelerated = self.geometry_factory(module, audit=_geometry_hit)
                     if accelerated is None:
@@ -219,6 +222,8 @@ def patch_generic_boost(model, *, clone=True, geometry_factory=None):
         # rechecks the effective implementation, fresh weights and hooks at execution.
         original = MethodType(type(module).forward, module)
         if type(module).__module__ == "comfy.ldm.flux3.model" and type(module).__name__ == "Block":
+            names.append(name)
+        elif type(module).__module__ == "comfy.ldm.minimax.model" and compatible_block(diffusion, module, original):
             names.append(name)
         elif geometry_factory is not None and geometry_factory(module, original=original) is not None:
             names.append(name)

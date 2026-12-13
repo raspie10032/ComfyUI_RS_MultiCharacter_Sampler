@@ -6,6 +6,7 @@ versions and downloadable assets, see [GitHub Releases](https://github.com/raspi
 
 | Version | Main change | Details |
 | --- | --- | --- |
+| **1.1.32 Hangeul** | Enable Model Boost for compatible MOSS FITQ blocks and add checked MiniMax H3 modulation. Include four-model FITQ benchmarks and workflows. | [Release notes](docs/release-1.1.32.md) |
 | **1.1.31 Hangeul** | Add Universal Model Boost, portable regional caching and SnapRef v3 for Anima. | [Release notes](docs/release-1.1.31.md) |
 | **1.1.30 Hangeul** | Add SnapRef v2s PRE1 shared style and Mix for Anima 2B and 2.9B. | [Release notes](docs/release-1.1.30.md) |
 | **1.1.29 Hangeul** | Import images from a local folder as personal 3D scene presets with SAM 3D Body. | [Release notes](docs/release-1.1.29.md) |

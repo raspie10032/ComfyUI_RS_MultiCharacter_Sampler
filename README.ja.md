@@ -4,6 +4,8 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.1.32 Hangeul](docs/release-1.1.32.md)** では MOSS FITQ の KSampler 高速化と MiniMax H3 の変調演算の最適化（試験対応）を追加しました。FITQ モデル 4 種の測定結果とワークフロー 7 種を公開しています。FITQ モデルには [ComfyUI-FITQ](https://github.com/IHaBiS02/ComfyUI-FITQ) が別途必要です。
+
 **[1.1.31 Hangeul](docs/release-1.1.31.md)** では KSampler 用の **RS Universal Model Boost** と RS サンプラー用の領域キャッシュを追加しました。Anima では [SnapRef v3](docs/image-reference.md#snapref-v3) の2人モードとアダプターの自動ダウンロードを利用できます。
 
 ## ワークフローのダウンロード

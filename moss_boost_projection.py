@@ -212,11 +212,13 @@ def _try_qkv(operands, weight, weight_scales, x, boost, routing, rope):
 
 
 def _project_input(x, norm, mod, index, linear, boost, routing, rope=None):
+    if not _plain_linear(linear):
+        return None
     import comfy.ops
     from comfy_kitchen.backends import cuda as kitchen
 
     if (getattr(kitchen, "_DISABLE_CUTLASS_INT8", True)
-            or x.is_neg() or x.data_ptr() % 16 or not _plain_linear(linear) or linear.in_features != 3072
+            or x.is_neg() or x.data_ptr() % 16 or linear.in_features != 3072
             or any(t.numel() != 3072 or t.dtype != x.dtype or t.device != x.device or t.is_neg()
                    or not t.is_contiguous()
                    for t in (mod[index], mod[index + 1]))):

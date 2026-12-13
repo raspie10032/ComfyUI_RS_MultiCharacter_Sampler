@@ -68,12 +68,13 @@ def _kv_map(pointer, rows, stride):
     return _DESCRIPTOR.pack(ct.string_at(address, 128), rows, _CHANNELS, stride, 1)
 
 
-def _launch(q, k, v, arch, name, mask_ptr):
+def _launch(q, k, v, arch, name, mask_ptr, *, out=None):
     queries, keys = q.size(1), k.size(1)
     device = q.device
     with torch.cuda.device(device):
         kernel = _load_kernel(device, arch, name)
-        out = q.new_empty(q.shape)
+        if out is None:
+            out = q.new_empty(q.shape)
         if arch != 120 or portable_cuda.prefer_ptx():
             arguments = _ADA_ARGS.pack(q.data_ptr(), k.data_ptr(), v.data_ptr(), out.data_ptr(),
                                        mask_ptr, queries, keys, _HEAD_WIDTH, q.stride(1),
@@ -111,6 +112,19 @@ def masked_attention(q, k, v, heads, mask):
 
 def unmasked_attention(q, k, v, heads):
     """Return MOSS Flash attention on Blackwell for the verified sequence range."""
+    if q.ndim == 3 and q.size(0) == 2 and q.shape == k.shape == v.shape:
+        # The kernel has no batch dimension. Write each independent attention
+        # into a disjoint slice, then verify the whole batch in kernel_attention.
+        parts = [(q[i:i+1], k[i:i+1], v[i:i+1]) for i in range(2)]
+        if (portable_cuda.prefer_ptx() or not 2600 <= q.size(1) < 6500
+                or not all(_supports_qkv(*part, heads) for part in parts)
+                or torch.cuda.get_device_capability(q.device) != (12, 0)):
+            return None
+        out = q.new_empty(q.shape)
+        name = "flash-64" if k.size(1) >= 3800 else "flash-32"
+        for i, part in enumerate(parts):
+            _launch(*part, 120, name, 0, out=out[i:i+1])
+        return out
     if (portable_cuda.prefer_ptx() or not _supports_qkv(q, k, v, heads) or not 2600 <= k.size(1) < 6500
             or not 768 <= q.size(1) < 6500 or torch.cuda.get_device_capability(q.device) != (12, 0)):
         return None

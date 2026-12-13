@@ -4,6 +4,8 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
+**[1.1.32 Hangeul](docs/release-1.1.32.md)** 为 MOSS FITQ 增加了 KSampler 加速，并实验性地优化了 MiniMax H3 的调制运算。发布页提供 4 款 FITQ 模型的实测结果和 7 个工作流。使用 FITQ 模型需另行安装 [ComfyUI-FITQ](https://github.com/IHaBiS02/ComfyUI-FITQ)。
+
 **[1.1.31 Hangeul](docs/release-1.1.31.md)** 为 KSampler 新增 **RS Universal Model Boost**，并为 RS 采样器添加区域缓存。Anima 支持 [SnapRef v3](docs/image-reference.md#snapref-v3) 双人模式和适配器自动下载。
 
 ## 下载工作流
