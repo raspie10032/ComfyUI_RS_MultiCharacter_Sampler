@@ -10,6 +10,7 @@ from comfy.sampler_helpers import convert_cond
 from comfy.samplers import process_conds
 from comfy.patcher_extension import WrappersMP, get_wrappers_with_key
 
+from .anima_attention import RegionalKitchen, regional_backend
 from .anima_korean_text import KOREAN_BYPASS
 from .interaction import protected_self_bias, exclusive_schedule
 from .resolution_control import separation_for_grid
@@ -50,6 +51,7 @@ class AnimaRouting:
         self.sigmas = None
         self.spatial_bias = None
         self.spatial_bias_separation = None
+        self.regional_kitchen = RegionalKitchen()
         self.attention_boost = None
         self.token_boost = None
         self.role_kv_runtime = None
@@ -72,6 +74,7 @@ class AnimaRouting:
         self.audit["evaluation_sigmas"] = actual_sigmas[:-1]
         self.spatial_bias = None
         self.spatial_bias_separation = None
+        self.regional_kitchen = RegionalKitchen()
         self.contexts = self.groups = self.part_cells = None
         self.korean_contexts = None
         self.audit.update(cross_calls=0, self_calls=0, forwards=[], restored_forwards=0)
@@ -300,9 +303,26 @@ class AnimaRouting:
                 return compact_attention(q, k, v, self.spatial_bias)
             if weak_spatial:
                 reference_slots = options.get('rs_reference_slots', ())
-                if (self.attention_boost is not None and snapref is None and not reference_slots
-                        and not options.get('rs_reference_frame') and not options.get('patches')
-                        and not options.get('patches_replace') and not options.get('optimized_attention_override')):
+                plain = (snapref is None and not reference_slots
+                         and not options.get('rs_reference_frame') and not options.get('patches')
+                         and not options.get('patches_replace') and not options.get('optimized_attention_override'))
+                zero_bias = separation == 0 and exclusive_separation in (None, 0)
+                backend = None
+                if (plain and preferred_attention is not None and self.pose is None
+                        and self.role_kv_runtime is None and not getattr(self, 'token_lora', None)
+                        and torch.is_inference_mode_enabled() and q.is_cuda and not torch.version.hip
+                        and q.shape == k.shape == v.shape and q.shape[0] in (1, 2)
+                        and q.device == k.device == v.device and q.stride(-1) == k.stride(-1) == v.stride(-1) == 1
+                        and q.shape[1:] == (4096, 16, 128) and q.dtype == k.dtype == v.dtype == torch.bfloat16):
+                    backend = regional_backend(preferred_attention, zero_bias)
+                if backend == 'sol':
+                    result = preferred_attention.function(q.transpose(1, 2), k.transpose(1, 2),
+                                                          v.transpose(1, 2), q.shape[2], skip_reshape=True)
+                    record['zero_bias_sol_calls'] = record.get('zero_bias_sol_calls', 0) + 1
+                    self.audit['self_calls'] += 1
+                    record['self_blocks'].append(transformer_options['block_index'])
+                    return result
+                if backend is None and self.attention_boost is not None and plain:
                     boosted = self.attention_boost.attend(q, k, v, self.groups, separation, exclusive_separation, record)
                     if boosted is not None:
                         self.audit['self_calls'] += 1
@@ -321,7 +341,11 @@ class AnimaRouting:
                 if "self_bias_foreign" not in record and len(self.groups) > 1:
                     record["self_bias_foreign"] = float(self.spatial_bias[self.groups[0][0], self.groups[1][0]])
                     record["self_bias_own"] = float(self.spatial_bias[self.groups[0][0], self.groups[0][0]])
-                if snapref is not None:
+                if backend == 'int8':
+                    result = self.regional_kitchen.attend(
+                        preferred_attention, q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
+                        self.spatial_bias, self.attention_boost is not None, zero_bias, record)
+                elif snapref is not None:
                     def negative(qi, ki, vi):
                         if (self.attention_boost is not None and not reference_slots and
                                 not any(options.get(key) for key in ('rs_reference_frame', 'patches',

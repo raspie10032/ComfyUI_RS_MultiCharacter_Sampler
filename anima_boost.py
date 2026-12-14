@@ -10,6 +10,7 @@ import torch
 from torch.nn.modules import module as nn_module
 
 from . import portable_cuda
+from .anima_attention import native_attention_override
 from .anima_boost_blackwell import (
     AdaFeedForward, BlackwellBlockBoost, RegionalTextAttention, can_pack_key_norm, resolve_mma_tie, sdpa_configuration,
 )
@@ -91,10 +92,12 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
         x, emb, context = x_B_T_H_W_D, emb_B_T_D, crossattn_emb
         rope_emb, adaln, extra_pos = rope_emb_L_1_1_D, adaln_lora_B_T_3D, extra_per_block_pos_emb
         options = transformer_options
+        override = options.get("optimized_attention_override") if options else None
         native_args = (x, emb, context, rope_emb, adaln, extra_pos)
         if (not options or not options.get(BOOST_KEY) or extra_pos is not None
                 or options.get("patches") or options.get("patches_replace")
-                or options.get("optimized_attention_override")
+                or (override is not None and (options.get(TOKEN_BOOST_KEY) is not None
+                                              or not native_attention_override(override)))
                 or not torch.is_inference_mode_enabled() or not x.is_cuda
                 or x.dtype != torch.bfloat16 or emb.dtype != x.dtype
                 or x.ndim != 5 or x.shape[-1] != 2048 or emb.shape[:2] != x.shape[:2]
@@ -151,12 +154,15 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
                 or nn_module._global_forward_hooks or nn_module._global_forward_pre_hooks
                 or not supports_image_tokens(x.shape[1] * x.shape[2] * x.shape[3]))):
             token_boost = None
-        blackwell_eligible = blackwell is not None and token_boost is None
+        blackwell_eligible = override is None and blackwell is not None and token_boost is None
         use_blackwell = blackwell_eligible and blackwell.supports(x)
         count_blackwell = options.get(COUNT_BLACKWELL)
 
         def attend(module, stage_input, context):
             query = stage_input.to(emb.dtype).flatten(1, 3)
+            if override is not None:
+                # Preserve the selector, QKV containers, masks and ComfyUI module hooks.
+                return module(query, context, rope_emb=rope_emb, transformer_options=options).reshape_as(x)
             text_kv = _text_kv(module, context, options, core) if context is not None and token_compatible else None
             if token_boost is not None:
                 return token_boost.attention(module, query, context, rope_emb, options, core, text_kv=text_kv).reshape_as(x)
@@ -195,7 +201,7 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
                               text_attention, cross_gate)
         if token_boost is not None:
             return token_boost.feed_forward(block.mlp, normalized.to(emb.dtype), x, mlp_gate.to(x.dtype), core)
-        if ada is not None and ada.supports(x):
+        if override is None and ada is not None and ada.supports(x):
             up = ada.activate(block.mlp, normalized, core, count_blackwell)
             if up is not None:
                 return torch.addcmul(x, mlp_gate.to(x.dtype), block.mlp.layer2(up).to(x.dtype))

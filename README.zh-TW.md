@@ -4,6 +4,8 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [詳細文件](docs/README.md) · [更新記錄](CHANGELOG.md) · [釋出版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
+**[1.1.33 Hangeul](docs/release-1.1.33.md)** 支援在 Anima 中搭配相容的內建 Kitchen INT8、SOL 選擇節點使用模型加速。提供 13 組可比較加速開關效果的工作流程，其中包含兩種可選的五區域設定。
+
 **[1.1.32 Hangeul](docs/release-1.1.32.md)** 為 MOSS FITQ 加入 KSampler 加速，並實驗性地最佳化 MiniMax H3 的調變運算。發行頁提供 4 款 FITQ 模型的實測結果與 7 個工作流程。使用 FITQ 模型需另行安裝 [ComfyUI-FITQ](https://github.com/IHaBiS02/ComfyUI-FITQ)。
 
 **[1.1.31 Hangeul](docs/release-1.1.31.md)** 為 KSampler 新增 **RS Universal Model Boost**，並為 RS 取樣器加入區域快取。Anima 支援 [SnapRef v3](docs/image-reference.md#snapref-v3) 雙人模式及自動下載配接器。
