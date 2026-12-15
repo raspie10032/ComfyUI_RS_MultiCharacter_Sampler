@@ -4,6 +4,8 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.0 Hangeul](docs/release-1.2.0.md)** adds [RS Universal Compression Streaming](docs/compression.md). Pack supported models into `.comp.safetensors` copies and stream them through the RS loader. Start with the [Krea 2 INT8 example](examples/compression/krea2-int8-2048.json).
+
 **[1.1.33 Hangeul](docs/release-1.1.33.md)** keeps Anima Model Boost active with compatible built-in Kitchen INT8 and SOL selectors. Try the 13 paired workflows, including two opt-in regional settings.
 
 **[1.1.32 Hangeul](docs/release-1.1.32.md)** adds Model Boost for compatible MOSS FITQ blocks and experimental MiniMax H3 modulation. See the four-model FITQ results and seven example workflows. FITQ checkpoints require [ComfyUI-FITQ](https://github.com/IHaBiS02/ComfyUI-FITQ) separately.

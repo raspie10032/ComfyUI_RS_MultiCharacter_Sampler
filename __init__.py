@@ -20,8 +20,10 @@ from .anima_korean_text import RSAnimaKoreanTextLoader
 from .anima_boost import RSAnimaBoost
 from .generic_boost import RSModelBoost
 from .universal_boost import RSUniversalModelBoost
+from . import compression
 
 NODE_CLASS_MAPPINGS = {
+    **compression.NODE_CLASS_MAPPINGS,
     "RSAnimaBoost": RSAnimaBoost,
     "RSModelBoost": RSModelBoost,
     "RSUniversalModelBoost": RSUniversalModelBoost,
@@ -54,6 +56,7 @@ NODE_CLASS_MAPPINGS = {
     "RSMultiCharacterTaggerLoader": RSMultiCharacterTaggerLoader,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
+    **compression.NODE_DISPLAY_NAME_MAPPINGS,
     "RSAnimaBoost": "RS Anima Boost",
     "RSModelBoost": "RS Model Boost",
     "RSUniversalModelBoost": "RS Universal Model Boost",
@@ -94,6 +97,6 @@ for node_class in NODE_CLASS_MAPPINGS.values():
     shared_pipe_inputs(node_class)
 
 WEB_DIRECTORY = "./web"
-__version__ = "1.1.33"
+__version__ = "1.2.0"
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

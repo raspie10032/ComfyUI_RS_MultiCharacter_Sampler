@@ -6,6 +6,7 @@ versions and downloadable assets, see [GitHub Releases](https://github.com/raspi
 
 | Version | Main change | Details |
 | --- | --- | --- |
+| **1.2.0 Hangeul** | Add RS Universal Compression Streaming, lossless diffusion, text encoder and VAE packing, native integer loaders and example workflows. | [Release notes](docs/release-1.2.0.md) |
 | **1.1.33 Hangeul** | Keep Anima Boost active with supported ComfyUI attention selectors. Add opt-in regional Kitchen INT8 and late SOL with 13 paired examples. | [Release notes](docs/release-1.1.33.md) |
 | **1.1.32 Hangeul** | Enable Model Boost for compatible MOSS FITQ blocks and add checked MiniMax H3 modulation. Include four-model FITQ benchmarks and workflows. | [Release notes](docs/release-1.1.32.md) |
 | **1.1.31 Hangeul** | Add Universal Model Boost, portable regional caching and SnapRef v3 for Anima. | [Release notes](docs/release-1.1.31.md) |

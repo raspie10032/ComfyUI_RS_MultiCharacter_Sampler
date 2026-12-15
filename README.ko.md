@@ -4,6 +4,8 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.0 한글](docs/release-1.2.0.md)**에서는 [RS 범용 압축 스트리밍](docs/compression.ko.md)을 추가했습니다. 지원하는 모델을 `.comp.safetensors`로 무손실 압축한 뒤 전용 로더로 불러옵니다. [Krea 2 INT8 예제](examples/compression/krea2-int8-2048.json)에서 본체와 텍스트 인코더, VAE를 함께 연결할 수 있습니다.
+
 **[1.1.33 한글](docs/release-1.1.33.md)**에서는 Anima에서 ComfyUI 내장 Kitchen INT8·SOL 선택 노드와 모델 부스트를 함께 쓸 수 있습니다. 부스트를 켜고 끈 결과를 비교할 수 있도록 5슬롯 전용 설정 2종을 포함해 예제 13쌍을 제공합니다.
 
 **[1.1.32 한글](docs/release-1.1.32.md)**에서는 MOSS FITQ에 일반 KSampler 부스트를 적용하고 MiniMax H3 변조 연산을 실험적으로 지원합니다. 릴리스에 FITQ 모델 4종 실측값과 예제 워크플로 7종이 있습니다. FITQ 모델을 쓰려면 [ComfyUI-FITQ](https://github.com/IHaBiS02/ComfyUI-FITQ)를 별도로 설치하세요.

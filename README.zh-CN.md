@@ -4,6 +4,8 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
+**[1.2.0 Hangeul](docs/release-1.2.0.md)** 新增 [RS 通用压缩流式加载](docs/compression.md)。将支持的模型无损压缩为 `.comp.safetensors`，再使用 RS 节点加载。[Krea 2 INT8 示例](examples/compression/krea2-int8-2048.json)
+
 **[1.1.33 Hangeul](docs/release-1.1.33.md)** 支持在 Anima 中同时使用模型加速和兼容的内置 Kitchen INT8、SOL 选择节点。提供 13 组可对比加速开关效果的工作流，其中包括两种可选的五区域配置。
 
 **[1.1.32 Hangeul](docs/release-1.1.32.md)** 为 MOSS FITQ 增加了 KSampler 加速，并实验性地优化了 MiniMax H3 的调制运算。发布页提供 4 款 FITQ 模型的实测结果和 7 个工作流。使用 FITQ 模型需另行安装 [ComfyUI-FITQ](https://github.com/IHaBiS02/ComfyUI-FITQ)。

@@ -2285,5 +2285,140 @@
   "RSModelBoost": {
     "display_name": "RS 模型加速",
     "description": "连接到 KSampler 或 RS 采样器的 MODEL 输入。未支持的操作沿用默认路径。"
+  },
+  "RSPackedDiffusionLoader": {
+    "display_name": "RS 通用压缩流式加载",
+    "description": "按需还原压缩模型的权重。CUDA delta 由 ComfyUI 管理内存，手动缓存设置仅适用于 CPU 压缩的模型。",
+    "inputs": {
+      "packed_name": {
+        "name": "压缩文件"
+      },
+      "slots": {
+        "name": "缓冲区数"
+      },
+      "host_cache_mb": {
+        "name": "锁页内存 (MiB)"
+      },
+      "resident_mb": {
+        "name": "常驻显存 (MiB)"
+      },
+      "packed_gpu_mb": {
+        "name": "压缩常驻显存 (MiB)"
+      },
+      "pipeline": {
+        "name": "流水线"
+      },
+      "after_positive": {
+        "name": "正向编码后"
+      },
+      "after_negative": {
+        "name": "负向编码后"
+      }
+    }
+  },
+  "RSPackDiffusionModel": {
+    "display_name": "RS 压缩扩散模型",
+    "description": "保留原文件，将校验通过的副本保存到 models/rs_packed。只需运行一次。",
+    "inputs": {
+      "unet_name": {
+        "name": "原始模型"
+      },
+      "method": {
+        "name": "压缩方式"
+      }
+    }
+  },
+  "RSPackTextEncoder": {
+    "display_name": "RS 压缩文本编码器",
+    "description": "使用 CUDA 压缩单个编码器并保存到 models/rs_packed_clip。",
+    "inputs": {
+      "source_name": {
+        "name": "原始文件"
+      }
+    }
+  },
+  "RSPackVAE": {
+    "display_name": "RS 压缩 VAE",
+    "description": "使用 CUDA 压缩 VAE 并保存到 models/rs_packed_vae。",
+    "inputs": {
+      "source_name": {
+        "name": "原始文件"
+      }
+    }
+  },
+  "RSPackedCLIPLoader": {
+    "display_name": "RS 加载压缩文本编码器",
+    "description": "加载时还原整个编码器。请选择原始 CLIP 类型。",
+    "inputs": {
+      "packed_name": {
+        "name": "压缩文件"
+      },
+      "clip_type": {
+        "name": "CLIP 类型"
+      }
+    }
+  },
+  "RSPackedVAELoader": {
+    "display_name": "RS 加载压缩 VAE",
+    "description": "加载时还原整个 VAE。",
+    "inputs": {
+      "packed_name": {
+        "name": "压缩文件"
+      }
+    }
+  },
+  "RSNativeIntegerLoader": {
+    "display_name": "RS 直接流式加载整数模型",
+    "description": "直接读取支持的整数模型。使用锁页内存缓存减少重复读取。",
+    "inputs": {
+      "unet_name": {
+        "name": "原始模型"
+      },
+      "slots": {
+        "name": "缓冲区数"
+      },
+      "host_cache_mb": {
+        "name": "锁页内存 (MiB)"
+      },
+      "resident_mb": {
+        "name": "常驻显存 (MiB)"
+      },
+      "pipeline": {
+        "name": "流水线"
+      }
+    }
+  },
+  "RSAdaptiveIntegerLoader": {
+    "display_name": "RS 流式加载整数模型（自动缓存）",
+    "description": "仅当压缩后能放入锁页内存时才按需压缩。预算设为 0 可禁用压缩。",
+    "inputs": {
+      "unet_name": {
+        "name": "原始模型"
+      },
+      "slots": {
+        "name": "缓冲区数"
+      },
+      "host_cache_mb": {
+        "name": "锁页内存 (MiB)"
+      },
+      "resident_mb": {
+        "name": "常驻显存 (MiB)"
+      },
+      "pipeline": {
+        "name": "流水线"
+      }
+    }
+  },
+  "RSDeferredVAELoader": {
+    "display_name": "RS 采样后加载 VAE",
+    "description": "连接采样器输出，在采样完成后加载普通 VAE。",
+    "inputs": {
+      "after_sampling": {
+        "name": "采样后"
+      },
+      "vae_name": {
+        "name": "VAE 名称"
+      }
+    }
   }
 }

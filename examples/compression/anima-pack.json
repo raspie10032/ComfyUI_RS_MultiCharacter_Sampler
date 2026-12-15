@@ -1,0 +1,50 @@
+{
+  "last_node_id": 1,
+  "last_link_id": 0,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "RSPackDiffusionModel",
+      "pos": [
+        40,
+        60
+      ],
+      "size": [
+        530,
+        122
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "packed_name",
+          "type": "COMBO",
+          "links": [],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RSPackDiffusionModel"
+      },
+      "widgets_values": [
+        "Anima/anima-turbo-v1.2.safetensors",
+        "CPU"
+      ]
+    }
+  ],
+  "links": [],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 1.0,
+      "offset": [
+        75,
+        85
+      ]
+    }
+  },
+  "version": 0.4
+}

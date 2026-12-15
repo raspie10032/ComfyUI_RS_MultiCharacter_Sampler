@@ -1,0 +1,9 @@
+{
+  "1": {
+    "class_type": "RSPackDiffusionModel",
+    "inputs": {
+      "unet_name": "Anima/anima-turbo-v1.2.safetensors",
+      "method": "CPU"
+    }
+  }
+}

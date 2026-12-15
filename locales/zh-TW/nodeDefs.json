@@ -2285,5 +2285,140 @@
   "RSModelBoost": {
     "display_name": "RS 模型加速",
     "description": "連接到 KSampler 或 RS 取樣器的 MODEL 輸入。不支援的運算沿用預設路徑。"
+  },
+  "RSPackedDiffusionLoader": {
+    "display_name": "RS 通用壓縮串流載入",
+    "description": "按需還原壓縮模型的權重。CUDA delta 由 ComfyUI 管理記憶體，手動快取設定僅適用於 CPU 壓縮的模型。",
+    "inputs": {
+      "packed_name": {
+        "name": "壓縮檔案"
+      },
+      "slots": {
+        "name": "緩衝區數"
+      },
+      "host_cache_mb": {
+        "name": "鎖頁記憶體 (MiB)"
+      },
+      "resident_mb": {
+        "name": "常駐顯示記憶體 (MiB)"
+      },
+      "packed_gpu_mb": {
+        "name": "壓縮常駐顯示記憶體 (MiB)"
+      },
+      "pipeline": {
+        "name": "管線"
+      },
+      "after_positive": {
+        "name": "正向編碼後"
+      },
+      "after_negative": {
+        "name": "負向編碼後"
+      }
+    }
+  },
+  "RSPackDiffusionModel": {
+    "display_name": "RS 壓縮擴散模型",
+    "description": "保留原始檔案，將驗證通過的副本儲存至 models/rs_packed。只需執行一次。",
+    "inputs": {
+      "unet_name": {
+        "name": "原始模型"
+      },
+      "method": {
+        "name": "壓縮方式"
+      }
+    }
+  },
+  "RSPackTextEncoder": {
+    "display_name": "RS 壓縮文字編碼器",
+    "description": "使用 CUDA 壓縮單一編碼器並儲存至 models/rs_packed_clip。",
+    "inputs": {
+      "source_name": {
+        "name": "原始檔案"
+      }
+    }
+  },
+  "RSPackVAE": {
+    "display_name": "RS 壓縮 VAE",
+    "description": "使用 CUDA 壓縮 VAE 並儲存至 models/rs_packed_vae。",
+    "inputs": {
+      "source_name": {
+        "name": "原始檔案"
+      }
+    }
+  },
+  "RSPackedCLIPLoader": {
+    "display_name": "RS 載入壓縮文字編碼器",
+    "description": "載入時還原整個編碼器。請選擇原始 CLIP 類型。",
+    "inputs": {
+      "packed_name": {
+        "name": "壓縮檔案"
+      },
+      "clip_type": {
+        "name": "CLIP 類型"
+      }
+    }
+  },
+  "RSPackedVAELoader": {
+    "display_name": "RS 載入壓縮 VAE",
+    "description": "載入時還原整個 VAE。",
+    "inputs": {
+      "packed_name": {
+        "name": "壓縮檔案"
+      }
+    }
+  },
+  "RSNativeIntegerLoader": {
+    "display_name": "RS 直接串流載入整數模型",
+    "description": "直接讀取支援的整數模型。使用鎖頁記憶體快取減少重複讀取。",
+    "inputs": {
+      "unet_name": {
+        "name": "原始模型"
+      },
+      "slots": {
+        "name": "緩衝區數"
+      },
+      "host_cache_mb": {
+        "name": "鎖頁記憶體 (MiB)"
+      },
+      "resident_mb": {
+        "name": "常駐顯示記憶體 (MiB)"
+      },
+      "pipeline": {
+        "name": "管線"
+      }
+    }
+  },
+  "RSAdaptiveIntegerLoader": {
+    "display_name": "RS 串流載入整數模型（自動快取）",
+    "description": "僅當壓縮後能放入鎖頁記憶體時才按需壓縮。預算設為 0 可停用壓縮。",
+    "inputs": {
+      "unet_name": {
+        "name": "原始模型"
+      },
+      "slots": {
+        "name": "緩衝區數"
+      },
+      "host_cache_mb": {
+        "name": "鎖頁記憶體 (MiB)"
+      },
+      "resident_mb": {
+        "name": "常駐顯示記憶體 (MiB)"
+      },
+      "pipeline": {
+        "name": "管線"
+      }
+    }
+  },
+  "RSDeferredVAELoader": {
+    "display_name": "RS 取樣後載入 VAE",
+    "description": "連接取樣器輸出，在取樣完成後載入一般 VAE。",
+    "inputs": {
+      "after_sampling": {
+        "name": "取樣後"
+      },
+      "vae_name": {
+        "name": "VAE 名稱"
+      }
+    }
   }
 }

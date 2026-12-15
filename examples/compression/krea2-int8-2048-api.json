@@ -1,0 +1,108 @@
+{
+  "1": {
+    "class_type": "RSPackedDiffusionLoader",
+    "inputs": {
+      "packed_name": "krea2_turbo_int8.comp.safetensors",
+      "slots": 2,
+      "resident_mb": 0,
+      "host_cache_mb": 0,
+      "packed_gpu_mb": 0,
+      "pipeline": false
+    }
+  },
+  "2": {
+    "class_type": "RSPackedCLIPLoader",
+    "inputs": {
+      "packed_name": "qwen3vl_4b_fp8_scaled.comp.safetensors",
+      "clip_type": "krea2"
+    }
+  },
+  "3": {
+    "class_type": "RSPackedVAELoader",
+    "inputs": {
+      "packed_name": "qwen_image_vae.comp.safetensors"
+    }
+  },
+  "5": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "Beautiful hand-drawn 2D Japanese anime illustration of Nahida from Genshin Impact, solo waist-up portrait, white hair with mint green tips, a side ponytail, large bright green eyes with flower-shaped pupils, pointed elf ears, green leaf hair ornament, white and green dress with intricate golden leaf patterns and a high collar. She smiles gently at a glowing green crystal butterfly perched on her raised fingertip. The enchanted rainforest of Sumeru, floating leaves, sunlight streaming through a canopy of giant trees. Fine delicate ink outlines, vibrant emerald and warm gold cel shading, sparkling motes of light, polished anime key visual.",
+      "clip": [
+        "2",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "photorealistic, realistic, photograph, 3d, live action, cosplay, render, text, logo, signature, watermark, blurry, low quality, bad anatomy, extra fingers",
+      "clip": [
+        "2",
+        0
+      ]
+    }
+  },
+  "7": {
+    "class_type": "EmptyLatentImage",
+    "inputs": {
+      "width": 2048,
+      "height": 2048,
+      "batch_size": 1
+    }
+  },
+  "8": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "positive": [
+        "5",
+        0
+      ],
+      "negative": [
+        "6",
+        0
+      ],
+      "latent_image": [
+        "7",
+        0
+      ],
+      "seed": 734029,
+      "steps": 8,
+      "cfg": 1.0,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1.0
+    }
+  },
+  "9": {
+    "class_type": "VAEDecodeTiled",
+    "inputs": {
+      "samples": [
+        "8",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "tile_size": 256,
+      "overlap": 64,
+      "temporal_size": 64,
+      "temporal_overlap": 8
+    }
+  },
+  "10": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "9",
+        0
+      ],
+      "filename_prefix": "RS-Compression/Krea2-INT8"
+    }
+  }
+}

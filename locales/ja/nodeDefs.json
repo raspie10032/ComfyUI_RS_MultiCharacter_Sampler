@@ -1614,5 +1614,140 @@
   "RSModelBoost": {
     "display_name": "RS モデル高速化",
     "description": "KSampler または RS サンプラーの MODEL 入力に接続します。非対応の演算は通常の処理を使います。"
+  },
+  "RSPackedDiffusionLoader": {
+    "display_name": "RS 汎用圧縮ストリーミング",
+    "description": "圧縮済みモデルから必要な重みを復元します。CUDA delta のメモリは ComfyUI が管理します。手動キャッシュ設定は CPU 圧縮時のみ有効です。",
+    "inputs": {
+      "packed_name": {
+        "name": "圧縮ファイル"
+      },
+      "slots": {
+        "name": "バッファ数"
+      },
+      "host_cache_mb": {
+        "name": "固定 RAM (MiB)"
+      },
+      "resident_mb": {
+        "name": "GPU 常駐 (MiB)"
+      },
+      "packed_gpu_mb": {
+        "name": "圧縮 GPU 常駐 (MiB)"
+      },
+      "pipeline": {
+        "name": "パイプライン"
+      },
+      "after_positive": {
+        "name": "正の条件付け後"
+      },
+      "after_negative": {
+        "name": "負の条件付け後"
+      }
+    }
+  },
+  "RSPackDiffusionModel": {
+    "display_name": "RS 拡散モデル圧縮",
+    "description": "元のファイルを維持し、検証済みのコピーを models/rs_packed に保存します。一度だけ実行してください。",
+    "inputs": {
+      "unet_name": {
+        "name": "元のモデル"
+      },
+      "method": {
+        "name": "圧縮方式"
+      }
+    }
+  },
+  "RSPackTextEncoder": {
+    "display_name": "RS テキストエンコーダー圧縮",
+    "description": "単一のエンコーダーを CUDA で圧縮し、models/rs_packed_clip に保存します。",
+    "inputs": {
+      "source_name": {
+        "name": "元のファイル"
+      }
+    }
+  },
+  "RSPackVAE": {
+    "display_name": "RS VAE 圧縮",
+    "description": "VAE を CUDA で圧縮し、models/rs_packed_vae に保存します。",
+    "inputs": {
+      "source_name": {
+        "name": "元のファイル"
+      }
+    }
+  },
+  "RSPackedCLIPLoader": {
+    "display_name": "RS 圧縮テキストエンコーダー読込",
+    "description": "読み込み時に全体を復元します。元の CLIP タイプを選択してください。",
+    "inputs": {
+      "packed_name": {
+        "name": "圧縮ファイル"
+      },
+      "clip_type": {
+        "name": "CLIP タイプ"
+      }
+    }
+  },
+  "RSPackedVAELoader": {
+    "display_name": "RS 圧縮 VAE 読込",
+    "description": "読み込み時に VAE 全体を復元します。",
+    "inputs": {
+      "packed_name": {
+        "name": "圧縮ファイル"
+      }
+    }
+  },
+  "RSNativeIntegerLoader": {
+    "display_name": "RS 整数モデル直接ストリーミング",
+    "description": "対応する整数モデルをそのまま読み込みます。固定 RAM キャッシュで再読み込みを減らせます。",
+    "inputs": {
+      "unet_name": {
+        "name": "元のモデル"
+      },
+      "slots": {
+        "name": "バッファ数"
+      },
+      "host_cache_mb": {
+        "name": "固定 RAM (MiB)"
+      },
+      "resident_mb": {
+        "name": "GPU 常駐 (MiB)"
+      },
+      "pipeline": {
+        "name": "パイプライン"
+      }
+    }
+  },
+  "RSAdaptiveIntegerLoader": {
+    "display_name": "RS 整数モデルストリーミング (自動キャッシュ)",
+    "description": "固定 RAM に収まる場合のみ必要な分を圧縮します。予算が 0 なら圧縮しません。",
+    "inputs": {
+      "unet_name": {
+        "name": "元のモデル"
+      },
+      "slots": {
+        "name": "バッファ数"
+      },
+      "host_cache_mb": {
+        "name": "固定 RAM (MiB)"
+      },
+      "resident_mb": {
+        "name": "GPU 常駐 (MiB)"
+      },
+      "pipeline": {
+        "name": "パイプライン"
+      }
+    }
+  },
+  "RSDeferredVAELoader": {
+    "display_name": "RS サンプリング後に VAE を読込",
+    "description": "サンプラーの出力を接続すると、サンプリング後に通常の VAE を読み込みます。",
+    "inputs": {
+      "after_sampling": {
+        "name": "サンプリング後"
+      },
+      "vae_name": {
+        "name": "VAE 名"
+      }
+    }
   }
 }

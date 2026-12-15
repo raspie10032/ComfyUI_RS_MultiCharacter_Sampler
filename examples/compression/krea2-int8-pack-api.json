@@ -1,0 +1,21 @@
+{
+  "1": {
+    "class_type": "RSPackDiffusionModel",
+    "inputs": {
+      "unet_name": "krea2_turbo_int8.safetensors",
+      "method": "CUDA delta"
+    }
+  },
+  "2": {
+    "class_type": "RSPackTextEncoder",
+    "inputs": {
+      "source_name": "qwen3vl_4b_fp8_scaled.safetensors"
+    }
+  },
+  "3": {
+    "class_type": "RSPackVAE",
+    "inputs": {
+      "source_name": "Anima/qwen_image_vae.safetensors"
+    }
+  }
+}

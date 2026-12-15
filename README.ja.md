@@ -4,6 +4,8 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.0 Hangeul](docs/release-1.2.0.md)**では [RS Universal Compression Streaming](docs/compression.md) を追加しました。対応モデルを `.comp.safetensors` に可逆圧縮し、専用ノードで読み込めます。[Krea 2 INT8 の例](examples/compression/krea2-int8-2048.json)
+
 **[1.1.33 Hangeul](docs/release-1.1.33.md)** では、Anima で対応する内蔵 Kitchen INT8・SOL 選択ノードとモデルブーストを併用できます。5 スロット用の設定 2 種を含む 13 組のワークフローで、ブーストの有無を比較できます。
 
 **[1.1.32 Hangeul](docs/release-1.1.32.md)** では MOSS FITQ の KSampler 高速化と MiniMax H3 の変調演算の最適化（試験対応）を追加しました。FITQ モデル 4 種の測定結果とワークフロー 7 種を公開しています。FITQ モデルには [ComfyUI-FITQ](https://github.com/IHaBiS02/ComfyUI-FITQ) が別途必要です。

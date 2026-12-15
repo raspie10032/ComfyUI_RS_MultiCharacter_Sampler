@@ -1,11 +1,11 @@
 [project]
 name = "comfyui-rs-multicharacter-sampler"
-version = "1.1.33"
-description = "Hangeul: regional generation and detailing for Anima, SDXL, Krea 2, MOSS and FLUX. Experimental RS Workspace app with automatic model routing, wildcards, character LoRAs, editable masks, 3D posing, camera control, image references and progressive sampling; SD1.5 is unstable."
+version = "1.2.0"
+description = "Hangeul adds regional generation and detailing for Anima, SDXL, Krea 2, MOSS and FLUX. Optional lossless compression streaming for supported model layouts. Includes RS Workspace, character LoRAs, masks, 3D posing, camera control and image references."
 readme = "README.md"
 license = {file = "LICENSE"}
 requires-python = ">=3.11"
-dependencies = ["numpy", "Pillow>=10.0", "torch"]
+dependencies = ["numpy", "Pillow>=10.0", "torch", "safetensors>=0.4"]
 classifiers = ["Development Status :: 5 - Production/Stable"]
 
 [project.optional-dependencies]
