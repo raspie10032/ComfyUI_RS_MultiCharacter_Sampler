@@ -208,8 +208,11 @@ def load_adaln(device):
                     buffers = (x, projected, gate, shift, scale, residual, result)
                     if any(t is not None and t.data_ptr() % 8 for t in buffers):
                         raise RuntimeError("unaligned AdaLN vector")
+                    # The kernel advances to the next modulation row after H*W
+                    # tokens per timestep, or T*H*W for a shared timestep.
+                    tokens_per_row = x.numel() // scale.numel()
                     arguments = _adaln_args.pack(*(t.data_ptr() if t is not None else 0 for t in buffers),
-                                                x.shape[2] * x.shape[3], eps)
+                                                tokens_per_row, eps)
                     kernel = gated if use_gate else plain
                     kernel((x.numel() // 2048, 1, 1), torch.cuda.current_stream(device).cuda_stream, arguments)
                     return residual, result

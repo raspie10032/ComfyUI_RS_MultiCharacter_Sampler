@@ -65,9 +65,9 @@ def _file_key(path):
     return (path.resolve(), info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def _adapter_data(path, audit):
+def _adapter_data(path, audit, *, regional=False):
     from .universal_boost import current
-    if current() is not None:
+    if current() is not None or regional:
         from .reference_assets import CATALOG
         spec = next((s for name, s in CATALOG.items()
                      if name.startswith('anima_snapref') and path.name == s['file']), None)
@@ -104,6 +104,16 @@ def _snapshot(path, digest, audit):
         weights = load(raw)
         length = int.from_bytes(raw[:8], 'little')
         metadata = json.loads(raw[8:8 + length]).get('__metadata__') or {}
+        # Restore FP8 rows once per verified CPU snapshot, in the original
+        # FP32 -> BF16 order. Keep only one representation under the same cap.
+        scaled = [k[:-6] for k in weights if k.endswith('_scale') and k[:-6] in weights]
+        if scaled and sum(t.nbytes for t in weights.values()) + sum(weights[k].numel() for k in scaled) <= 768 * 1024**2:
+            for index, name in enumerate(scaled):
+                if index % 32 == 0:
+                    check_interrupted()
+                weights[name] = _matrix(weights, name)
+                del weights[name + '_scale']
+            audit['fp8_restored_matrices'] = len(scaled)
         result = weights, metadata
         audit['adapter_cpu_hit'] = False
         _adapter_entry = key, result
@@ -117,6 +127,7 @@ class SnapRefRuntime:
         self.duo = any(ref.mode in _DUO_MODES.values() for _, ref in refs)
         self.style_start = 0
         self.weights = None
+        self.regional = False
         self.mode_embeddings = None
         self.grid = None
         self.banks = {}
@@ -133,7 +144,7 @@ class SnapRefRuntime:
 
     def load(self, net):
         mapping = base_block_indices(len(net.blocks))
-        weights, metadata = _adapter_data(self.path, self.audit)
+        weights, metadata = _adapter_data(self.path, self.audit, regional=self.regional)
         meta = json.loads(metadata.get('snapref') or metadata.get('anima_ref_kv') or '{}')
         if meta.get('format') != 'anima_ref_kv/1':
             raise ValueError('Unsupported SnapRef adapter format.')
@@ -195,13 +206,13 @@ class SnapRefRuntime:
             mode = 'duo'
 
         from .universal_boost import current, count
-        shared = current()
+        shared = current() is not None or getattr(self, 'regional', False)
 
         def project(x, weights):
             if weights[0].device != x.device or weights[0].dtype != x.dtype:
                 weights[:2] = [value.to(x) for value in weights[:2]]
             projected = F.linear(F.linear(x, weights[0]), weights[1])
-            if weights[2] == 1.0 and shared is not None and projected.dtype == torch.bfloat16:
+            if weights[2] == 1.0 and shared and projected.dtype == torch.bfloat16:
                 count('snapref_unit_scale')
                 return projected
             return projected * weights[2]
@@ -267,6 +278,8 @@ class SnapRefRuntime:
 
     def prepare_grid(self, net, x, kinds):
         if self.weights is None:
+            from .universal_boost import regional_cache
+            self.regional = regional_cache(x) is not None
             self.load(net)
         if 0 not in kinds:
             return
@@ -309,6 +322,7 @@ class SnapRefRuntime:
             yield
         finally:
             self.weights = self.grid = self.mode_embeddings = None
+            self.regional = False
             self.banks.clear()
             self.latents.clear()
             self.audit['cache_released'] = True

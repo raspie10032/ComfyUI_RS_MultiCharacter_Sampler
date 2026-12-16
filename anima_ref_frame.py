@@ -277,18 +277,30 @@ def route_character_references(q, k, v, groups, size, target_bias, slots, streng
     if cells is None:
         cells = [((i,), indices) for i, indices in enumerate(groups)]
     result = q.new_empty(q.shape[:2]+(q.shape[2]*q.shape[3],))
-    for owners, indices in cells:
+    from .reference_spatial import CompactBias, checked_reference_attention
+    from .universal_boost import regional_cache
+    runtime = regional_cache(q)
+    compact = isinstance(target_bias, CompactBias)
+    for cell, (owners, indices) in enumerate(cells):
         if not len(indices):
             continue
         keys, values = [k[:, :size]], [v[:, :size]]
-        bias = [target_bias[indices]]
+        priors = []
         for bank, (slot, strength) in enumerate(zip(slots, strengths)):
             if slot not in owners:
                 continue
             start = size*(bank+1)
             keys.append(k[:, start:start+size]); values.append(v[:, start:start+size])
-            bias.append(q.new_full((len(indices), size), math.log(strength)))
-        result[:, indices] = sdpa(q[:, indices], torch.cat(keys, 1), torch.cat(values, 1), torch.cat(bias, 1))
+            priors.append(math.log(strength))
+
+        def build():
+            base = target_bias.rows[cell:cell+1] if compact else target_bias[indices]
+            return torch.cat([base, *(q.new_full((len(base), size), p) for p in priors)], 1)
+
+        mask = (runtime.reference_mask(target_bias, ('frame', indices, tuple(priors)), build)
+                if runtime is not None else build())
+        args = (q[:, indices], torch.cat(keys, 1), torch.cat(values, 1), mask)
+        result[:, indices] = checked_reference_attention(*args, runtime) if compact else sdpa(*args)
     for bank in range(len(slots)):
         start = size*(bank+1)
         result[:, start:start+size] = sdpa(q[:, start:start+size], k[:, start:start+size], v[:, start:start+size])
@@ -301,6 +313,7 @@ class FrameRuntime:
         self.slots, self.strengths = tuple(slots), tuple(strengths)
         self.masks = masks
         self.cache_enabled = plan.cache and cache_allowed
+        self.boost_blocks = False
         self.cache_limit = cache_limit
         self.audit = audit['anima_reference_frame'] = dict(
             adapter=plan.adapter_path.rsplit('/', 1)[-1], strength=plan.strength,
@@ -318,6 +331,7 @@ class FrameRuntime:
             cancelled_reference_negative_predictions=0, cancelled_base_positive_predictions=0)
         self.weights = None
         self.rope_cache = OrderedDict()
+        self.packed_grid = None
         self.kv = OrderedDict()
         self.contexts = OrderedDict()
         self.bytes = 0
@@ -327,6 +341,7 @@ class FrameRuntime:
         self.kv.clear()
         self.contexts.clear()
         self.rope_cache.clear()
+        self.packed_grid = None
         self.weights = None
         self.bytes = 0
         if hasattr(self, 'stage_references'):
@@ -357,6 +372,12 @@ class FrameRuntime:
             rows = self.audit.setdefault('reference_grid_evaluations', [])
             if entry not in rows:
                 rows.append(entry)
+        if self.boost_blocks and kwargs.get(KEY) is not None:
+            # This branch calls the block stack directly. Leave the text cache
+            # to the adapter because its hooks also modify K/V projections.
+            from .anima_boost import BOOST_KEY, _TEXT_FRAME
+            options[BOOST_KEY] = True
+            options.pop(_TEXT_FRAME, None)
         options['rs_reference_frame'] = kwargs.get(KEY) is not None
         options['rs_reference_count'] = kwargs[KEY].shape[2] if options['rs_reference_frame'] else 0
         if options['rs_reference_frame']:
@@ -374,7 +395,7 @@ class FrameRuntime:
         for key, (saved_active, saved) in self.contexts.items():
             if (active == saved_active and context.shape == saved.shape
                     and context.device == saved.device and context.dtype == saved.dtype
-                    and torch.equal(context, saved)):
+                    and torch.equal(context.contiguous().view(torch.uint8), saved.contiguous().view(torch.uint8))):
                 return key
         self.counter += 1
         key = self.counter
@@ -453,7 +474,10 @@ class FrameRuntime:
                         if entry[0].device != x.device or entry[0].dtype != x.dtype:
                             entry[0] = entry[0].to(device=x.device, dtype=x.dtype)
                             entry[1] = entry[1].to(device=x.device, dtype=x.dtype)
-                        return output + F.linear(F.linear(x, entry[0]), entry[1])*entry[2]
+                        delta = F.linear(F.linear(x, entry[0]), entry[1])
+                        if self.boost_blocks and entry[2] == 1. and delta.dtype == torch.bfloat16:
+                            return output + delta
+                        return output + delta * entry[2]
                     handles.append(module.register_forward_hook(hook))
             if context_id is not None:
                 for index, block in enumerate(dm.blocks):
@@ -569,16 +593,22 @@ class FrameRuntime:
         batch,_,hp,wp,dim=target.shape
         _,count,rh,rw,_=refs.shape
         sizes=[hp*wp]+[rh*rw]*count
-        spans=torch.tensor(sizes,device=x.device)
+        # One small row map for the offset and all modulation hooks. Providing
+        # output_size avoids a device synchronization on every repeat.
+        key = (id(dm), hp, wp, rh, rw, count, x.device)
+        if self.packed_grid is None or self.packed_grid[0] != key:
+            row_ids = torch.repeat_interleave(torch.tensor(sizes, device=x.device), output_size=sum(sizes))
+            rope = frame_rope(dm.pos_embedder, hp, wp, x.device, count, (rh, rw))
+            self.packed_grid = key, row_ids, rope
+        _, row_ids, rope = self.packed_grid
         value=torch.cat((target.reshape(batch,-1,dim),refs.reshape(batch,-1,dim)),1)[:,:,None,None]
-        rope=frame_rope(dm.pos_embedder,hp,wp,x.device,count,(rh,rw))
         times=timesteps.reshape(batch,-1)[:,:1]
         times=torch.cat([times]+[torch.zeros_like(times)]*count,1)
         emb,adaln=dm.t_embedder[1](dm.t_embedder[0](times).to(value.dtype))
         emb=dm.t_embedding_norm(emb)
-        if adaln is not None:adaln=adaln.repeat_interleave(spans,dim=1)
+        if adaln is not None:adaln=adaln.index_select(1, row_ids)
         handles=[]
-        def expand(module,args,result):return result.repeat_interleave(spans,dim=1)
+        def expand(module,args,result):return result.index_select(1, row_ids)
         try:
             # Expand after each tiny modulation network, never recompute its
             # linear projections for every target/reference pixel.

@@ -337,6 +337,10 @@
       "snapref_two_characters": {
         "name": "双人模式（v3）",
         "tooltip": "使用 snapref 或 snapref_char 参考 1–2 张角色图时可开启。全局画风参考图另计。在全局提示词中加入 2girls、2boys 或 1girl, 1boy。如果只有一张角色图，请同时描述另一名角色。"
+      },
+      "cosmos_reference": {
+        "name": "Cosmos 参考",
+        "tooltip": "仅限 Anima。将一页原稿按最终分辨率进行 VAE 编码，同时用作初始潜变量和参考帧。"
       }
     },
     "outputs": {
@@ -2058,6 +2062,10 @@
       "snapref_two_characters": {
         "name": "双人模式（v3）",
         "tooltip": "使用 snapref 或 snapref_char 参考 1–2 张角色图时可开启。全局画风参考图另计。在全局提示词中加入 2girls、2boys 或 1girl, 1boy。如果只有一张角色图，请同时描述另一名角色。"
+      },
+      "cosmos_reference": {
+        "name": "Cosmos 参考",
+        "tooltip": "仅限 Anima。将一页原稿按最终分辨率进行 VAE 编码，同时用作初始潜变量和参考帧。"
       }
     },
     "outputs": {
@@ -2418,6 +2426,19 @@
       },
       "vae_name": {
         "name": "VAE 名称"
+      }
+    }
+  },
+  "RSAnimaCosmosReference": {
+    "display_name": "RS Anima Cosmos 参考",
+    "description": "添加参考帧以便为原稿上色或编辑。使用 KSampler 上色时，请将同一 VAE Encode 输出也连接到 latent_image。",
+    "inputs": {
+      "model": {
+        "name": "模型"
+      },
+      "cosmos_reference": {
+        "name": "Cosmos 参考",
+        "tooltip": "添加参考帧以便为原稿上色或编辑。使用 KSampler 上色时，请将同一 VAE Encode 输出也连接到 latent_image。"
       }
     }
   }

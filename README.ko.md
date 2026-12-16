@@ -4,6 +4,8 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.2 한글](docs/release-1.2.2.md)**에서는 KSampler와 두 RS 샘플러에서 [Anima Cosmos 참조](docs/anima-cosmos.md#만화-채색-연결법)로 원고를 채색할 수 있습니다. 모델 부스트는 CFG 두 입력이 같을 때 중복 계산을 줄입니다. SnapRef, Role K/V, Reference Frame 처리도 개선했습니다.
+
 **[1.2.1 한글](docs/release-1.2.1.md)**에서 오른쪽 아래 도구 모음을 가리던 고정 버튼을 없앴습니다. 이제 **캔버스 빈 곳 우클릭 → RS 모델 작업 공간 (시험판)**으로 열 수 있습니다.
 
 **[1.2.0 한글](docs/release-1.2.0.md)**에서는 [RS 범용 압축 스트리밍](docs/compression.ko.md)을 추가했습니다. 지원하는 모델을 `.comp.safetensors`로 무손실 압축한 뒤 전용 로더로 불러옵니다. [Krea 2 INT8 예제](examples/compression/krea2-int8-2048.json)에서 본체와 텍스트 인코더, VAE를 함께 연결할 수 있습니다.
@@ -65,6 +67,8 @@ Krea 2 캐릭터 LoRA의 토큰 라우팅 방식을 공유해 주신 **Larve_X**
 좌표와 마스크는 프롬프트를 적용할 영역을 유도합니다. 정확한 인원수·정체성·자세·철자는 모델에 따라 달라집니다. [캐릭터 이미지 참조](docs/image-reference.md)도 **실험적으로 지원하지만 권장하지 않습니다.** 맞는 캐릭터 LoRA가 있다면 우선 사용하세요.
 
 **Anima 이미지 참조 (실험 기능).** 번호별 **이미지 참조** 노드에서 SnapRef, Reference Frame v2, Role Ref KV v2·v3를 고를 수 있습니다. 모두 2B·2.9B를 지원합니다. 2B에서는 SnapRef와 Reference Frame v2를 3D 포즈 LLLite와 함께 쓸 수 있습니다. [사용법과 지원 범위](docs/image-reference.md#anima-reference-methods)
+
+**[Anima Cosmos 참조](docs/anima-cosmos.md#만화-채색-연결법)**로 만화 한 페이지를 채색할 수 있습니다. RS 기본·점진 해상도 샘플러는 VAE Encode 출력을 `cosmos_reference`에 바로 연결하세요. KSampler는 **RS Anima Cosmos Reference**를 사용합니다. 두 예제 모두 외부 Cosmos 노드 없이 모델 부스트를 사용합니다.
 
 **[SnapRef v3](docs/image-reference.md#snapref-v3)**를 쓰려면 샘플러에서 `v3`(BF16) 또는 `v3_fp8`을 선택하세요. 선택한 파일은 첫 사용 시 자동으로 받습니다. `auto`는 번호별 참조에 v2a, 공통 그림체에 v2s PRE1을 유지하며 **2인 모드**를 켜면 v3 BF16을 사용합니다.
 
@@ -199,15 +203,17 @@ RS 샘플러의 `generation_info`에서 `routing_audit`를 확인하세요. `uni
 
 **Anima**는 너비 2048인 블록을 28·40·52개 갖는 호환 BF16 체크포인트에서 AdaLN·잔차 계산을 융합합니다. ComfyUI는 **0.46.0 이상**을 기준으로 안내합니다. 영역 셀프 어텐션은 이미지 토큰 1,536~16,384개일 때 시도하며, 텐서 배치별 첫 출력을 PyTorch의 메모리 효율적 SDPA와 비트 단위로 비교합니다. 마지막 타일이 128개에 못 미치면 마스크 행만 채웁니다. 이 범위에서 토큰 수가 16의 배수이면 표준 BF16 FFN의 첫 투영과 GELU도 비트 일치를 확인한 뒤 융합할 수 있습니다. 마스크가 있는 1,024토큰 영역 텍스트 어텐션에서는 빈 K·V 타일의 행렬곱을 건너뜁니다.
 
-조건을 만족하는 **Anima Token LoRA**에서는 이미지 Q/K/V·출력 투영과 FFN의 두 투영을 융합하고, 캡션 점수는 CUDA Graph로 계산합니다. 투영 융합은 이미지 토큰 3,072~4,608개(16의 배수), 양성 CFG 행 1개, rank 32 가산 LoRA 최대 2개를 지원합니다. 실행된 커널은 `generation_info`에 표시합니다. Reference Frame·Role Ref KV·포즈 제어 또는 동적 모델의 정밀 LoRA를 사용하면 Anima 전용 커널이 꺼집니다.
+조건을 만족하는 **Anima Token LoRA**에서는 이미지 Q/K/V·출력 투영과 FFN의 두 투영을 융합하고, 캡션 점수는 CUDA Graph로 계산합니다. 투영 융합은 이미지 토큰 3,072~4,608개(16의 배수), 양성 CFG 행 1개, rank 32 가산 LoRA 최대 2개를 지원합니다. 실행된 커널은 `generation_info`에 표시합니다. Role Ref KV·포즈 제어 또는 동적 모델의 정밀 LoRA를 사용하면 Anima 블록 전용 커널이 꺼집니다.
 
-**Anima SnapRef는 예외입니다.** RS 샘플러에서 **모델 부스트**를 켜면 캐릭터별 참조 어텐션을 유지하면서 조건에 맞는 생성 블록에 Anima 커널을 적용할 수 있습니다. CFG에서 네거티브 프롬프트를 처리하는 행에는 영역별 셀프 어텐션 커널을 사용할 수 있습니다. 참조 마스크를 재사용하고 BF16 SnapRef LoRA 출력에 곱하는 배율이 정확히 1이면 곱셈을 생략할 수 있습니다. SnapRef 사용 중에는 토큰 LoRA 투영 융합이 꺼집니다.
+**Anima SnapRef** RS 샘플러에서 **모델 부스트**를 켜면 캐릭터별 참조 어텐션을 유지하면서 조건에 맞는 생성 블록에 Anima 커널을 적용할 수 있습니다. CFG에서 네거티브 프롬프트를 처리하는 행에는 영역별 셀프 어텐션 커널을 사용할 수 있습니다. 참조 마스크를 재사용하고 BF16 SnapRef LoRA 출력에 곱하는 배율이 정확히 1이면 곱셈을 생략할 수 있습니다. SnapRef 사용 중에는 토큰 LoRA 투영 융합이 꺼집니다.
+
+**다른 Anima 참조 방식**에서도 모델 부스트를 켤 수 있습니다. Reference Frame은 어댑터가 허용하는 블록에 전용 커널을 적용합니다. Role Ref KV는 자체 정규화 방식을 유지하면서 텍스트 투영을 재사용합니다. [Cosmos 참조](docs/anima-cosmos.md#만화-채색-연결법)는 원고와 생성 프레임을 함께 처리하고, 두 CFG 행의 입력이 비트 단위로 같으면 검사를 통과한 블록의 계산을 공유합니다.
 
 **Anima의 SM 12.0 전용 커널**은 Q·K 투영에 RMSNorm과 RoPE를, FFN 투영에 GELU 또는 잔차 갱신을 합칩니다. 마스크가 없는 512토큰 텍스트 어텐션도 가속합니다. 고정 크기 투영 커널은 이미지 토큰 1,849·2,809·4,096개와 CFG 배치 1·2를 지원합니다. 1,849~16,384개 범위의 다른 토큰 수에서는 실제 길이로 FFN 커널을 실행하고 마지막 타일에 남은 토큰도 처리합니다. 일반 KSampler에서 호환 BF16 Anima에 `RS 공통 모델 부스트`를 연결하면 해당 경로를 자동으로 선택합니다. PTX 경로에서는 이 전용 커널을 사용하지 않습니다.
 
 **Krea 2**는 호환되는 ComfyUI 구현에서 영역별 샘플링 커널을 사용합니다. BF16 활성값에서는 FP8 투영 입력을 재사용하고 RMSNorm·RoPE·활성화 융합 커널을 적용할 수 있습니다. FP16 활성값과 ComfyUI PyTorch SDPA를 쓰고 영역 마스크가 기존 64 MiB 캐시 한도를 넘으면, 기본 경로와 출력 비트를 비교한 뒤 영역별로 마스크 한 행을 공유하고 그룹 K·V를 사용할 수 있습니다. **모델 부스트**를 켜고 `generation_info`의 `routing_audit.krea_boost`를 확인하세요. 활성 참조·포즈 제어와 미지원 훅은 기본 경로를 사용합니다. [FP16 사용 조건과 실측](docs/release-1.1.27.md) · [FP8 scaled 실측](docs/release-1.1.25.md)
 
-**MOSS-Image**는 RS 영역별 샘플링에서 마스크가 있는 어텐션과 ConvRot 투영에 내장 커널을 사용하고, 잔차 갱신에는 comfy-kitchen의 융합 연산을 사용합니다. 마스크가 없는 어텐션용 커널은 SM 12.0 전용입니다. MOSS Image INT8 ConvRot에서는 BF16 활성값과 ComfyUI의 PyTorch SDPA를 사용하세요. Linux 검증 환경은 ComfyUI 0.46.0과 comfy-kitchen 0.2.41입니다. RS Workspace에서 **RS 영역별 배치 사용**과 **모델 부스트**를 켜면 일반·프로그레시브 샘플링에서 첫 비트 비교를 통과한 커널이 적용됩니다. 커널을 사용할 수 없어도 압축 마스크는 쓸 수 있습니다. 이미지 참조나 포즈 제어를 사용하면 MOSS 영역별 전용 커널이 꺼집니다. 네이티브 배치에서는 호환되는 ConvRot 투영 커널을 사용할 수 있습니다. 실제 실행은 `generation_info`의 `routing_audit.moss_boost`에서 확인할 수 있습니다.
+**MOSS-Image**는 RS 영역별 샘플링에서 마스크가 있는 어텐션과 ConvRot 투영에 내장 커널을 사용하고, 잔차 갱신에는 comfy-kitchen의 융합 연산을 사용합니다. 마스크가 없는 어텐션용 커널은 SM 12.0 전용입니다. MOSS Image INT8 ConvRot에서는 BF16 활성값과 ComfyUI의 PyTorch SDPA를 사용하세요. Linux 검증 환경은 ComfyUI 0.46.0과 comfy-kitchen 0.2.41입니다. RS Workspace에서 **RS 영역별 배치 사용**과 **모델 부스트**를 켜면 일반·프로그레시브 샘플링에서 첫 비트 비교를 통과한 커널이 적용됩니다. 커널을 사용할 수 없어도 압축 마스크는 쓸 수 있습니다. 일반 이미지 참조나 포즈 제어를 사용하면 MOSS 영역별 전용 커널이 꺼집니다. SnapRef Moss PRE1은 캐릭터 LoRA와 포즈 제어가 없을 때 호환되는 영역 연산을 사용할 수 있습니다. 네이티브 배치에서는 호환되는 ConvRot 투영 커널을 사용할 수 있습니다. 실제 실행은 `generation_info`의 `routing_audit.moss_boost`에서 확인할 수 있습니다.
 
 Anima 부스트는 한 번의 샘플링 안에서 텍스트 조건과 가중치가 같은 K/V 투영을 재사용합니다. 전체 투영이 기존 메모리 예산을 넘으면 중복되는 패딩을 한 행만 저장하고, 복원 결과가 원본과 비트 단위로 일치하는 투영만 재사용합니다. 압축 캐시 합계는 기존 예산 안에서 최대 384MiB이며 임시 작업 공간은 별도입니다. 추론 모드의 RMSNorm 가중치는 압축된 K에 매번 다시 적용하며 첫 복원 결과를 전체 K의 정규화 결과와 비트 단위로 비교합니다. 생성은 `generation_info`, 디테일러는 영역 보고서에 재사용 횟수를 기록합니다.
 

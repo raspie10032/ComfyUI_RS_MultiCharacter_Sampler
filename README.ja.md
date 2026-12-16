@@ -4,6 +4,8 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.2 Hangeul](docs/release-1.2.2.md)** では、KSampler と両方の RS サンプラーで [Anima Cosmos 参照](docs/anima-cosmos.md) を使って原稿を着色できます。モデルブーストは CFG の入力が一致するときに重複計算を減らします。SnapRef、Role K/V、Reference Frame の処理も改善しました。
+
 **[1.2.1 Hangeul](docs/release-1.2.1.md)** では、右下の操作ボタンに重なっていた RS Workspace の固定ボタンを削除しました。キャンバスの空白部分を右クリックして開けます。
 
 **[1.2.0 Hangeul](docs/release-1.2.0.md)**では [RS Universal Compression Streaming](docs/compression.md) を追加しました。対応モデルを `.comp.safetensors` に可逆圧縮し、専用ノードで読み込めます。[Krea 2 INT8 の例](examples/compression/krea2-int8-2048.json)
@@ -58,6 +60,8 @@ Krea 2のキャラクターLoRAのトークンルーティング手法を共有�
 座標やマスクはプロンプトの適用領域を誘導します。正確な人数・同一性・姿勢・綴りはモデルに依存します。[画像参照](docs/image-reference.md)も**実験的に対応していますが非推奨**です。対応するキャラクターLoRAがあれば優先してください。
 
 **Anima画像参照（実験機能）。** 番号別の画像参照ノードで SnapRef v2a、Reference Frame v2、Role Ref KV v2/v3 を選べます。いずれも2Bと2.9Bに対応します。2BではSnapRefとReference Frame v2を3DポーズLLLiteと併用できます。[使い方と対応範囲](docs/image-reference.md#anima-reference-methods)
+
+**[Anima Cosmos 参照](docs/anima-cosmos.md)** で漫画のページ全体を着色できます。RS の通常・段階的サンプラーでは VAE Encode を `cosmos_reference` に接続します。KSampler では **RS Anima Cosmos Reference** を使います。どちらの例も外部の Cosmos ノードなしで Model Boost を使えます。
 
 ## インストールと更新
 

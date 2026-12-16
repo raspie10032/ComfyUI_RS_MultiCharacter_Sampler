@@ -41,7 +41,8 @@ def sample_text_kv(executor, guider, sigmas, extra_args, callback, noise, *args,
 
     # Comfy packs compatible conditions according to available VRAM. Leave space
     # for its largest batch at the input resolution, including Progressive's last stage.
-    batch_shape = (noise.shape[0] * sum(map(len, conditions)), *noise.shape[1:])
+    from .anima_cosmos import denoiser_shape
+    batch_shape = denoiser_shape((noise.shape[0] * sum(map(len, conditions)), *noise.shape[1:]), options)
     packed_memory = 1.5 * guider.inner_model.memory_required(batch_shape)
     budget = min(_MAX_BYTES, patcher.get_free_memory(noise.device) - packed_memory - _BATCH_HEADROOM)
     # SnapRef also keeps reference banks and spatial masks resident. Use the
@@ -53,7 +54,11 @@ def sample_text_kv(executor, guider, sigmas, extra_args, callback, noise, *args,
     audit = options.get(TEXT_KV_AUDIT)
     if audit is not None:
         audit = audit()
-    options[TEXT_KV_KEY] = cache = TextKV(audit, budget, block_count)
+    from .anima_boost_cfg import CosmosCFG, stock_cosmos
+    cache = TextKV(audit, budget, block_count)
+    if stock_cosmos(net, options):
+        cache.cosmos_cfg = CosmosCFG(audit, last_block=net.blocks[-1])
+    options[TEXT_KV_KEY] = cache
     try:
         return executor(guider, sigmas, extra_args, callback, noise, *args, **kwargs)
     finally:
@@ -63,13 +68,14 @@ def sample_text_kv(executor, guider, sigmas, extra_args, callback, noise, *args,
 
 class TextKV:
     def __init__(self, audit, budget, block_count):
+        self.cosmos_cfg = None
         self.block_count = block_count
         self.audit = audit
         self.budget = budget
         self.entries = {}
         self.reserved = 0
 
-    def select(self, x, options):
+    def select(self, x, options, *, compact=False):
         """Compare actual text bits once per denoiser call, including CFG order."""
         if (x.ndim != 3 or x.shape[-1] != 1024 or x.dtype != torch.bfloat16 or not x.is_cuda
                 or not x.is_contiguous() or torch.cuda.current_device() != x.device.index
@@ -104,7 +110,7 @@ class TextKV:
         available = min(remaining, get_free_memory(x.device) // 4)
         size = x.nbytes * (1 + self.block_count * 2 * 2)
         keep = restore = None
-        if size > available:
+        if size > available or compact:
             # Multi-character batches can include hundreds of zero rows per
             # caption. Store one padding row, and restore the original layout.
             packed = sum(e.size for e in self.entries.values() if e.keep is not None)

@@ -292,6 +292,10 @@
       "snapref_two_characters": {
         "name": "2人モード（v3）",
         "tooltip": "snapref または snapref_char でキャラクターの画像を1～2枚参照する場合に使います。共通の画風画像は枚数に含みません。共通プロンプトに 2girls、2boys または 1girl, 1boy を入れ、1枚だけの場合はもう1人の特徴も書いてください。"
+      },
+      "cosmos_reference": {
+        "name": "Cosmos 参照",
+        "tooltip": "Anima 専用です。最終解像度で VAE エンコードしたページを初期潜在画像と参照の両方に使用します。"
       }
     }
   },
@@ -1401,6 +1405,10 @@
       "snapref_two_characters": {
         "name": "2人モード（v3）",
         "tooltip": "snapref または snapref_char でキャラクターの画像を1～2枚参照する場合に使います。共通の画風画像は枚数に含みません。共通プロンプトに 2girls、2boys または 1girl, 1boy を入れ、1枚だけの場合はもう1人の特徴も書いてください。"
+      },
+      "cosmos_reference": {
+        "name": "Cosmos 参照",
+        "tooltip": "Anima 専用です。最終解像度で VAE エンコードしたページを初期潜在画像と参照の両方に使用します。"
       }
     }
   },
@@ -1747,6 +1755,19 @@
       },
       "vae_name": {
         "name": "VAE 名"
+      }
+    }
+  },
+  "RSAnimaCosmosReference": {
+    "display_name": "RS Anima Cosmos 参照",
+    "description": "ページの着色や編集用に参照フレームを追加します。KSampler で着色する場合、同じ VAE Encode 出力を latent_image にも接続してください。",
+    "inputs": {
+      "model": {
+        "name": "モデル"
+      },
+      "cosmos_reference": {
+        "name": "Cosmos 参照",
+        "tooltip": "ページの着色や編集用に参照フレームを追加します。KSampler で着色する場合、同じ VAE Encode 出力を latent_image にも接続してください。"
       }
     }
   }

@@ -178,7 +178,11 @@ class PackageTests(unittest.TestCase):
             patcher.get_free_memory = lambda _: 2 * 1024 * 1024 * 1024
             with self.assertRaisesRegex(RuntimeError, 'interrupted'):
                 text_kv.sample_text_kv(sample, guider, range(3), extra_args, None, noise)
-        self.assertEqual(requested_shapes, [(2, 16, 1, 96, 144)] * 2)
+            for key in ('rs_anima_cosmos', 'cosmos_temporal_reference'):
+                options['wrappers'] = {'diffusion_model': {key: [object()]}}
+                with self.assertRaisesRegex(RuntimeError, 'interrupted'):
+                    text_kv.sample_text_kv(sample, guider, range(3), extra_args, None, noise)
+        self.assertEqual(requested_shapes, [(2, 16, 1, 96, 144)] * 2 + [(2, 16, 2, 96, 144)] * 2)
         self.assertIsNone(seen[0])
         self.assertIsInstance(seen[1], text_kv.TextKV)
         self.assertNotIn(text_kv.TEXT_KV_KEY, options)

@@ -292,6 +292,10 @@
       "snapref_two_characters": {
         "name": "2인 모드 (v3)",
         "tooltip": "snapref 또는 snapref_char로 캐릭터 이미지 1~2장을 참조할 때 사용합니다. 공통 그림체 이미지는 별도입니다. 공통 프롬프트에 2girls, 2boys 또는 1girl, 1boy를 넣고, 한 장만 쓸 때는 다른 인물의 특징도 적어 주세요."
+      },
+      "cosmos_reference": {
+        "name": "Cosmos 참조",
+        "tooltip": "Anima 전용입니다. 최종 해상도에 맞춰 VAE로 인코딩한 페이지 한 장을 초기 잠재 이미지와 참조로 함께 사용합니다."
       }
     }
   },
@@ -1401,6 +1405,10 @@
       "snapref_two_characters": {
         "name": "2인 모드 (v3)",
         "tooltip": "snapref 또는 snapref_char로 캐릭터 이미지 1~2장을 참조할 때 사용합니다. 공통 그림체 이미지는 별도입니다. 공통 프롬프트에 2girls, 2boys 또는 1girl, 1boy를 넣고, 한 장만 쓸 때는 다른 인물의 특징도 적어 주세요."
+      },
+      "cosmos_reference": {
+        "name": "Cosmos 참조",
+        "tooltip": "Anima 전용입니다. 최종 해상도에 맞춰 VAE로 인코딩한 페이지 한 장을 초기 잠재 이미지와 참조로 함께 사용합니다."
       }
     }
   },
@@ -1747,6 +1755,19 @@
       },
       "vae_name": {
         "name": "VAE 이름"
+      }
+    }
+  },
+  "RSAnimaCosmosReference": {
+    "display_name": "RS Anima Cosmos 참조",
+    "description": "페이지 채색이나 편집에 쓸 참조 프레임을 추가합니다. KSampler로 채색할 때는 같은 VAE Encode 출력을 latent_image에도 연결하세요.",
+    "inputs": {
+      "model": {
+        "name": "모델"
+      },
+      "cosmos_reference": {
+        "name": "Cosmos 참조",
+        "tooltip": "페이지 채색이나 편집에 쓸 참조 프레임을 추가합니다. KSampler로 채색할 때는 같은 VAE Encode 출력을 latent_image에도 연결하세요."
       }
     }
   }

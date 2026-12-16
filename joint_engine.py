@@ -100,7 +100,7 @@ class JointRouting:
         self.sigmas = self.state = None
         self.grid_groups = self.text_cache = None
         self.pause_malloc_graph = nullcontext
-        self.moss_boost = None
+        self.moss_boost = self.moss_snapref = None
         self.krea_boost = None
 
     def install(self, work):
@@ -151,14 +151,17 @@ class JointRouting:
 
     def native_text_scope(self, executor, options):
         native_module = 'krea2' if self.family == 'Krea2' else 'moss_image'
+        snap = (self.moss_snapref is not None and self.moss_boost is not None
+                and self.moss_snapref.owns_draw_hooks(options))
         if (self.text_cache is None or executor.class_obj is not self.reference_dm
                 or type(executor.class_obj).__module__ != f'comfy.ldm.{native_module}.model'
                 or not torch.is_inference_mode_enabled() or self.pose_runtime is not None
-                or self.reference_latents or options.get('patches') or options.get('patches_replace')
+                or self.reference_latents or options.get('patches') or (options.get('patches_replace') and not snap)
                 or options.get('callbacks') or options.get('block_index') is not None):
             return nullcontext()
         wrappers = options.get('wrappers', {})
-        if (wrappers.get('apply_model') or any(key != 'rs_multicharacter' or len(items) != 1
+        allowed = ('rs_multicharacter', 'rs_moss_snapref') if snap else ('rs_multicharacter',)
+        if (wrappers.get('apply_model') or any(key not in allowed or len(items) != 1
                 for key, items in wrappers.get('diffusion_model', {}).items())):
             return nullcontext()
         patcher = getattr(self.base_model, 'current_patcher', None)
@@ -169,7 +172,7 @@ class JointRouting:
         kind, = options['cond_or_uncond']
         lengths = tuple(self.state['lengths']) if self.state is not None else ()
         branch = (kind, lengths, patcher.patches_uuid)
-        boost = self.moss_boost is not None and self.moss_boost.active
+        boost = snap or (self.moss_boost is not None and self.moss_boost.active)
         return reuse_text(executor.class_obj, self.family, self.text_cache, branch, self.audit,
                           relax_moss_pe_layout=boost, cache_moss_rope=boost)
 

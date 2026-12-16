@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import torch
 
@@ -58,10 +58,73 @@ class RegionalGuardTests(unittest.TestCase):
             with patch.object(boost.nn_module, '_global_forward_hooks', {1: object()}):
                 self.assertFalse(ada.supports(torch.empty((2, 1, 1, 4096, 1))))
 
+    def test_cosmos_projection_limits_count_both_frames_per_cfg_row(self):
+        device = torch.device('cpu')
+        ada, blackwell = boost.AdaFeedForward(device), boost.BlackwellBlockBoost(device)
+        with patch.object(torch.cuda, 'is_current_stream_capturing', return_value=False):
+            fixed = torch.empty(2, 2, 32, 64, 1)
+            self.assertTrue(blackwell.supports(fixed))  # 4096, not 2048 or 8192
+            for width, eligible in ((96, True), (128, True), (129, False)):
+                x = torch.empty(2, 2, 64, width, 1)
+                self.assertEqual(ada.supports(x), eligible)
+                self.assertFalse(blackwell.supports(x))
+                self.assertEqual(blackwell.supports(x, allow_runtime_ffn=True), eligible)
+
 
 @unittest.skipUnless(torch.version.cuda and torch.cuda.is_available()
                      and torch.cuda.get_device_capability() in ((8, 9), (12, 0)), 'requires NVIDIA SM 8.9 or 12.0')
 class RegionalKernelTests(unittest.TestCase):
+    @torch.inference_mode()
+    def test_cosmos_block_keeps_joint_attention_and_rejects_mixed_offsets(self):
+        device = torch.device('cuda', torch.cuda.current_device())
+        x = torch.ones(2, 2, 5, 7, 2048, device=device, dtype=torch.bfloat16)
+        emb = x.new_zeros(2, 1, 2048)
+        offset = x.new_zeros(2, 1, 6144)
+        norm = torch.nn.LayerNorm(2048, elementwise_affine=False, eps=1e-6)
+        attention = Mock(side_effect=lambda query, *args, **kwargs: query)
+        block = SimpleNamespace(
+            use_adaln_lora=True, layer_norm_self_attn=norm, layer_norm_cross_attn=norm, layer_norm_mlp=norm,
+            adaln_modulation_self_attn=lambda e: offset, adaln_modulation_cross_attn=lambda e: offset,
+            adaln_modulation_mlp=lambda e: offset, self_attn=attention, cross_attn=attention, mlp=Mock(return_value=x),
+        )
+        native, count = Mock(), Mock()
+        core = SimpleNamespace(comfy=SimpleNamespace(ops=SimpleNamespace(run_every_op=lambda: None)))
+        forward = boost._boosted_block(block, native, (type(norm),), core, False, None)
+        opts = {boost.BOOST_KEY: True, boost.COUNT_ADALN: count}
+        result = forward(x, emb, None, adaln_lora_B_T_3D=offset, transformer_options=opts)
+        self.assertTrue(torch.equal(result, x))
+        self.assertEqual(count.call_count, 3)
+        self.assertEqual([c.args[0].shape for c in attention.call_args_list], [(2, 70, 2048)] * 2)
+        self.assertEqual(block.mlp.call_args.args[0].shape, x.shape)
+        native.assert_not_called()
+
+        for delta, options in ((offset.expand(-1, 2, -1), opts), (offset, {**opts, boost.TOKEN_BOOST_KEY: object()})):
+            result = forward(x, emb, None, adaln_lora_B_T_3D=delta, transformer_options=options)
+            self.assertIs(result, native.return_value)
+        self.assertEqual(count.call_count, 3)
+
+    @torch.inference_mode()
+    def test_cosmos_adaln_keeps_cfg_and_timestep_rows_separate(self):
+        device = torch.device('cuda', torch.cuda.current_device())
+        generator = torch.Generator(device=device).manual_seed(701)
+        # Establish a current CUDA context before loading the driver module.
+        torch.empty(1, device=device)
+        normalize = cuda.load_adaln(device)
+
+        def random(*shape):
+            return torch.randn(shape, device=device, dtype=torch.bfloat16, generator=generator)
+
+        for batch, frames, rows in ((1, 2, 1), (2, 2, 1), (2, 3, 1), (2, 3, 3)):
+            with self.subTest(batch=batch, frames=frames, rows=rows):
+                x = random(batch, frames, 5, 7, 2048)
+                shift, scale, gate = random(batch, rows, 1, 1, 6144).chunk(3, -1)
+                for update in (None, random(*x.shape)):
+                    residual, result = normalize(x, scale, shift, 1e-6, update, gate)
+                    ref = x if update is None else torch.addcmul(x, gate, update)
+                    expected = torch.nn.functional.layer_norm(ref, (2048,), eps=1e-6) * (1 + scale) + shift
+                    self.assertTrue(torch.equal(residual.view(torch.int16), ref.view(torch.int16)))
+                    self.assertTrue(torch.equal(result.view(torch.int16), expected.view(torch.int16)))
+
     @torch.inference_mode()
     def test_partial_tiles_reuse_and_grid_change(self):
         device = torch.device('cuda', torch.cuda.current_device())

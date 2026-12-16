@@ -11,6 +11,7 @@ from torch.nn import functional as F
 from torch.nn.modules import module as nn_module
 
 from . import anima_boost_cuda as cuda, portable_cuda
+from .anima_attention import sdpa_configuration
 from .routing import sdpa
 
 log = logging.getLogger(__name__)
@@ -52,16 +53,6 @@ def can_pack_key_norm(module, ops):
 
 def _same(left, right):
     return torch.equal(left.view(torch.int16), right.view(torch.int16))
-
-
-def sdpa_configuration():
-    backends = torch.backends.cuda
-    priority_order = getattr(torch._C, '_get_sdp_priority_order', None)
-    fa3_enabled = getattr(torch._C, '_get_fa3_sdp_enabled', None)
-    return (backends.flash_sdp_enabled(), backends.mem_efficient_sdp_enabled(),
-            backends.math_sdp_enabled(), backends.cudnn_sdp_enabled(),
-            None if fa3_enabled is None else fa3_enabled(),
-            () if priority_order is None else tuple(priority_order()))
 
 
 @lru_cache(maxsize=32)
@@ -129,8 +120,8 @@ class BlackwellBlockBoost:
                 getattr(torch.backends.cuda.matmul, 'allow_bf16_reduced_precision_reduction_split_k', None))
 
     def supports(self, x, *, allow_runtime_ffn=False):
-        tokens = x.shape[2] * x.shape[3]
-        return (x.device == self.device and x.shape[0] in (1, 2) and x.shape[1] == 1
+        tokens = x.shape[1] * x.shape[2] * x.shape[3]
+        return (x.device == self.device and x.shape[0] in (1, 2)
                 and (tokens in TOKENS or allow_runtime_ffn and TOKENS[0] <= tokens <= MAX_RUNTIME_FFN_TOKENS)
                 and not (nn_module._global_forward_hooks or nn_module._global_forward_pre_hooks)
                 and not torch.cuda.is_current_stream_capturing())
@@ -194,11 +185,11 @@ class BlackwellBlockBoost:
             return None
 
     def feed_forward(self, module, inputs, residual, gate, core, count):
-        batch, _, height, width, _ = inputs.shape
-        tokens = height * width
+        batch, frames, height, width, _ = inputs.shape
+        tokens = frames * height * width
         if (type(module) is not core.GPT2FeedForward or 'forward' in vars(module)
                 or module._forward_hooks or module._forward_pre_hooks
-                or not _bf16(inputs, inputs, (batch, 1, height, width, 2048))
+                or not _bf16(inputs, inputs, (batch, frames, height, width, 2048))
                 or not _bf16(residual, inputs, inputs.shape)
                 or gate.shape != (batch, 1, 1, 1, 2048) or gate.device != inputs.device or gate.dtype != inputs.dtype):
             return None
@@ -263,9 +254,9 @@ class AdaFeedForward:
         self.verified = {}
 
     def supports(self, x):
-        tokens = x.shape[2] * x.shape[3]
+        tokens = x.shape[1] * x.shape[2] * x.shape[3]
         # The projection kernel specializes POSITIVE_COUNT to a multiple of 16.
-        return (x.device == self.device and x.shape[0] in (1, 2) and x.shape[1] == 1
+        return (x.device == self.device and x.shape[0] in (1, 2)
                 and 1536 <= tokens <= 16384 and tokens % 16 == 0
                 and not (nn_module._global_forward_hooks or nn_module._global_forward_pre_hooks)
                 and not torch.cuda.is_current_stream_capturing())
@@ -308,7 +299,7 @@ class AdaFeedForward:
             log.warning('RS Anima Boost: using native Ada FFN (%s)', error)
             return None
         if count is not None:
-            count('ada_ffn_up', inputs.shape[2] * inputs.shape[3])
+            count('ada_ffn_up', inputs.shape[1] * inputs.shape[2] * inputs.shape[3])
         return out
 
 

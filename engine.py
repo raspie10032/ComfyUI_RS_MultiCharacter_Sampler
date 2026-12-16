@@ -11,6 +11,7 @@ from comfy.samplers import process_conds
 from comfy.patcher_extension import WrappersMP, get_wrappers_with_key
 
 from .anima_attention import RegionalKitchen, regional_backend
+from .reference_spatial import CompactBias
 from .anima_korean_text import KOREAN_BYPASS
 from .interaction import protected_self_bias, exclusive_schedule
 from .resolution_control import separation_for_grid
@@ -56,6 +57,7 @@ class AnimaRouting:
         self.token_boost = None
         self.role_kv_runtime = None
         self.snapref_runtime = None
+        self.cosmos = False
         self.korean_text = None
         self.korean_conditions = {}
         self.korean_contexts = None
@@ -107,13 +109,25 @@ class AnimaRouting:
                 self.token_boost.clear()
             self.contexts = self.groups = self.process = self.part_cells = None
             self.korean_contexts = None
-            self.spatial_bias = self.sigmas = None
+            self.spatial_bias = self.snapref_dense = self.sigmas = None
             self.spatial_bias_separation = None
 
     def forward(self, executor, x, timesteps, context, *args, **kwargs):
         options = kwargs.get("transformer_options", {})
         kinds = options.get("cond_or_uncond")
-        if not kinds or x.shape[0] != len(kinds) or x.shape[-3] != 1:
+        if not kinds or x.shape[0] != len(kinds):
+            raise ValueError("Spatial experiment supports image batch size 1 only")
+        if self.cosmos:
+            # The upstream Cosmos wrapper already appended one clean frame.
+            # Retain its joint self-attention and reserve regional prompts for the target.
+            if x.ndim != 5 or x.shape[2] != 2 or options.get('rs_reference_frame'):
+                raise ValueError("Connect exactly one Cosmos page for RS sampling.")
+            options = dict(options, rs_reference_frame=True, rs_reference_count=1,
+                           rs_reference_compact_spatial=True)
+            for key in ('rs_reference_slots', 'rs_reference_token_count', 'rs_reference_asymmetric'):
+                options.pop(key, None)
+            kwargs['transformer_options'] = options
+        elif x.shape[-3] != 1:
             raise ValueError("Spatial experiment supports image batch size 1 only")
         if self.mode == "identity":
             self.audit["forwards"].append({"kinds": list(kinds), "identity": True})
@@ -140,7 +154,7 @@ class AnimaRouting:
         if snapref is not None:
             snapref.prepare_grid(model, x, kinds)
         actual_grid = [s // model.patch_spatial for s in x.shape[-2:]]
-        token_boost = self.token_boost
+        token_boost = None if self.cosmos else self.token_boost
         if (token_boost is not None and (options.get('patches') or options.get('patches_replace')
                 or options.get('optimized_attention_override') or snapref is not None or korean_pass)):
             token_boost = None
@@ -149,7 +163,7 @@ class AnimaRouting:
 
             kwargs['transformer_options'] = options = {**options, TOKEN_BOOST_KEY: token_boost}
         if self.groups is None or self.audit.get("token_grid") != actual_grid:
-            self.groups = self.part_cells = self.spatial_bias = None
+            self.groups = self.part_cells = self.spatial_bias = self.snapref_dense = None
             self.spatial_bias_separation = None
             self.audit.setdefault("grid_changes", []).append(dict(sigma=float(options["sigmas"][0]), grid=actual_grid))
             if any(s % model.patch_spatial for s in x.shape[-2:]):
@@ -255,7 +269,7 @@ class AnimaRouting:
                                      len(self.groups), self.pose['strength'], weights, gain, self.pose.get('bank_ids'))
             else:
                 text_boost = self.attention_boost.text_attention if (
-                    self.attention_boost is not None and reference_q is None and token_boost is None
+                    self.attention_boost is not None and token_boost is None
                     and self.role_kv_runtime is None
                     and not any(options.get(key) for key in ('patches', 'patches_replace', 'optimized_attention_override'))
                 ) else None
@@ -285,12 +299,21 @@ class AnimaRouting:
                 return rectangular_attention(q, k, v, self.spatial_bias)
             if (weak_spatial and options.get('rs_reference_compact_spatial')
                     and options.get('rs_reference_frame') and not options.get('rs_reference_slots')):
-                from .reference_spatial import compact_bias, compact_attention
+                from .reference_spatial import compact_bias, compact_attention, cosmos_bias
                 size = actual_grid[0]*actual_grid[1]
+                self.audit['self_calls'] += 1
+                record['self_blocks'].append(transformer_options['block_index'])
+                if self.cosmos and (len(self.groups) == 1 or (separation == 0 and exclusive_separation in (None, 0))):
+                    # Once separation expires, no bias or per-cell gathers are needed.
+                    if q.shape[1] != 2 * size or k.shape != q.shape or v.shape != q.shape:
+                        raise ValueError('Cosmos requires two equally sized token grids.')
+                    record['cosmos_unmasked_calls'] = record.get('cosmos_unmasked_calls', 0) + 1
+                    return sdpa(q, k, v)
                 bias_key = ('compact_reference', separation, exclusive_separation, q.shape[1])
                 if self.spatial_bias is None or self.spatial_bias_separation != bias_key:
-                    self.spatial_bias = compact_bias(self.groups, size, q.shape[1], q,
-                                                     separation, exclusive_separation)
+                    build_bias = cosmos_bias if self.cosmos else compact_bias
+                    self.spatial_bias = build_bias(self.groups, size, q.shape[1], q,
+                                                   separation, exclusive_separation)
                     self.spatial_bias_separation = bias_key
                 if 'self_bias_foreign' not in record and len(self.groups) > 1:
                     record['self_bias_foreign'] = self.spatial_bias.at(self.groups[0][0], self.groups[1][0])
@@ -298,8 +321,12 @@ class AnimaRouting:
                 self.audit['compact_reference_spatial'] = True
                 self.audit['peak_spatial_bias_bytes'] = max(self.audit.get('peak_spatial_bias_bytes', 0),
                     self.spatial_bias.rows.numel()*self.spatial_bias.rows.element_size())
-                self.audit['self_calls'] += 1
-                record['self_blocks'].append(transformer_options['block_index'])
+                if (self.cosmos and self.attention_boost is not None and not any(options.get(key)
+                        for key in ('patches', 'patches_replace', 'optimized_attention_override'))):
+                    boosted = self.attention_boost.attend(q, k, v, self.groups, separation, exclusive_separation,
+                                                         record, cosmos_bias=self.spatial_bias)
+                    if boosted is not None:
+                        return boosted
                 return compact_attention(q, k, v, self.spatial_bias)
             if weak_spatial:
                 reference_slots = options.get('rs_reference_slots', ())
@@ -328,7 +355,23 @@ class AnimaRouting:
                         self.audit['self_calls'] += 1
                         record['self_blocks'].append(transformer_options['block_index'])
                         return boosted
-                bias_key = (separation, exclusive_separation, bool(options.get('rs_reference_frame')), bool(reference_slots), q.shape[1])
+                from .universal_boost import regional_cache
+                if ((snapref is not None or reference_slots) and q.dtype == torch.bfloat16
+                        and regional_cache(q) is not None):
+                    # All generated queries with the same owners have identical
+                    # key priors. The negative branch retains its original SDPA.
+                    from .reference_spatial import compact_bias
+                    size = actual_grid[0]*actual_grid[1] if reference_slots else q.shape[1]
+                    key = ('cell', separation, exclusive_separation, size, q.device, q.dtype)
+                    if self.spatial_bias_separation != key:
+                        self.spatial_bias = compact_bias(self.groups, size, size, q,
+                                                         separation, exclusive_separation)
+                        self.spatial_bias_separation = key
+                        self.snapref_dense = None
+                    record['reference_mask_bytes'] = self.spatial_bias.rows.nbytes
+                else:
+                    key = (separation, exclusive_separation, bool(options.get('rs_reference_frame')), bool(reference_slots), q.shape[1])
+                bias_key = key
                 if self.spatial_bias is None or self.spatial_bias_separation != bias_key:
                     size = actual_grid[0]*actual_grid[1] if options.get('rs_reference_frame') else q.shape[1]
                     self.spatial_bias = protected_self_bias(self.groups, size, q, separation, exclusive_separation)
@@ -339,8 +382,12 @@ class AnimaRouting:
                         self.spatial_bias = torch.nn.functional.pad(self.spatial_bias, (0, extra, 0, extra))
                     self.spatial_bias_separation = bias_key
                 if "self_bias_foreign" not in record and len(self.groups) > 1:
-                    record["self_bias_foreign"] = float(self.spatial_bias[self.groups[0][0], self.groups[1][0]])
-                    record["self_bias_own"] = float(self.spatial_bias[self.groups[0][0], self.groups[0][0]])
+                    def value(index):
+                        if isinstance(self.spatial_bias, CompactBias):
+                            return self.spatial_bias.at(self.groups[0][0], index)
+                        return float(self.spatial_bias[self.groups[0][0], index])
+                    record["self_bias_foreign"] = value(self.groups[1][0])
+                    record["self_bias_own"] = value(self.groups[0][0])
                 if backend == 'int8':
                     result = self.regional_kitchen.attend(
                         preferred_attention, q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
@@ -354,6 +401,10 @@ class AnimaRouting:
                                                                exclusive_separation, record)
                             if fast is not None:
                                 return fast
+                        if isinstance(self.spatial_bias, CompactBias):
+                            if self.snapref_dense is None:
+                                self.snapref_dense = protected_self_bias(self.groups, qi.shape[1], qi, separation, exclusive_separation)
+                            return sdpa(qi, ki, vi, self.snapref_dense)
                         return sdpa(qi, ki, vi, self.spatial_bias)
 
                     result = snapref.attention(q, k, v, self.groups, self.spatial_bias,

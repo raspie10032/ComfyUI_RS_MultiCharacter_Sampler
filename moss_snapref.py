@@ -75,6 +75,7 @@ class MossSnapRefRuntime:
         }
         self.device_weights = self.banks = self.shift = None
         self.groups_by_grid = {}
+        self.draw_scales = {}
         if not (len(dm.layers) == 42 and dm.layers[0].num_heads == 24 and dm.latent_channels == 128):
             raise ValueError('SnapRef Moss PRE1 requires the 42-block MOSS-Image architecture.')
         with safe_open(str(path), framework='pt', device='cpu') as f:
@@ -94,12 +95,30 @@ class MossSnapRefRuntime:
         work.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, 'rs_moss_snapref', self.forward)
         work.add_wrapper_with_key(WrappersMP.OUTER_SAMPLE, 'rs_moss_snapref_cleanup', self.sample)
 
+    def owns_draw_hooks(self, options):
+        """Only RS draw hooks leave MOSS text embedding independent of the step."""
+        if self.token_lora is not None:
+            return False
+        wrappers = options.get('wrappers', {}).get('diffusion_model', {})
+        patches = options.get('patches_replace') or {}
+        if (set(wrappers) != {'rs_multicharacter', 'rs_moss_snapref'}
+                or wrappers['rs_moss_snapref'] != [self.forward] or set(patches) != {'dit'}
+                or len(patches['dit']) != len(self.dm.layers)):
+            return False
+        for i in range(len(self.dm.layers)):
+            hook = patches['dit'].get(('single_block', i))
+            if (not isinstance(hook, partial) or hook.func != self.draw_block
+                    or hook.args != (i, None) or hook.keywords):
+                return False
+        return True
+
     def sample(self, executor, *args, **kwargs):
         try:
             return executor(*args, **kwargs)
         finally:
             self.device_weights = self.banks = self.shift = None
             self.groups_by_grid.clear()
+            self.draw_scales.clear()
 
     @staticmethod
     def factors(weights, stream, index, targets, device, dtype):
@@ -154,6 +173,7 @@ class MossSnapRefRuntime:
             banks.append((ref, bank, unrotated))
         self.audit['reference_encodes'] += len(banks)
         self.audit['tokens_per_reference'] = [bank.shape[-2] for _, bank, _ in banks]
+        self.draw_scales.clear()
         self.device_weights = (device, dtype, draw, lam)
         self.banks = banks
         self.shift = None
@@ -161,16 +181,23 @@ class MossSnapRefRuntime:
     def rotate_keys(self, shift):
         if shift == self.shift:
             return
+        from .universal_boost import regional_cache
         heads = self.dm.layers[0].num_heads
         for _, bank, (a, b) in self.banks:
             keys = bank[:, :, 0].unflatten(-1, (heads, -1))
             half, f = keys.shape[-1] // 2, a.shape[-1]
             angle = shift * 10000. ** (-torch.arange(f, dtype=torch.float64, device='cpu') / f)
             cos, sin = (trig(angle).to(device=keys.device, dtype=torch.float32) for trig in (torch.cos, torch.sin))
-            for i, layer in enumerate(keys):
-                af, bf = a[i].float(), b[i].float()
-                layer[..., f:2*f] = af * cos - bf * sin
-                layer[..., half+f:half+2*f] = bf * cos + af * sin
+            # Operate on independent layers together without changing the
+            # order of the two FP32 products. Bound scratch space per chunk.
+            runtime = regional_cache(keys)
+            budget = min(64 * 1024**2, runtime.budget - runtime.reserved) if runtime else 0
+            chunk = min(len(keys), max(1, budget // max(1, 5 * 4 * a[0].numel())))
+            for start in range(0, len(keys), chunk):
+                span = slice(start, start + chunk)
+                af, bf = a[span].float(), b[span].float()
+                keys[span, ..., f:2*f] = af * cos - bf * sin
+                keys[span, ..., half+f:half+2*f] = bf * cos + af * sin
         self.shift = shift
 
     def forward(self, executor, x, timestep, context, transformer_options=None, **kwargs):
@@ -254,6 +281,8 @@ class MossSnapRefRuntime:
         out = moss.attention(q, k, v, block.q_norm, block.k_norm, pe, block.num_heads,
                              block.comfy_attention, options, mask=text_bias)
         del q, k, v
+        from .universal_boost import regional_cache
+        runtime = regional_cache(out)
         residual = torch.zeros_like(out[:, :image_tokens])
         for ref, bank, _ in self.banks:
             group = groups[ref.slot]
@@ -263,12 +292,26 @@ class MossSnapRefRuntime:
             result = F.scaled_dot_product_attention(read_q.index_select(2, group),
                                                     keys.expand(read_q.shape[0], -1, -1, -1),
                                                     values.expand(read_q.shape[0], -1, -1, -1))
-            result = result * (lam[index] * ref.strength).to(result.dtype)[None, :, None, None]
-            if 1 in kinds:
+            def cfg_scale():
                 scales = [1. if kind == 0 else 1. - ref.fidelity for kind in kinds]
-                scale = result.new_tensor(scales).repeat_interleave(result.shape[0] // len(kinds))
+                return result.new_tensor(scales).repeat_interleave(result.shape[0] // len(kinds))
+
+            if runtime is None:
+                gain = (lam[index] * ref.strength).to(result.dtype)
+                scale = cfg_scale() if 1 in kinds else None
+                divisor = counts[group, None]
+            else:
+                key = (ref.slot, result.dtype, tuple(kinds), result.shape[0])
+                if key not in self.draw_scales:
+                    self.draw_scales[key] = ((lam * ref.strength).to(result.dtype),
+                                             cfg_scale() if 1 in kinds else None)
+                gains, scale = self.draw_scales[key]
+                gain = gains[index]
+                divisor = runtime.mask(('moss_counts', counts, group), lambda: counts[group, None])
+            result = result * gain[None, :, None, None]
+            if scale is not None:
                 result = result * scale[:, None, None, None]
-            residual.index_add_(1, group, result.transpose(1, 2).flatten(2) / counts[group, None])
+            residual.index_add_(1, group, result.transpose(1, 2).flatten(2) / divisor)
         out[:, :image_tokens] += residual
         projected = block.proj['o'](out)
         projected[:, :image_tokens] += delta(weights['o'], residual)

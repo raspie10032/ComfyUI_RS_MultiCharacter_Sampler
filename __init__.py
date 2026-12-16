@@ -18,6 +18,7 @@ from .progressive import RSMultiCharacterProgressiveSampler
 from .anima_ref_frame import RSAnimaReferenceAdapter, RSAnimaCharacterReference
 from .anima_korean_text import RSAnimaKoreanTextLoader
 from .anima_boost import RSAnimaBoost
+from .anima_cosmos import RSAnimaCosmosReference
 from .generic_boost import RSModelBoost
 from .universal_boost import RSUniversalModelBoost
 from . import compression
@@ -25,6 +26,7 @@ from . import compression
 NODE_CLASS_MAPPINGS = {
     **compression.NODE_CLASS_MAPPINGS,
     "RSAnimaBoost": RSAnimaBoost,
+    "RSAnimaCosmosReference": RSAnimaCosmosReference,
     "RSModelBoost": RSModelBoost,
     "RSUniversalModelBoost": RSUniversalModelBoost,
     "RSAnimaKoreanTextLoader": RSAnimaKoreanTextLoader,
@@ -58,6 +60,7 @@ NODE_CLASS_MAPPINGS = {
 NODE_DISPLAY_NAME_MAPPINGS = {
     **compression.NODE_DISPLAY_NAME_MAPPINGS,
     "RSAnimaBoost": "RS Anima Boost",
+    "RSAnimaCosmosReference": "RS Anima Cosmos Reference",
     "RSModelBoost": "RS Model Boost",
     "RSUniversalModelBoost": "RS Universal Model Boost",
     "RSAnimaKoreanTextLoader": "RS Anima Korean Text Loader",
@@ -97,6 +100,6 @@ for node_class in NODE_CLASS_MAPPINGS.values():
     shared_pipe_inputs(node_class)
 
 WEB_DIRECTORY = "./web"
-__version__ = "1.2.1"
+__version__ = "1.2.2"
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

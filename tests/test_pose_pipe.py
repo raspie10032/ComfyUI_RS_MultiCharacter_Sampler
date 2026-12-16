@@ -219,6 +219,8 @@ class PipePoseTests(unittest.TestCase):
         assets=importlib.import_module(ROOT.name+'.reference_assets')
         with patch.object(assets,'_verified_adapter') as download:
             model=Model();pipe=NS(pose3d_json=self.plan(),characters=(NS(reference=NS(strength=1.)),))
+            with self.assertRaisesRegex(ValueError,'Cosmos'):
+                p.apply_pipe_pose(model,None,pipe,'Anima',768,1024,cosmos=True)
             with self.assertRaisesRegex(ValueError,'SnapRef or Reference Frame v2'):p.apply_pipe_pose(model,None,pipe,'Anima',768,1024)
             pipe.characters=();model.model_options['rs_3d_pose']={"family":"MOSS"}
             with self.assertRaisesRegex(ValueError,'already patched'):p.apply_pipe_pose(model,None,pipe,'Anima',768,1024)

@@ -1,0 +1,91 @@
+# Anima Cosmos Reference
+
+For a black-and-white page and a coloring LoRA, start with the
+[KSampler workflow](../examples/universal-boost-ksampler-anima-cosmos.json)
+([API](../examples/universal-boost-ksampler-anima-cosmos-api.json)).
+For separate color prompts on the left and right, use the
+[RS regional workflow](../examples/anima-cosmos-regional.json)
+([API](../examples/anima-cosmos-regional-api.json)).
+Both use ComfyUI core and RS nodes. Select your Anima model, matching text
+encoder and VAE, a page in place of `page.png`, and your installed
+[coloring LoRA](https://civitai.red/models/2685547/manga-doujinshi-colorizer-anima-edit-lora).
+The workflows contain no weights or source pages. They preview the result.
+Connect Save Image or enable RS autosave to keep each output.
+
+## Wiring
+
+| Destination | Connect VAE Encode to | Starting latent |
+| --- | --- | --- |
+| KSampler | **RS Anima Cosmos Reference** and KSampler's `latent_image` | The latent supplied to KSampler |
+| RS Sampler or Progressive Sampler | The sampler's optional `cosmos_reference` input | The same page |
+| RS Sampler with a Cosmos node on MODEL | The Cosmos node only | The sampler's usual empty latent |
+
+1. Apply the LoRA to the model. For KSampler, connect the patched model to
+   **RS Anima Cosmos Reference → RS Universal Model Boost → KSampler**.
+   Keep both text inputs empty for the supplied coloring example. It uses
+   20 steps, CFG 5, `dpmpp_2m_sde_gpu`, `simple` and denoise 1.
+2. For regional edits, connect the LoRA model directly to the RS sampler
+   and turn on **Model Boost**. Edit the two color prompts to match your
+   page. The example splits the page left/right. Insert **RS Character Position**
+   or a mask node before Finalize for other layouts. Set both the resize
+   node and the sampler to the same dimensions, in multiples of 16.
+   The example stretches to 1024 × 1536, so change both sizes for other
+   aspect ratios.
+3. Use only one Cosmos connection. An existing
+   [Mirumo0u0 Cosmos Reference](https://github.com/Mirumo0u0/ComfyUI-Cosmos-Reference)
+   MODEL connection can stay at full resolution with one matching page.
+   Use the built-in RS input or RS node for progressive size changes.
+
+The model sees the noisy target followed by a clean page at the same timestep.
+Both frames attend to one another. The RS sampler sends regional positive
+prompts only to the target and the common caption to the reference.
+Only the target prediction returns to the sampler. The reference can affect
+composition and lettering. Exact preservation of lines and text is unverified.
+
+## When Boost can share CFG work
+
+With PyTorch attention, the example's two empty prompts often produce
+identical BF16 conditioning. For an eligible two-row CFG batch, RS compares
+both frames, the text, the timestep embedding and the AdaLN offset byte for
+byte. The first call checks each block against the original two-row result.
+A failed check keeps that block on the original path for this layout.
+If the optional first check runs out of GPU memory, RS keeps the original
+result and skips further checks for that block and layout during the sample.
+Both frames always remain in the attention sequence. Different conditioning,
+CFG 1, split batches and the RS regional workflow do not get this saving.
+The size of the speedup depends on how often the two rows match.
+
+The same check runs on NVIDIA CUDA with `RS_BOOST_TORCH_ONLY=1` when the
+Cosmos node is connected before Boost. This option disables bundled RS kernels.
+To compare results, use the same GPU and attention backend for both runs.
+
+## Limits
+
+- RS samples one page at a time. Queue one job per page. KSampler accepts a
+  shared reference or one reference per item in the same order. Encode at the
+  target size. Progressive sampling resizes from the original latent each stage.
+- Disconnect other reference methods, including SnapRef and Role K/V, and
+  single-frame Anima LLLite patches. For 3D pose, use `masks_only`.
+  Reconnect the original page when restoring settings from an image.
+- The second frame doubles the image token count. Eligible BF16 blocks can
+  use AdaLN and projection kernels. RS checks the masked self-attention kernel
+  against PyTorch on first use and falls back if the results differ.
+  Token LoRA projection fusion stays off. Check `routing_audit.anima_boost`
+  in `generation_info` for actual kernel use. Speed depends on the workflow.
+
+## 만화 채색 연결법
+
+일반 KSampler에서는 채색 LoRA를 적용한 모델을 **RS Anima Cosmos Reference →
+RS Universal Model Boost → KSampler** 순서로 연결합니다. 원고를 VAE Encode로
+한 번 인코딩하고 같은 출력을 Cosmos 참조와 KSampler의 `latent_image`에 연결하세요.
+
+캐릭터마다 색을 지정하려면 RS 샘플러의 `cosmos_reference`에 VAE Encode 출력을
+직접 연결하고 **모델 부스트**를 켜세요. 초기 잠재 이미지와 참조에 같은 원고를
+사용합니다. MODEL 경로에 Cosmos 노드를 연결하면 초기 잠재 이미지는 비어 있습니다.
+두 방식은 하나만 선택하세요. 원고 크기와 샘플러 해상도를 맞추고 한 번에 한 장씩
+처리합니다. 점진 해상도에서는 RS 내장 방식을 사용하세요.
+
+채색 예제처럼 두 프롬프트가 비어 있으면 KSampler가 긍정·부정 조건을 한 배치로
+처리할 때 계산을 공유할 수 있습니다. 두 행의 입력이 비트 단위로 같고 첫 블록별
+검사가 통과한 경우에만 적용합니다. 프롬프트가 다르거나 CFG가 1인 경우,
+영역별 채색을 쓰는 경우에는 이 부분의 가속을 기대하기 어렵습니다.

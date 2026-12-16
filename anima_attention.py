@@ -14,6 +14,16 @@ import torch
 log = logging.getLogger(__name__)
 
 
+def sdpa_configuration():
+    backends = torch.backends.cuda
+    priority_order = getattr(torch._C, '_get_sdp_priority_order', None)
+    fa3_enabled = getattr(torch._C, '_get_fa3_sdp_enabled', None)
+    return (backends.flash_sdp_enabled(), backends.mem_efficient_sdp_enabled(),
+            backends.math_sdp_enabled(), backends.cudnn_sdp_enabled(),
+            None if fa3_enabled is None else fa3_enabled(),
+            () if priority_order is None else tuple(priority_order()))
+
+
 def _defined_by(fn, factory):
     return (isinstance(fn, FunctionType) and fn.__globals__ is factory.__globals__
             and any(fn.__code__ is code for code in factory.__code__.co_consts))

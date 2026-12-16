@@ -10,6 +10,7 @@ import torch
 import torch.nn.functional as F
 from .anima_role_native import NativeEngine
 from .routing import route_cross, token_groups, sdpa
+from .reference_spatial import CompactBias, checked_reference_attention
 
 
 def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths,*,shared=None):
@@ -22,8 +23,9 @@ def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths,*,s
     """
     if len(cache_banks)!=len(groups) or len(strengths)!=len(groups):
         raise ValueError('Exactly one cache entry and strength per region required')
-    from .universal_boost import current
-    runtime = current() if target_bias is not None and q.is_cuda else None
+    from .universal_boost import regional_cache
+    runtime = regional_cache(q)
+    compact = isinstance(target_bias, CompactBias)
     shared_slot = (len(groups),) if shared is not None else ()
     if shared is not None:
         pair, strength = shared
@@ -32,12 +34,12 @@ def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths,*,s
     out=q.new_empty(q.shape[:2]+(q.shape[2]*q.shape[3],))
     cells=getattr(groups,'cells',None)
     if cells is None:cells=[((i,),ids) for i,ids in enumerate(groups)]
-    for owners,ids in cells:
+    for cell, (owners, ids) in enumerate(cells):
         if not len(ids):continue
         keys=[k];values=[v]
         # The balanced profile needs a key prior, not a Q-by-K dense mask.
         # Broadcast a single row across all query tokens in this region.
-        bias_rows = 1 if target_bias is None else len(ids)
+        bias_rows = 1 if target_bias is None or compact else len(ids)
         priors = []
         for slot in (*owners, *shared_slot):
             pair=cache_banks[slot]
@@ -51,16 +53,29 @@ def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths,*,s
             priors.append((rk.shape[2], math.log(strength)))
 
         def make_bias():
-            base = q.new_zeros((bias_rows, k.shape[1])) if target_bias is None else target_bias[ids]
+            if compact:
+                base = target_bias.rows[cell:cell+1]
+            else:
+                base = q.new_zeros((bias_rows, k.shape[1])) if target_bias is None else target_bias[ids]
             return torch.cat([base, *(q.new_full((bias_rows, n), prior) for n, prior in priors)], 1)
 
         if runtime is None:
             mask = make_bias()
+        elif target_bias is None:
+            mask = runtime.mask(('role', k.shape[1], tuple(priors), q.dtype, q.device), make_bias)
         else:
-            # Keep the exact dense SDPA layout. Ownership, reference lengths and
-            # priors may differ between early and late blocks (Style/Mix).
+            # Ownership, reference lengths and priors can change at the
+            # Style/Mix depth boundary even when the target grid is fixed.
             mask = runtime.reference_mask(target_bias, (ids, tuple(priors), q.dtype, q.device), make_bias)
-        out[:,ids]=sdpa(q[:,ids],torch.cat(keys,1),torch.cat(values,1),mask)
+        if runtime is not None or compact:
+            # Ownership cells have disjoint query IDs. No scatter reduction.
+            key, value = (torch.cat(keys, 1), torch.cat(values, 1)) if len(keys) > 1 else (k.contiguous(), v.contiguous())
+            attend = q.index_select(1, ids)
+            output = (checked_reference_attention(attend, key, value, mask, runtime)
+                      if compact else sdpa(attend, key, value, mask))
+            out.index_copy_(1, ids, output)
+        else:
+            out[:,ids]=sdpa(q[:,ids],torch.cat(keys,1),torch.cat(values,1),mask)
     return out
 
 
@@ -76,6 +91,7 @@ class RegionalRoleEngine(NativeEngine):
         self.groups=None;self.grid=None;self.step=0;self.total_steps=30
         self.lengths=None;self.target_bias=None
         self.records=[];self.pair=None
+        self.text_entry = None
 
     def reference(self,*args,**kwargs):
         self.preparing=True
@@ -109,8 +125,15 @@ class RegionalRoleEngine(NativeEngine):
         n,gate=self.norm(block,h,e,t,"cross_attn")
         a=block.cross_attn
         q=self.rms(a.q_norm,a.q_proj(n).unflatten(-1,(a.n_heads,-1)).transpose(1,2),1e-5)
-        k=self.rms(a.k_norm,a.k_proj(ctx).unflatten(-1,(a.n_heads,-1)).transpose(1,2),1e-5)
-        v=a.v_proj(ctx).unflatten(-1,(a.n_heads,-1)).transpose(1,2)
+        if self.text_entry is None:
+            key, value = a.k_proj(ctx), a.v_proj(ctx)
+        else:
+            from operator import call
+            import comfy.ops
+            key = self.text_entry.project(a.k_proj, ctx, call, comfy.ops)
+            value = self.text_entry.project(a.v_proj, ctx, call, comfy.ops)
+        k=self.rms(a.k_norm,key.unflatten(-1,(a.n_heads,-1)).transpose(1,2),1e-5)
+        v=value.unflatten(-1,(a.n_heads,-1)).transpose(1,2)
         if self.profile!="minimal":
             o=route_cross(q.transpose(1,2),k.transpose(1,2),v.transpose(1,2),self.groups,
                 self.lengths,[0 if self.positive else 1],weights=None if self.profile=="text" else (self.prior,1.),

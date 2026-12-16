@@ -106,7 +106,7 @@ def regional_cross(q, k, v, groups, lengths, kinds, prior, gain):
                    or t.device != q.device for t in tensors)):
         return native()
     partition = tuple(groups.cells) if isinstance(groups, BoxGroups) else tuple(groups)
-    from .anima_boost_blackwell import sdpa_configuration
+    from .anima_attention import sdpa_configuration
     key = (partition, tuple(lengths), tuple(kinds), q.shape, k.shape, q.dtype, sdpa_configuration(),
            torch.are_deterministic_algorithms_enabled())
     entry = cache.graphs.get(key)

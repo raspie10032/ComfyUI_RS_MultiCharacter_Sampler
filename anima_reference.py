@@ -53,12 +53,13 @@ class AnimaReferenceRuntime:
         w = load_file(str(asset('anima_adapter')), device='cpu')
         if len(blocks) != 28:
             raise ValueError('Downloaded adapter requires the 28-block Anima architecture.')
+        prepared = [(ref, ref.features.to(device=device, dtype=dtype) * ref.strength)
+                    for ref in self.refs]
         for bi in range(28):
             prefix = f'blocks.{bi}.'
             self.native_weights[bi] = tuple(w[prefix+'adaln_ip.1.'+name].to(device=device, dtype=dtype)
                                             for name in ('weight', 'bias'))
-            for ref in self.refs:
-                features = ref.features.to(device=device, dtype=dtype) * ref.strength
+            for ref, features in prepared:
                 pair = []
                 for name in ('k', 'v'):
                     projected = F.linear(features, w[prefix+f'ip_{name}_proj.weight'].to(device=device,dtype=dtype),
@@ -81,6 +82,8 @@ class AnimaReferenceRuntime:
     @contextmanager
     def installed(self, blocks, kinds):
         handles, captured = [], {}
+        # CFG selection and overlap normalization do not depend on the block.
+        layouts = {}
         try:
             for (bi, name), (a, b) in self.helper.items():
                 mod = blocks[bi]
@@ -102,21 +105,26 @@ class AnimaReferenceRuntime:
                     positive_rows = [idx*rows + j for idx, kind in enumerate(kinds) if kind == 0 for j in range(rows)]
                     if not positive_rows:
                         return output
-                    row_idx = torch.tensor(positive_rows, device=output.device)
+                    layout = (batch, height, width, output.device, output.dtype)
+                    if layout not in layouts:
+                        row_idx = torch.tensor(positive_rows, device=output.device)
+                        counts = output.new_zeros(frames*height*width)
+                        for ref in self.refs:
+                            counts[self.groups[ref.slot]] += 1
+                        layouts[layout] = row_idx, counts.clamp_min(1), (counts == 0).nonzero().flatten()
+                    row_idx, divisor, outside = layouts[layout]
                     attention = block.cross_attn
                     q = attention.q_proj(xq.index_select(0, row_idx)).reshape(len(positive_rows), -1,
                                                 attention.n_heads, attention.head_dim).transpose(1, 2)
                     q = attention.q_norm(q)
                     delta = output.new_zeros((len(positive_rows), frames*height*width, dim))
-                    counts = output.new_zeros(frames*height*width)
                     for ref in self.refs:
                         ids = self.groups[ref.slot]
                         k, v = self.kv[bi, ref.slot]
                         value = F.scaled_dot_product_attention(q.index_select(2, ids), k, v)
                         value = value.transpose(1, 2).reshape(len(positive_rows), len(ids), dim)
                         delta[:, ids] += value.to(delta.dtype)
-                        counts[ids] += 1
-                    delta /= counts.clamp_min(1)[None, :, None]
+                    delta /= divisor[None, :, None]
                     # Training's learned gate uses the same timestep embedding as this block.
                     emb = args[1].index_select(0, row_idx)
                     gw, gb = self.native_weights[bi]
@@ -125,7 +133,6 @@ class AnimaReferenceRuntime:
                     result[row_idx] += gate.reshape(len(positive_rows), frames, 1, 1, dim) * delta.reshape(len(positive_rows), frames, height, width, dim)
                     if bi not in self.audit['blocks_seen']:
                         self.audit['blocks_seen'].append(bi)
-                        outside = (counts == 0).nonzero().flatten()
                         max_outside = float(delta[:, outside].abs().max()) if len(outside) else 0.
                         self.audit['max_outside_delta'] = max(self.audit['max_outside_delta'], max_outside)
                     self.audit['calls'] += 1
@@ -148,12 +155,14 @@ class AnimaReferenceRuntime:
         if not self.kv:
             self.prepare(blocks, x.device, context.dtype)
         h, w = (d // executor.class_obj.patch_spatial for d in x.shape[-2:])
-        if self.groups is None:
+        if self.groups is None or self.grid != (h, w, x.device):
+            self.grid = h, w, x.device
             self.groups = token_groups(self.masks, h, w, x.device, boxes=self.boxes)
         try:
             with self.installed(blocks, kinds):
                 return executor(x, timesteps, context, *args, **kwargs)
         finally:
             self.audit['restored_forwards'] += 1
-            self.audit['max_allocated_bytes'] = torch.cuda.max_memory_allocated(x.device)
-            self.audit['max_reserved_bytes'] = torch.cuda.max_memory_reserved(x.device)
+            if x.is_cuda:
+                self.audit['max_allocated_bytes'] = torch.cuda.max_memory_allocated(x.device)
+                self.audit['max_reserved_bytes'] = torch.cuda.max_memory_reserved(x.device)

@@ -1,11 +1,6 @@
 """Private native reference-latent binding; model-specific routing consumes it."""
-import json
-from pathlib import Path
-import numpy as np
-from PIL import Image
+from itertools import chain
 import torch
-import torch.nn.functional as F
-from .reference_image import prepare_reference,reference_size_input
 
 def attach_native_references(routing,work):
     refs=work.model_options.get('rs_native_reference',[])
@@ -23,13 +18,79 @@ def reference_joint(routing, original,q,k,v,heads,mask=None,**kwargs):
     Target queries receive own caption and own reference K/V only. Common text
     sees the target canvas, so it cannot shuttle reference features across slots.
     """
-    from .routing import BoxGroups
-    import math
     state=routing.state
     pre=kwargs.get('skip_reshape',False);dim=2 if pre else 1
     outpre=kwargs.get('skip_output_reshape',False);odim=2 if outpre else 1
     n=q.shape[dim];ni=state['image_tokens'];nt=sum(state['lengths']);nr=sum(routing.reference_lengths)
     if n!=ni+nt+nr:raise ValueError(f'{routing.family} reference sequence mismatch: {n} vs {ni}+{nt}+{nr}')
+    out=q.new_empty((1,heads,n,q.shape[-1]//heads)) if outpre and not pre else (q.new_empty((1,n,heads*q.shape[-1])) if pre and not outpre else torch.empty_like(q))
+    # Native PyTorch attention never mutates the routing plan. External
+    # attention overrides receive fresh indices and masks on every call.
+    calls = _reference_calls(routing, q)
+    runtime = state.get('shared') or state.get('torch_regions')
+    pack = None
+    if runtime is not None:
+        from comfy.ldm.modules.attention import attention_pytorch
+        if original is getattr(attention_pytorch, '__wrapped__', attention_pytorch):
+            calls = _cached_calls(routing, q, runtime, calls)
+            if state.get('shared') is not None:
+                from .joint_gather import select
+                pack = select(runtime, q, k, v, dim)
+
+    def attend(qi, ki, bias=None, gain=None):
+        if not len(qi):
+            return
+        gathered = pack(qi, ki, gain) if pack else None
+        if gathered is not None:
+            queries, keys, values = gathered
+        else:
+            queries, keys, values = (t.index_select(dim, idx) for t, idx in ((q, qi), (k, ki), (v, ki)))
+            if gain is not None:
+                shape = [1] * values.ndim
+                shape[dim] = len(ki)
+                values = values * gain.reshape(shape)
+        result = original(queries, keys, values, heads, mask=bias, **kwargs)
+        out.index_copy_(odim, qi, result)
+
+    for call in calls:
+        attend(*call)
+    routing.reference_audit['calls']+=1
+    state['record']['joint_calls']+=1;routing.audit['cross_calls']+=1;routing.audit['self_calls']+=1
+    return out
+
+
+def _cached_calls(routing, q, runtime, calls):
+    """The routing state and all plan tensors expire after this CFG branch."""
+    from .universal_boost import count
+    state = routing.state
+    layout = (q.device, q.dtype, tuple(routing.reference_lengths))
+    prior = state.get('reference_calls')
+    if prior is not None and prior[0] == layout:
+        if prior[1] is None:
+            return calls
+        count('reference_plan_hits')
+        return prior[1]
+    # Keep an upper bound even with overlaps and long MOSS bias rows. Stream
+    # large plans as usual without holding every cell's mask at the same time.
+    budget = min(64 * 1024**2, runtime.budget - runtime.reserved)
+    size = 0
+    retained = []
+    with routing.pause_malloc_graph():
+        for call in calls:
+            size += sum(t.nbytes for t in call if t is not None)
+            if size > budget:
+                state['reference_calls'] = layout, None
+                return chain(retained, (call,), calls)
+            retained.append(call)
+    state['reference_calls'] = layout, retained
+    return retained
+
+
+def _reference_calls(routing, q):
+    from .routing import BoxGroups
+    import math
+    state = routing.state
+    ni, nt, nr = state['image_tokens'], sum(state['lengths']), sum(routing.reference_lengths)
     if routing.family in ('FLUX3','MOSS'):
         istart=0;rstart=ni;tstart=ni+nr
     elif routing.family == 'Krea2':
@@ -41,25 +102,17 @@ def reference_joint(routing, original,q,k,v,heads,mask=None,**kwargs):
     refs=[];start=rstart
     for length in routing.reference_lengths:refs.append(ids(start,start+length));start+=length
     images=ids(istart,istart+ni)
-    out=q.new_empty((1,heads,n,q.shape[-1]//heads)) if outpre and not pre else (q.new_empty((1,n,heads*q.shape[-1])) if pre and not outpre else torch.empty_like(q))
-    def attend(qi,ki,bias=None,gain=None):
-        if not len(qi):return
-        values=v.index_select(dim,ki)
-        if gain is not None:
-            shape=[1]*values.ndim;shape[dim]=len(ki);values=values*gain.reshape(shape)
-        result=original(q.index_select(dim,qi),k.index_select(dim,ki),values,heads,mask=bias,**kwargs)
-        out.index_copy_(odim,qi,result)
-    attend(text[0],torch.cat((text[0],images)))
+    yield (text[0],torch.cat((text[0],images)))
     for i,t in enumerate(text[1:]):
         own_refs=[refs[j] for j,r in enumerate(routing.reference_plan) if r['slot']==i]
-        attend(t,torch.cat((t,state['groups'][i]+istart,*own_refs)))
+        yield (t,torch.cat((t,state['groups'][i]+istart,*own_refs)))
     for j,ref in enumerate(refs):
         slot=routing.reference_plan[j]['slot']
-        attend(ref,torch.cat((ref,text[0],text[slot+1],state['groups'][slot]+istart)))
+        yield (ref,torch.cat((ref,text[0],text[slot+1],state['groups'][slot]+istart)))
     groups=state['groups']
     cells=groups.cells if isinstance(groups,BoxGroups) else [((i,),g) for i,g in enumerate(groups)]
     for members,queries in cells:
-        if not members:attend(queries+istart,torch.cat((text[0],images)));continue
+        if not members:yield (queries+istart,torch.cat((text[0],images)));continue
         captions=[text[i+1] for i in members]
         matching=[j for j,r in enumerate(routing.reference_plan) if r['slot'] in members]
         refkeys=[refs[j] for j in matching]
@@ -80,10 +133,21 @@ def reference_joint(routing, original,q,k,v,heads,mask=None,**kwargs):
         for j in matching:
             bias[:,start:start+len(refs[j])]=math.log(routing.reference_plan[j]['strength'])
             start+=len(refs[j])
-        attend(queries+istart,keys,bias,gain)
-    routing.reference_audit['calls']+=1
-    state['record']['joint_calls']+=1;routing.audit['cross_calls']+=1;routing.audit['self_calls']+=1
-    return out
+        yield (queries+istart,keys,bias,gain)
+
+
+def _moss_reference_pe(dm, ids):
+    # The Edit LoRA uses [image, references, captions] with per-slot spatial
+    # offsets. MOSSImage.rope now puts captions before unshifted references.
+    # Use the same axis frequencies as the original MOSS EmbedND instead.
+    embed = getattr(dm, 'pe_embedder', None)
+    if embed is None:
+        from comfy.ldm.flux.layers import EmbedND
+        axes = dm.rope_axes_dim
+        embed = EmbedND(dim=sum(axes), theta=10000, axes_dim=axes)
+    return embed(ids).transpose(1, 2).contiguous()
+
+
 def moss_reference_forward(dm,x,timestep,context,refs,options):
     """Unused RoPE r-axis reference input, with per-slot regional attention."""
     from comfy.ldm.flux.layers import timestep_embedding
@@ -102,7 +166,7 @@ def moss_reference_forward(dm,x,timestep,context,refs,options):
         refids[:,2]+=cy-(h-1)/2
         refids[:,3]+=cx-(w-1)/2
     textids=torch.zeros(nt,4,device=device);textids[:,1]=torch.arange(nt,device=device)
-    pe=dm.pe_embedder(torch.cat((*imgids,textids))[None]).transpose(1,2).contiguous()
+    pe = _moss_reference_pe(dm, torch.cat((*imgids, textids))[None])
     nr=sum(r.shape[-2]*r.shape[-1] for r in refs)
     vec=dm.time_embedding(timestep_embedding(timestep,256).to(dtype))
     mod=dm.shared_block_modulation(vec).unflatten(-1,(6,-1)).unsqueeze(2).unbind(1)
@@ -113,10 +177,15 @@ def moss_reference_forward(dm,x,timestep,context,refs,options):
     options={**options,'total_blocks':len(dm.layers),'block_type':'single'}
     queue=comfy.model_prefetch.make_prefetch_queue(list(dm.layers),device,options)
     comfy.model_prefetch.malloc_graph_begin(device)
-    for i,block in enumerate(dm.layers):
-        comfy.model_prefetch.prefetch_queue_pop(queue,device,block,dtype,malloc_scope='block')
-        options['block_index']=i;hidden=block(hidden,mod,pe,options)
-    comfy.model_prefetch.prefetch_queue_pop(queue,device,None,dtype,malloc_scope='block')
-    comfy.model_prefetch.malloc_graph_end()
+    try:
+        for i, block in enumerate(dm.layers):
+            comfy.model_prefetch.prefetch_queue_pop(queue, device, block, dtype, malloc_scope='block')
+            options['block_index'] = i
+            hidden = block(hidden, mod, pe, options)
+    finally:
+        try:
+            comfy.model_prefetch.prefetch_queue_pop(queue, device, None, dtype, malloc_scope='block')
+        finally:
+            comfy.model_prefetch.malloc_graph_end()
     out=dm.final_linear_video(modulated_rms_norm(hidden[:,:ni],dm.final_norm_video,scale,shift))
     return out.transpose(1,2).reshape(b,dm.latent_channels,h,w)

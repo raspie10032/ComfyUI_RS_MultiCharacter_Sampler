@@ -77,6 +77,8 @@ class RoleKVRuntime:
                 masks=self.routing.masks, common_tokens=self.routing.common_tokens,
                 boxes=self.routing.boxes,
                 reference_strengths=strengths, profile='text', block_map=base_block_indices(len(net.blocks)))
+        from .universal_boost import regional_cache
+        self.engine.boost = regional_cache(x) is not None
         self.banks = None
         caches = [None] * len(self.routing.masks)
         with torch.autocast(x.device.type, dtype=torch.bfloat16, enabled=x.dtype == torch.bfloat16):
@@ -107,14 +109,22 @@ class RoleKVRuntime:
         lengths += [c.shape[1] for c in self.routing.contexts]
         sigma = float(kwargs['transformer_options']['sigmas'][0])
         step = round(sigma_progress(sigma, self.routing.sigmas) * max(len(self.routing.sigmas)-1, 1))
+        from .anima_boost_text import TEXT_KV_KEY, TextKV
+        options = kwargs['transformer_options']
+        cache = options.get(TEXT_KV_KEY)
         outputs = []
         with torch.autocast(x.device.type, dtype=torch.bfloat16, enabled=x.dtype == torch.bfloat16):
             for batch, kind in enumerate(kinds):
                 check_interrupted()
                 self.engine.configure(step, len(self.routing.sigmas), self.grid, lengths, kind == 0)
-                outputs.append(self.engine.velocity(x[batch:batch+1],
-                    timesteps[batch:batch+1].reshape(-1), context[batch:batch+1].to(x),
-                    self.banks if kind == 0 else None))
+                caption = context[batch:batch+1].to(x)
+                if isinstance(cache, TextKV) and not options.get('patches') and not options.get('patches_replace'):
+                    self.engine.text_entry = cache.select(caption, {**options, 'cond_or_uncond': (kind,)}, compact=True)
+                try:
+                    outputs.append(self.engine.velocity(x[batch:batch+1],
+                        timesteps[batch:batch+1].reshape(-1), caption, self.banks if kind == 0 else None))
+                finally:
+                    self.engine.text_entry = None
                 blocks = len(self.engine.net.blocks)
                 self.routing.audit['cross_calls'] += blocks
                 self.routing.audit['self_calls'] += blocks

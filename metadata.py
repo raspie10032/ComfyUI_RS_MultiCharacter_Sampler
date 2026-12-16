@@ -81,6 +81,7 @@ def build_record(pipe, settings, assets, centers, audit, engine="anima-spatial-a
                if pipe.snapref_style is not None else {}),
             **({"anima_reference_frame": dict(audit['anima_reference_frame'])}
                if 'anima_reference_frame' in audit else {}),
+            **({"anima_cosmos": dict(audit['anima_cosmos'])} if 'anima_cosmos' in audit else {}),
             **({"anima_role_kv": dict(audit['anima_role_kv'])} if 'anima_role_kv' in audit else {}),
             **({"anima_snapref": dict(audit['anima_snapref'])} if 'anima_snapref' in audit else {}),
             **({"moss_snapref": dict(audit['moss_snapref'])} if 'moss_snapref' in audit else {}),
@@ -364,6 +365,7 @@ def graph_assets(prompt, unique_id):
              "RSAnimaCameraMultiLoRA": ("strength_model",),
              "RSAnimaKoreanTextLoader": ("pack", "lora_strength"),
              "RSAnimaBoost": (), "RSModelBoost": (), "RSUniversalModelBoost": (),
+             "RSAnimaCosmosReference": (), "ApplyCosmosReferenceLatent": (),
              "RSUnifiedCameraControl": ("camera_mode", "enabled"),
              "LoraLoaderModelOnly": ("lora_name", "strength_model"),
              "LoraLoader": ("lora_name", "strength_model", "strength_clip")}

@@ -63,7 +63,7 @@ def incompatible_pose_references(model, pipe, family):
                 or all(isinstance(ref, FrameV2ImageReference) for ref in active))
 
 
-def apply_pipe_pose(model, vae, pipe, family, width, height, node_id=None):
+def apply_pipe_pose(model, vae, pipe, family, width, height, node_id=None, *, cosmos=False):
     """Never modify the source model or download weights for mask-only routes."""
     if pipe.pose3d_json is None:
         return model, None
@@ -77,6 +77,8 @@ def apply_pipe_pose(model, vae, pipe, family, width, height, node_id=None):
         return model, {**status, 'reason': 'No matching trained adapter; region masks only.'}
     if family == 'Anima' and len(model.get_model_object('diffusion_model').blocks) != 28:
         return model, {**status, 'reason': 'Anima pose weights support 2B only; region masks only.'}
+    if cosmos:
+        raise ValueError('Cosmos cannot use Anima LLLite. Set the 3D pose node to masks_only.')
     if model.model_options.get('rs_3d_pose') or model.model_options.get('transformer_options', {}).get('patches'):
         raise ValueError('3D pose is already patched on MODEL. Use the 3D building pipe alone; remove the older pose adapter. / '
                          '포즈가 모델에 중복 연결되었습니다. 이전 모델 어댑터를 빼고 3D 조립 파이프만 사용해 주세요.')

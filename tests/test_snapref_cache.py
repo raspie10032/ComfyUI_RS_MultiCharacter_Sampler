@@ -56,3 +56,18 @@ class SnapRefCacheTests(unittest.TestCase):
         with patch('psutil.virtual_memory', return_value=SimpleNamespace(available=1)):
             self.assertIsNone(snap._snapshot(self.path, self.digest, {}))
             self.assertIsNone(snap._adapter_entry)
+
+    def test_scaled_snapshot_restores_rows_once_in_fp32_order(self):
+        packed = {'matrix': torch.tensor([[-2, 1], [0, 5]], dtype=torch.int8),
+                  'matrix_scale': torch.tensor([[.607], [-.309]], dtype=torch.float32)}
+        expected = snap._matrix(packed, 'matrix')
+        raw = save(packed)
+        self.path.write_bytes(raw)
+        audit = {}
+        with patch.object(snap, '_matrix', wraps=snap._matrix) as restore:
+            for hit in (False, True):
+                tensors, _ = snap._snapshot(self.path, sha256(raw).hexdigest(), audit)
+                self.assertEqual(audit['adapter_cpu_hit'], hit)
+                self.assertEqual(set(tensors), {'matrix'})
+                self.assertTrue(torch.equal(tensors['matrix'].view(torch.int16), expected.view(torch.int16)))
+            restore.assert_called_once()

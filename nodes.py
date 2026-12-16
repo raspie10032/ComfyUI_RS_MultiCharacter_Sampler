@@ -114,6 +114,7 @@ class RSMultiCharacterSampler:
                 "tooltip": "Anima SnapRef. Auto keeps v2a for character references, v2s for shared style and uses v3 BF16 for Two characters. Downloads only the selected adapter on first use. v3_fp8 is smaller and may give different results."}),
             "snapref_two_characters": ("BOOLEAN", {"default": False,
                 "tooltip": "Use the SnapRef v3 two-character branch with one or two active snapref or snapref_char images. An optional shared style image is separate. Describe the second person in the prompt when using one picture."}),
+            "cosmos_reference": ("LATENT", {"tooltip": "Anima only. Encode one page at the final size for both the initial latent and the clean reference. Leave other image references disconnected."}),
         }, "hidden": {"workflow_prompt": "PROMPT", "unique_id": "UNIQUE_ID"}}
 
     RETURN_TYPES = ("IMAGE", "LATENT", PIPE_TYPE, "STRING")
@@ -130,7 +131,7 @@ class RSMultiCharacterSampler:
                  common_after_step3_boost=.1, initial_character_gain=1.7, initial_spatial_separation=.9,
                  boundary_hold_steps=3, boundary_decrement=.2, workflow_prompt=None, unique_id=None,
                  layout_method="auto", flux_guidance=3.5, korean_text_pack="Off", anima_boost=False,
-                 snapref_adapter="auto", snapref_two_characters=False):
+                 snapref_adapter="auto", snapref_two_characters=False, cosmos_reference=None):
         import comfy.model_management
         import comfy.sample
         import comfy.utils
@@ -159,6 +160,8 @@ class RSMultiCharacterSampler:
         else:
             raise ValueError("Connect Anima, SD1.5 base, SDXL base, Krea2, MOSS-Image or native FLUX.1/2/3. FLUX Fill/Control, SD2, Refiner, inpainting and instruct-pix2pix models need different inputs and are unsupported here.")
         snap_style = character_pipe.snapref_style
+        if cosmos_reference is not None and family != "Anima":
+            raise ValueError("Cosmos Reference requires Anima. / Anima 모델을 연결해 주세요.")
         if snap_style is not None and family != 'Anima':
             raise ValueError('RS SnapRef Style Reference requires an Anima 2B or 2.9B model.')
         from .anima_pose_control import validate_model_patches
@@ -192,7 +195,15 @@ class RSMultiCharacterSampler:
         if not isinstance(prompt, str) or not isinstance(negative_prompt, str) or prompt_syntax not in ("ComfyUI", "NovelAI"):
             raise ValueError("Choose valid prompt text and syntax.")
         pipe = resolved_pipe
-        model, pipe_pose_status = apply_pipe_pose(model, vae, pipe, family, settings['width'], settings['height'], unique_id)
+        refs = [(i, c.reference) for i, c in enumerate(pipe.characters)
+                if c.reference is not None and c.reference.strength > 0]
+        cosmos = page = None
+        if family == 'Anima':
+            from .anima_cosmos import prepare_sampler
+            model, cosmos, page = prepare_sampler(model, cosmos_reference, settings,
+                other_reference=bool(refs or snap_style is not None or snapref_two_characters), pose=pose_control)
+        model, pipe_pose_status = apply_pipe_pose(model, vae, pipe, family, settings['width'], settings['height'],
+                                                  unique_id, cosmos=bool(cosmos))
         if pipe_pose_status and (action_tags := pipe_pose_status.get('action_tags')):
             prompt = append_pose_actions(prompt, action_tags)
             pipe = replace(pipe, prompt=prompt)
@@ -209,8 +220,6 @@ class RSMultiCharacterSampler:
         from .anima_ref_frame import PLAN, FrameRuntime, FrameImageReference, patch_extra_conds, ReferencePlan, base_block_indices
         from .image_reference import (FrameV2ImageReference, MossSnapRefImageReference,
                                       RoleKVImageReference, SnapRefImageReference)
-        refs = [(i, c.reference) for i, c in enumerate(pipe.characters)
-                if c.reference is not None and c.reference.strength > 0]
         role_refs = [(i, ref) for i, ref in refs if isinstance(ref, RoleKVImageReference)]
         snap_refs = [(i, ref) for i, ref in refs if isinstance(ref, SnapRefImageReference)]
         use_snapref = bool(snap_refs or snap_style is not None)
@@ -487,6 +496,9 @@ class RSMultiCharacterSampler:
                 boundary_hold_steps=min(settings["boundary_hold_steps"], settings["steps"]), boundary_decrement=settings["boundary_decrement"],
                 common_after_step3_boost=settings["common_after_step3_boost"], boxes=boxes)
             routing.pose = pose
+            if cosmos:
+                routing.cosmos = True
+                audit['anima_cosmos'] = dict(source=cosmos, initial_page=page is not None)
             routing.korean_text = korean
             routing.korean_conditions = korean_conditions
             if role_refs:
@@ -567,8 +579,9 @@ class RSMultiCharacterSampler:
                 raise ValueError('SnapRef Moss has no visible reference tokens. Keep more of the reference image by reducing the mask. / '
                                  'SnapRef Moss에서 참조할 영역이 없습니다. 이미지가 더 많이 보이도록 마스크를 줄여 주세요.')
             path = _verified_adapter('moss_snapref', unique_id)
-            MossSnapRefRuntime(work.get_model_object('diffusion_model'), active_refs, path,
-                               masks, boxes, audit, token_lora=getattr(routing, 'token_lora', None)).install(work)
+            routing.moss_snapref = MossSnapRefRuntime(work.get_model_object('diffusion_model'), active_refs, path,
+                masks, boxes, audit, token_lora=getattr(routing, 'token_lora', None))
+            routing.moss_snapref.install(work)
         if frame_plan is not None:
             if frame_plan.backend == 'asymmetric_v2':
                 frame_runtime.model_patcher = work
@@ -583,7 +596,11 @@ class RSMultiCharacterSampler:
             anima_boost = True
 
         boost_fallback = None
-        if family == 'Anima' and (frame_plan or role_refs or (use_snapref and not anima_boost) or pose_control or reference_plan or pose is not None):
+        # Frame adapters own the reference prediction. Only their stock base
+        # pass and hook-preserving operations can use the block accelerator.
+        frame_boost = frame_plan is not None and not (loras or pose_control or pose or korean)
+        if family == 'Anima' and ((frame_plan and not frame_boost) or role_refs
+                or (use_snapref and not anima_boost) or pose_control or reference_plan or pose is not None):
             boost_fallback = 'reference or pose control is active'
         elif (family == 'Anima' and audit['lora_application']['effective'] == 'precision'
               and getattr(work, 'is_dynamic', lambda: False)()):
@@ -597,6 +614,14 @@ class RSMultiCharacterSampler:
             # Non-CUDA devices share only PyTorch region data. Leave all model
             # operations, including rotary embeddings and grouped attention, alone.
             boost = {'fallback_reason': 'specialized kernels disabled'}
+            if (family == 'Anima' and not boost_fallback and (frame_plan or use_snapref or cosmos)
+                    and work.load_device.type == 'cuda' and torch.version.hip is None):
+                from .anima_boost import patch_anima_boost
+                from .anima_boost_text import COMPACT_REFERENCE, TEXT_KV_AUDIT
+                audit['anima_boost'] = boost
+                work.model_options.setdefault('transformer_options', {}).update({
+                    COMPACT_REFERENCE: True, TEXT_KV_AUDIT: lambda: boost})
+                patch_anima_boost(work, clone=False)
         elif anima_boost and family in ('Krea2', 'MOSS') and routing is not None:
             # The regional specialist owns these blocks for the duration of each forward.
             remove_generic_boost(work)
@@ -620,13 +645,15 @@ class RSMultiCharacterSampler:
                 work.model_options.setdefault('transformer_options', {}).update({COUNT_ADALN: count_adaln,
                                                                                  COUNT_BLACKWELL: count_blackwell,
                                                                                  TEXT_KV_AUDIT: lambda: boost})
-                if use_snapref:
+                if use_snapref or cosmos or frame_plan:
                     from .anima_boost_text import COMPACT_REFERENCE
                     work.model_options['transformer_options'][COMPACT_REFERENCE] = True
                 patch_anima_boost(work, clone=False)
                 if work.get_wrappers(WrappersMP.DIFFUSION_MODEL, BOOST_KEY):
                     routing.attention_boost = RegionalAttentionBoost(work.load_device, boost)
-                    if token_lora := getattr(routing, 'token_lora', None):
+                    if frame_plan:
+                        frame_runtime.boost_blocks = True
+                    if not cosmos and (token_lora := getattr(routing, 'token_lora', None)):
                         from .anima_boost_token import TokenBoost
 
                         routing.token_boost = TokenBoost(token_lora, routing.attention_boost.capability, boost)
@@ -657,18 +684,32 @@ class RSMultiCharacterSampler:
                 # even if an upstream MODEL already carries a native wrapper.
                 remove_moss_boost(work)
                 patch_moss_boost(work, clone=False, audit=boost)
-            elif refs or routing.reference_latents or pose_control or routing.pose_runtime is not None:
+            elif ((refs and not moss_snap_refs) or routing.reference_latents or pose_control
+                  or routing.pose_runtime is not None or (moss_snap_refs and loras)):
                 boost['fallback_reason'] = 'reference or pose control is active'
             else:
                 routing.moss_boost = MossAttentionBoost(work.load_device, boost)
+        if anima_boost and role_refs and loras is None and not (pose_control or korean) and work.load_device.type == 'cuda' and torch.version.hip is None:
+            # Role KV calls its own block loop, including its own RMS epsilon.
+            # Reuse only the unchanged input projections, never its normalization.
+            from functools import partial
+            from .anima_boost_text import COMPACT_REFERENCE, TEXT_KV_AUDIT, sample_text_kv
+            work.model_options.setdefault('transformer_options', {}).update({
+                COMPACT_REFERENCE: True, TEXT_KV_AUDIT: lambda: role_runtime.audit})
+            blocks = len(work.get_model_object('diffusion_model').blocks)
+            work.add_wrapper_with_key(WrappersMP.SAMPLER_SAMPLE, 'rs_role_text',
+                                      partial(sample_text_kv, block_count=blocks))
         if anima_boost and (not regions_only or family.startswith('FLUX') or family in ('Krea2', 'MOSS', 'Anima')):
             patch_universal_boost(work, clone=False, regional=routing is not None)
-        latent = torch.zeros((1, 4, settings["height"] // 8, settings["width"] // 8), device=comfy.model_management.intermediate_device())
-        if family in ("SD1.5", "SDXL"):
-            # Already 4-channel H/8 x W/8; older ComfyUI has no ratio keyword.
-            latent = comfy.sample.fix_empty_latent_channels(work, latent)
+        if page is not None:
+            latent = page.to(comfy.model_management.intermediate_device())
         else:
-            latent = comfy.sample.fix_empty_latent_channels(work, latent, downscale_ratio_spacial=8)
+            latent = torch.zeros((1, 4, settings["height"] // 8, settings["width"] // 8), device=comfy.model_management.intermediate_device())
+            if family in ("SD1.5", "SDXL"):
+                # Already 4-channel H/8 x W/8; older ComfyUI has no ratio keyword.
+                latent = comfy.sample.fix_empty_latent_channels(work, latent)
+            else:
+                latent = comfy.sample.fix_empty_latent_channels(work, latent, downscale_ratio_spacial=8)
         if anima_boost:
             with audit_generic_boost() as gate_calls, audit_universal_boost() as shared_calls:
                 samples = self._sample_latent(work, latent, settings, positive, negative, audit)
@@ -692,14 +733,20 @@ class RSMultiCharacterSampler:
             ui['text'].append('3D pose: ' + (f"{family} adapter / 자세 어댑터 적용" if pipe_pose_status['applied']
                 else 'masks only / 영역 마스크만 사용: ' + pipe_pose_status['reason']))
         ui["text"].append(f"Layout: {requested_layout} → {layout_method}")
+        if cosmos:
+            ui['text'].append('Anima Cosmos · ' + ('initial page + reference' if page is not None else 'reference only'))
         if regions_only:
-            if not audit.get('universal_boost'):
+            if (boost.get('text_kv_hits') or audit.get('anima_role_kv', {}).get('text_kv_hits')):
+                ui['text'].append('Model Boost: PyTorch text K/V reuse')
+            elif not audit.get('universal_boost'):
                 ui['text'].append('Model Boost: standard path')
         elif anima_boost and family == 'Anima':
             stages = [label for key, label in (('attention_calls', 'regional self-attention'), ('adaln_calls', 'AdaLN'),
                       ('qkv_calls', 'Q/K/V projection'), ('output_calls', 'output projection'),
                       ('ffn_up_calls', 'FFN up'), ('ffn_down_calls', 'FFN down'), ('affinity_calls', 'caption CUDA Graph'),
                       ('text_kv_hits', 'text K/V reuse')) if boost.get(key)]
+            if role_refs and role_runtime.audit.get('text_kv_hits'):
+                stages.append('Role K/V text reuse')
             ui['text'].append('Anima Boost: ' + (' + '.join(stages) if stages else
                               'standard path · ' + boost.get('fallback_reason', 'kernel unavailable for this run')))
         elif anima_boost and family == 'Krea2':

@@ -4,6 +4,8 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [詳細文件](docs/README.md) · [更新記錄](CHANGELOG.md) · [釋出版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
+**[1.2.2 Hangeul](docs/release-1.2.2.md)** 支援在 KSampler 和兩種 RS 取樣器中使用 [Anima Cosmos 參考](docs/anima-cosmos.md) 為漫畫上色。模型加速可在兩個 CFG 輸入相同時減少重複計算。此版本也改善了 SnapRef、Role K/V 和 Reference Frame 的處理。
+
 **[1.2.1 Hangeul](docs/release-1.2.1.md)** 移除了遮住右下角工具列的 RS Workspace 固定按鈕。現在可在畫布空白處按右鍵開啟工作區。
 
 **[1.2.0 Hangeul](docs/release-1.2.0.md)** 新增 [RS 通用壓縮串流載入](docs/compression.md)。將支援的模型無損壓縮為 `.comp.safetensors`，再使用 RS 節點載入。[Krea 2 INT8 範例](examples/compression/krea2-int8-2048.json)
@@ -58,6 +60,8 @@ RS Workspace 會依照 ComfyUI 的語言設定顯示。選單、遮罩編輯工�
 座標與遮罩只引導提示詞影響區域，不保證準確人數、身份、姿勢或文字拼寫。[角色影像參考](docs/image-reference.md) 為**實驗性支援，不推薦使用**；有合適的角色 LoRA 時優先使用 LoRA。
 
 **Anima 影像參考（實驗功能）。** 在編號影像參考節點中可選擇 SnapRef v2a、Reference Frame v2 或 Role Ref KV v2/v3，均支援 2B 和 2.9B。在 2B 上，SnapRef 和 Reference Frame v2 可與 3D 姿勢 LLLite 同時使用。[用法與支援範圍](docs/image-reference.md#anima-reference-methods)
+
+**[Anima Cosmos 參考](docs/anima-cosmos.md)** 支援整頁漫畫上色。使用 RS 一般或漸進式取樣器時，將 VAE Encode 輸出連接到 `cosmos_reference`。使用 KSampler 時，請連接 **RS Anima Cosmos Reference**。兩個範例均可使用模型加速，無需外部 Cosmos 節點。
 
 ## 安裝與更新
 

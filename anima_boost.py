@@ -10,12 +10,12 @@ import torch
 from torch.nn.modules import module as nn_module
 
 from . import portable_cuda
-from .anima_attention import native_attention_override
+from .anima_attention import native_attention_override, sdpa_configuration
 from .anima_boost_blackwell import (
-    AdaFeedForward, BlackwellBlockBoost, RegionalTextAttention, can_pack_key_norm, resolve_mma_tie, sdpa_configuration,
+    AdaFeedForward, BlackwellBlockBoost, RegionalTextAttention, can_pack_key_norm, resolve_mma_tie,
 )
 from .anima_boost_cuda import supports_bundled_cuda_platform
-from .anima_boost_text import TEXT_KV_KEY, TextKV, sample_text_kv
+from .anima_boost_text import COMPACT_REFERENCE, TEXT_KV_KEY, TextKV, sample_text_kv
 from .anima_boost_token import TOKEN_BOOST_KEY, supports_image_tokens
 
 
@@ -85,7 +85,7 @@ def _text_kv(module, context, options, core):
     return frame[1]
 
 
-def _boosted_block(block, original, norm_types, core, token_compatible, blackwell, ada=None):
+def _boosted_block(block, original, norm_types, core, token_compatible, blackwell, ada=None, *, bundled=True):
     @wraps(original)
     def forward(x_B_T_H_W_D, emb_B_T_D, crossattn_emb, rope_emb_L_1_1_D=None,
                 adaln_lora_B_T_3D=None, extra_per_block_pos_emb=None, transformer_options=None):
@@ -93,44 +93,80 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
         rope_emb, adaln, extra_pos = rope_emb_L_1_1_D, adaln_lora_B_T_3D, extra_per_block_pos_emb
         options = transformer_options
         override = options.get("optimized_attention_override") if options else None
-        native_args = (x, emb, context, rope_emb, adaln, extra_pos)
+        cache = options.get(TEXT_KV_KEY) if options else None
+        cfg = cache.cosmos_cfg if isinstance(cache, TextKV) else None
+        shared = cfg is not None and cfg.shared_view(x)
+
+        def native():
+            return original(x.contiguous() if shared else x, emb, context, rope_emb, adaln, extra_pos,
+                            transformer_options=options if options is not None else {})
+
         if (not options or not options.get(BOOST_KEY) or extra_pos is not None
                 or options.get("patches") or options.get("patches_replace")
                 or (override is not None and (options.get(TOKEN_BOOST_KEY) is not None
                                               or not native_attention_override(override)))
                 or not torch.is_inference_mode_enabled() or not x.is_cuda
                 or x.dtype != torch.bfloat16 or emb.dtype != x.dtype
-                or x.ndim != 5 or x.shape[-1] != 2048 or emb.shape[:2] != x.shape[:2]
-                or x.numel() == 0 or not x.is_contiguous() or x.data_ptr() % 8
+                or x.ndim != 5 or x.shape[-1] != 2048 or emb.ndim != 3 or emb.shape[0] != x.shape[0]
+                or x.numel() == 0 or not (x.is_contiguous() or shared) or x.data_ptr() % 8
                 or torch.is_autocast_enabled() or torch.compiler.is_compiling()
                 or nn_module._global_forward_hooks or nn_module._global_forward_pre_hooks
                 or not _stock_norms(block, norm_types)):
-            return original(*native_args, transformer_options=options if options is not None else {})
+            return native()
 
-        normalize = _backend(x.device) if x.device not in _failed_adaln_devices else None
-        if normalize is None:
-            return original(*native_args, transformer_options=options)
+        # Cosmos Reference appends frames to one sample. Only share modulation
+        # across those frames when the timestep and its AdaLN offset agree.
+        shared_timestep = emb.shape[1] == 1
+        if emb.shape[1] != x.shape[1]:
+            shared_offset = not block.use_adaln_lora or (
+                adaln is not None and adaln.shape == (x.shape[0], 1, 3 * x.shape[-1]))
+            if not shared_timestep or not shared_offset or options.get(TOKEN_BOOST_KEY) is not None:
+                return native()
 
+        normalize = _backend(x.device) if bundled and x.device not in _failed_adaln_devices else None
+
+        if (token_compatible and cfg is not None and options.get(TOKEN_BOOST_KEY) is None
+                and block.use_adaln_lora and isinstance(rope_emb, torch.Tensor) and rope_emb.shape[0] == 1):
+            def compute(inputs, caption, *, padded=False):
+                if inputs is x and (normalize is None or shared):
+                    return native()
+                return run_block(inputs, emb, caption, rope_emb, adaln, options, shared_timestep, normalize, padded)
+
+            return cfg.run(compute, native, block, x, emb, context, adaln, options, normalize is not None)
+        # The PyTorch-only reference route can still amortize text projection.
+        # Retain the same residual math and call every live adapter projection.
+        if shared or (normalize is None and not (token_compatible and isinstance(cache, TextKV)
+                and options.get(_TEXT_FRAME) is not None and options.get(COMPACT_REFERENCE)
+                and override is None and options.get(TOKEN_BOOST_KEY) is None)):
+            return native()
+        return run_block(x, emb, context, rope_emb, adaln, options, shared_timestep, normalize)
+
+    def run_block(x, emb, context, rope_emb, adaln, options, shared_timestep, normalize, padded=False):
+        override = options.get("optimized_attention_override")
         # Keep the stage order and submodule calls of ComfyUI's Cosmos Block.
         # Fuse each residual update with the following adaptive LayerNorm.
         def modulation(module):
             values = module(emb)
             if block.use_adaln_lora:
                 values = values + adaln
-            return tuple(value[:, :, None, None, :] for value in values.chunk(3, dim=-1))
+            # Keep the original CFG batch for the small modulation GEMMs.
+            # A one-row GEMV can round differently from the two-row GEMM.
+            return tuple(value[:x.shape[0], :, None, None, :] for value in values.chunk(3, dim=-1))
 
         self_shift, self_scale, self_gate = modulation(block.adaln_modulation_self_attn)
         cross_shift, cross_scale, cross_gate = modulation(block.adaln_modulation_cross_attn)
         mlp_shift, mlp_scale, mlp_gate = modulation(block.adaln_modulation_mlp)
 
+        modulation_shape = (x.shape[0], emb.shape[1], 1, 1, x.shape[-1])
+
         def stage(residual, norm, scale, shift, update=None, gate=None):
-            modulation_shape = (*residual.shape[:2], 1, 1, residual.shape[-1])
-            if (residual.device not in _failed_adaln_devices and scale.shape == shift.shape == modulation_shape
+            if (normalize is not None and residual.device not in _failed_adaln_devices
+                    and scale.shape == shift.shape == modulation_shape
                     and residual.device == scale.device == shift.device
                     and residual.dtype == scale.dtype == shift.dtype == torch.bfloat16
                     and residual.is_contiguous()
                     and all(not t.is_neg() and t.data_ptr() % 8 == 0 for t in (residual, scale, shift))
-                    and (update is None or (gate.shape == modulation_shape
+                    and (update is None or (gate.shape == modulation_shape and update.shape == residual.shape
                                            and update.device == gate.device == residual.device
                                            and update.dtype == gate.dtype == residual.dtype
                                            and not update.is_neg() and not gate.is_neg()
@@ -154,7 +190,8 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
                 or nn_module._global_forward_hooks or nn_module._global_forward_pre_hooks
                 or not supports_image_tokens(x.shape[1] * x.shape[2] * x.shape[3]))):
             token_boost = None
-        blackwell_eligible = override is None and blackwell is not None and token_boost is None
+        blackwell_eligible = (normalize is not None and override is None and blackwell is not None
+                              and token_boost is None and shared_timestep)
         use_blackwell = blackwell_eligible and blackwell.supports(x)
         count_blackwell = options.get(COUNT_BLACKWELL)
 
@@ -201,7 +238,15 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
                               text_attention, cross_gate)
         if token_boost is not None:
             return token_boost.feed_forward(block.mlp, normalized.to(emb.dtype), x, mlp_gate.to(x.dtype), core)
-        if override is None and ada is not None and ada.supports(x):
+        if padded:
+            # A smaller GEMM can choose a different BF16 reduction. Give only
+            # the final projection extra rows, never the attention sequence.
+            up = block.mlp.activation(block.mlp.layer1(normalized.to(emb.dtype))).flatten(0, 3)
+            rows = up.shape[0]
+            padded_up = torch.nn.functional.pad(up, (0, 0, 0, -rows % 1024))
+            down = block.mlp.layer2(padded_up)[:rows].reshape_as(x)
+            return torch.addcmul(x, mlp_gate.to(x.dtype), down.to(x.dtype))
+        if normalize is not None and override is None and ada is not None and shared_timestep and ada.supports(x):
             up = ada.activate(block.mlp, normalized, core, count_blackwell)
             if up is not None:
                 return torch.addcmul(x, mlp_gate.to(x.dtype), block.mlp.layer2(up).to(x.dtype))
@@ -268,7 +313,13 @@ def _remove_boost_from_delegate(source, clone):
 def patch_anima_boost(model, *, clone=True):
     capability = boost_capability(model.load_device)
     if capability is None:
-        return model
+        # Reference workflows can reuse text without packaged kernels.
+        from .anima_cosmos import cosmos_source
+        if (model.load_device.type != 'cuda' or torch.version.hip is not None
+                or not hasattr(model, 'get_wrappers') or not torch.cuda.is_available()
+                or not (cosmos_source(model)
+                        or model.model_options.get('transformer_options', {}).get(COMPACT_REFERENCE))):
+            return model
 
     try:
         from comfy import ops
@@ -296,17 +347,18 @@ def patch_anima_boost(model, *, clone=True):
                             getattr(predict2.Attention, 'compute_attention', None),
                             getattr(predict2.GPT2FeedForward, 'forward', None),
                         )))
-    portable = portable_cuda.use_ptx(portable_cuda.arch_number(capability), anima=True)
+    portable = capability is not None and portable_cuda.use_ptx(portable_cuda.arch_number(capability), anima=True)
     blackwell = (BlackwellBlockBoost(model.load_device)
                  if token_compatible and capability == (12, 0) and not portable else None)
     ada = (AdaFeedForward(model.load_device, capability)
-           if token_compatible and blackwell is None else None)
+           if capability is not None and token_compatible and blackwell is None else None)
     forwards = {}
     for index, block in enumerate(diffusion.blocks):
         path = f"diffusion_model.blocks.{index}.forward"
         original = model.get_model_object(path)
         if getattr(original, "__func__", None) is predict2.Block.forward:
-            forwards[path] = _boosted_block(block, original, norm_types, predict2, token_compatible, blackwell, ada)
+            forwards[path] = _boosted_block(block, original, norm_types, predict2, token_compatible, blackwell, ada,
+                                             bundled=capability is not None)
     if not forwards:
         return model
     patched = model.clone() if clone else model
@@ -351,7 +403,7 @@ class RegionalAttentionBoost:
     def clear(self):
         self.groups = self.indices = self.prior = self.prior_key = None
 
-    def attend(self, q, k, v, groups, separation, exclusive, record):
+    def attend(self, q, k, v, groups, separation, exclusive, record, *, cosmos_bias=None):
         if (self.capability is None or q.device != self.device or q.dtype != torch.bfloat16
                 or q.shape != k.shape or q.shape != v.shape or q.shape[-2:] != (16, 128)
                 or not _supports_regional_attention_tokens(q.shape[1], self.capability)
@@ -361,23 +413,25 @@ class RegionalAttentionBoost:
                        or t.is_neg() for t in (q, k, v))):
             return None
 
-        from .reference_spatial import compact_bias
+        from .reference_spatial import compact_attention, compact_bias
 
         tokens = q.shape[1]
         if self.groups is not groups or self.indices is None or self.indices.numel() != tokens:
             self.clear()
             self.groups = groups
             self.indices = torch.zeros(tokens, device=q.device, dtype=torch.int32)
-        prior_key = (separation, exclusive)
+        joint = cosmos_bias is not None
+        prior_key = (separation, exclusive, joint)
         if self.prior_key != prior_key:
-            prior = compact_bias(groups, tokens, tokens, q, separation, exclusive)
-            if self.prior_key is None:
+            prior = cosmos_bias if joint else compact_bias(groups, tokens, tokens, q, separation, exclusive)
+            if self.prior_key is None or self.prior_key[-1] != joint:
                 for index, (_, rows) in enumerate(prior.cells):
                     self.indices[rows] = index
             # A complete 128-key bias tile masks out-of-range keys without
             # padding or copying the full query, key, value or output tensors.
             if tokens % 128:
-                prior.rows = torch.nn.functional.pad(prior.rows, (0, -tokens % 128), value=-torch.inf)
+                from dataclasses import replace
+                prior = replace(prior, rows=torch.nn.functional.pad(prior.rows, (0, -tokens % 128), value=-torch.inf))
             self.prior_key, self.prior = prior_key, prior
 
         qt, kt, vt = (t.transpose(1, 2) for t in (q, k, v))
@@ -394,7 +448,7 @@ class RegionalAttentionBoost:
         result = expected = None
         configuration = sdpa_configuration()
         for variant in variants:
-            signature = (q.device, q.shape, q.stride(), k.stride(), v.stride(), variant, configuration)
+            signature = (q.device, q.shape, q.stride(), k.stride(), v.stride(), variant, configuration, joint)
             verified = self.verified.get(signature)
             if verified is False:
                 continue
@@ -405,11 +459,14 @@ class RegionalAttentionBoost:
                     from .interaction import protected_self_bias
                     from .routing import sdpa
 
-                    native_mask = protected_self_bias(groups, tokens, q, separation, exclusive)
+                    # Validate against the actual cell-wise fallback. A dense
+                    # joint mask at 12,288 tokens would cost 288 MiB in BF16.
+                    native_mask = (cosmos_bias.rows[:1] if joint else
+                                   protected_self_bias(groups, tokens, q, separation, exclusive))
                     if torch._fused_sdp_choice(qt, kt, vt, attn_mask=native_mask) != 2:
                         self.verified[signature] = False
                         continue
-                    expected = sdpa(q, k, v, native_mask)
+                    expected = compact_attention(q, k, v, cosmos_bias) if joint else sdpa(q, k, v, native_mask)
                     del native_mask
                 # The SM 8.6 base kernel is a standalone cubin. A failed
                 # staged PTX launch must not disable this fallback.

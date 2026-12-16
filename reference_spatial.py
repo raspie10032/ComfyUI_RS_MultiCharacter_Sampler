@@ -52,6 +52,48 @@ def compact_bias(groups, size, total, reference, separation, exclusive=None):
     return CompactBias(cells, rows, size, total)
 
 
+def cosmos_bias(groups, size, total, reference, separation, exclusive=None):
+    """Give the clean frame a single unrestricted row in the joint mask."""
+    if total != 2 * size:
+        raise ValueError('Cosmos requires two equally sized token grids.')
+    bias = compact_bias(groups, size, total, reference, separation, exclusive)
+    # The regional kernel needs a row index for every query. A zero logit
+    # prior leaves both directions between the target and reference open.
+    cells = [*bias.cells, ((), torch.arange(size, total, device=reference.device))]
+    rows = torch.nn.functional.pad(bias.rows, (0, 0, 0, 1))
+    return CompactBias(cells, rows, total, total)
+
+
+def checked_reference_attention(q, k, v, row, runtime):
+    """Validate broadcast SDPA against the dense mask before reusing a layout."""
+    from .universal_boost import count
+    from .anima_attention import sdpa_configuration
+
+    def dense():
+        return sdpa(q, k, v, row.expand(q.shape[1], -1).contiguous())
+
+    if runtime is None or q.shape[1] == 1:
+        return dense()
+    key = (q.device, q.dtype, q.shape, k.shape, q.stride(), k.stride(), v.stride(),
+           sdpa_configuration() if q.is_cuda else ())
+    accepted = runtime.reference_layouts.get(key)
+    if accepted is False:
+        return dense()
+    if accepted:
+        count('reference_row_hits')
+        return sdpa(q, k, v, row)
+    expected = dense()
+    try:
+        result = sdpa(q, k, v, row)
+    except RuntimeError:
+        accepted = False
+    else:
+        accepted = torch.equal(expected.view(torch.uint8), result.view(torch.uint8))
+    runtime.reference_layouts[key] = accepted
+    count('reference_row_verified' if accepted else 'reference_row_rejected')
+    return expected
+
+
 def compact_attention(q, k, v, bias):
     if q.shape[1] != bias.total or k.shape != v.shape or k.shape[1] != bias.total:
         raise ValueError('Compact reference attention token layout mismatch.')

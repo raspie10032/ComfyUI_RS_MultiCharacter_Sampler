@@ -92,6 +92,7 @@ class Runtime:
         self.snapshot_weights = False
         self.reference = None
         self.reference_keys = set()
+        self.reference_layouts = {}
         self.buffers = {}
         self.graphs = {}
         self.deferred = None
@@ -253,6 +254,7 @@ class Runtime:
         self.deferred = None
         self.graphs.clear()
         self.buffers.clear()
+        self.reference_layouts.clear()
         self.reference_keys.clear()
         self.reference = None
         self.reserved = 0
@@ -375,6 +377,9 @@ class _Sample:
             return run()
         conditions = _sample_groups(guider, options)
         shape = (noise.shape[0] * sum(map(len, conditions)), *noise.shape[1:])
+        if len(shape) == 5:
+            from .anima_cosmos import denoiser_shape
+            shape = denoiser_shape(shape, options.get("transformer_options", {}))
         sizes = {}
         for group in conditions:
             for cond in group:
@@ -490,12 +495,15 @@ class RSUniversalModelBoost:
 
     def patch(self, model):
         if torch_regions_only(model):
-            # KSampler has no RS regions. Record intent for a downstream RS
-            # sampler without installing callbacks into unrelated workflows.
+            # Keep the regional flag even if a Cosmos KSampler can also share
+            # duplicate CFG rows with stock PyTorch operations.
             if model.model_options.get("rs_torch_regions"):
                 return (model,)
             selected = model.clone()
             selected.model_options["rs_torch_regions"] = True
+            if selected.load_device.type == "cuda" and torch.version.hip is None:
+                from .anima_boost import patch_anima_boost
+                patch_anima_boost(selected, clone=False)
             return (selected,)
         from .anima_boost import patch_anima_boost
         from .krea2_boost import patch_krea2_boost

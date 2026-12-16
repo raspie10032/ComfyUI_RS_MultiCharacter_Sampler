@@ -31,6 +31,10 @@ No external IP-Adapter/model-patch node is needed for this input.
 - **Metadata:** saves reference number, fingerprint, resolution and strength,
   not image pixels. Reconnect source images after loading generation metadata.
 
+For **whole-page coloring** with an Anima edit LoRA, see
+[Anima Cosmos Reference](anima-cosmos.md). It uses a VAE latent for the whole
+canvas. The numbered slots below are for individual characters.
+
 ## Anima Reference methods
 
 Choose the method on each enabled **Image Reference** node. The first use
@@ -49,6 +53,27 @@ The new reference adapters use the original 28 blocks on Anima 2.9B. Reference
 quality on 2.9B depends on how well the 2B-trained weights transfer. Use the
 numbered image input for each character to keep the adapter's K/V bank assigned
 to that slot.
+
+### Model Boost
+
+Enable **Model Boost** on the RS sampler. Reference data is scoped to one
+sampling run. A verified CPU copy of one SnapRef adapter can survive between
+runs. It contains weights and metadata only. A scaled FP8 adapter can reuse
+its restored BF16 matrices within the same 768 MiB limit.
+
+- SnapRef and Reference Frame can share a mask row across queries in one
+  region. The first call for each layout compares the output bytes with
+  dense PyTorch attention. A mismatch keeps the dense path for that layout.
+- Role Ref KV keeps its own normalization. It can reuse text projections,
+  spatial masks and the original FP32 rotary arithmetic with fewer copies.
+- SnapRef Moss PRE1 can reuse per-reference strengths and region overlap
+  counts. Native edit workflows can reuse the token indices and attention
+  weights for the current branch.
+
+For a kernel-free comparison, start ComfyUI with
+`RS_BOOST_TORCH_ONLY=1` and leave **Model Boost** enabled. This disables
+bundled RS kernels while retaining eligible PyTorch optimizations. Compare
+with Boost off on the same GPU, seed, sampler and attention backend.
 
 ### SnapRef v3
 

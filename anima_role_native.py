@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Adapted from AnticPan/Anima-Role-Ref-KV, revision 259a0dce.
-# Changes: inference engine only; interruption checks between transformer blocks.
+# Changes: inference engine only, interruption checks and optional eager tensor shortcuts.
 # See ANIMA-ROLE-KV-CODE-LICENSE and docs/anima-role-kv.md.
 """Anima Role Ref KV inference on native ComfyUI Anima components.
 
@@ -62,6 +62,8 @@ class NativeEngine:
         a = a.to(x.device)
         b = self.weights[root + "lora_up.weight"].to(a)
         delta = (x.to(a.dtype) @ a.t()) @ b.t()
+        if self.strength == 1 and getattr(self, 'boost', False) and y.dtype == torch.bfloat16:
+            return y + delta.to(y.dtype)
         return y + self.strength * delta.to(y.dtype)
 
     def rope(self, height, width, target_hw=None, device=None, *, pose=False):
@@ -115,7 +117,15 @@ class NativeEngine:
                    .unflatten(-1, (attn.n_heads, -1)).transpose(1, 2) for p in ("q", "k", "v")]
         # The supported Diffusers Cosmos Attention uses eps=1e-5;
         # ComfyUI's Anima defaults to 1e-6. Use the same value in both runtimes.
-        return self.rotate(self.rms(attn.q_norm, q, 1e-5), rope), self.rotate(self.rms(attn.k_norm, k, 1e-5), rope), v
+        rotate = self.rotate
+        if (getattr(self, 'boost', False) and q.dtype == k.dtype == torch.bfloat16
+                and rope[0].dtype == rope[1].dtype == torch.float32):
+            # FP32 rope promotes both products without materializing FP32
+            # copies of the BF16 inputs. Preserve multiply/add order.
+            def rotate(tensor, rope):
+                a, b = tensor.chunk(2, -1)
+                return (tensor * rope[0] + torch.cat((-b, a), -1) * rope[1]).to(tensor.dtype)
+        return rotate(self.rms(attn.q_norm, q, 1e-5), rope), rotate(self.rms(attn.k_norm, k, 1e-5), rope), v
 
     def block(self, block, h, ctx, e, t, rope, i, ref=None, cache_only=False):
         n, gate = self.norm(block, h, e, t, "self_attn")
