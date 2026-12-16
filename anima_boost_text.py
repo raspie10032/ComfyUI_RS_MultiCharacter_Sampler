@@ -16,7 +16,8 @@ _COMPACT_BYTES = 384 * 1024 * 1024
 _BATCH_HEADROOM = 256 * 1024 * 1024
 
 
-def sample_text_kv(executor, guider, sigmas, extra_args, callback, noise, *args, block_count=28, **kwargs):
+def sample_text_kv(executor, guider, sigmas, extra_args, callback, noise, *args, block_count=28,
+                   short_text=False, **kwargs):
     from comfy.patcher_extension import CallbacksMP
     from .gate_patterns import _has_hooks
 
@@ -49,14 +50,16 @@ def sample_text_kv(executor, guider, sigmas, extra_args, callback, noise, *args,
     # validated padding compression path before keeping a large dense cache.
     if options.get(COMPACT_REFERENCE):
         budget = min(budget, _COMPACT_BYTES)
-    if budget <= 0:
+    if budget <= 0 and not short_text:
         return executor(guider, sigmas, extra_args, callback, noise, *args, **kwargs)
     audit = options.get(TEXT_KV_AUDIT)
     if audit is not None:
         audit = audit()
     from .anima_boost_cfg import CosmosCFG, stock_cosmos
-    cache = TextKV(audit, budget, block_count)
-    if stock_cosmos(net, options):
+    # Without cache space the SM89 path can still test live K/V for zero
+    # padding. Do not retain any tensors or enable CFG sharing in that case.
+    cache = TextKV(audit, max(0, budget), block_count)
+    if budget > 0 and stock_cosmos(net, options):
         cache.cosmos_cfg = CosmosCFG(audit, last_block=net.blocks[-1])
     options[TEXT_KV_KEY] = cache
     try:
@@ -138,6 +141,17 @@ class TextKV:
         return entry
 
 
+class UncachedText:
+    """Project live text without retaining any tensors across blocks."""
+    keep = None
+    skip_short_attention = False
+
+    @staticmethod
+    def project(layer, x, project, ops, *, key_norm=None):
+        result = project(layer, x)
+        return result if key_norm is None else key_norm(result.unflatten(-1, (16, 128)))
+
+
 class _TextEntry:
     def __init__(self, bits, audit, size=0, keep=None, restore=None):
         self.audit = audit
@@ -146,6 +160,7 @@ class _TextEntry:
 
     def reset(self, bits):
         self.bits = bits.clone()
+        self.skip_short_attention = False
         self.outputs = {}
         self.pending = {}
 
@@ -176,8 +191,7 @@ class _TextEntry:
 
     def project(self, layer, x, project, ops, *, key_norm=None):
         def compute():
-            result = project(layer, x)
-            return result if key_norm is None else key_norm(result.unflatten(-1, (16, 128)))
+            return UncachedText.project(layer, x, project, ops, key_norm=key_norm)
 
         scale = key_norm.weight if key_norm is not None else None
         if key_norm is not None and (

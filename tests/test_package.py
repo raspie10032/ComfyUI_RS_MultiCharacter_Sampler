@@ -201,7 +201,9 @@ class PackageTests(unittest.TestCase):
                 for name in ('text-tile-flags-32', 'text-attention-masked'):
                     self.assertEqual(name in entries, arch in ('89', '120'))
                 for name in ('text-tile-flags-16', 'text-attention-flash'):
-                    self.assertEqual(name in entries, arch == '120')
+                    self.assertEqual(name in entries, arch in ('89', '120'))
+                for name in ('ada-ffn_up', 'ada-ffn_down'):
+                    self.assertEqual(name in entries, arch == '89')
                 for name in ('tma-ffn-runtime-1', 'tma-ffn-runtime-2'):
                     self.assertEqual(name in entries, arch == '120')
                 for batch in (1, 2):

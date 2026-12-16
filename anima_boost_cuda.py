@@ -243,7 +243,7 @@ def masked_attention(q, k, v, cells, priors, capability, *, variant):
     return output.flatten(2)
 
 
-def project(x, w, *, kind, capability, table=None, factors=(), positive=0, residual=None, gate=None):
+def project(x, w, *, kind, capability, table=None, factors=(), positive=0, residual=None, gate=None, ada_ffn=False):
     m = x.numel() // x.shape[-1]
     n = w.shape[0]
     batch = x.shape[0]
@@ -251,6 +251,16 @@ def project(x, w, *, kind, capability, table=None, factors=(), positive=0, resid
     ada = capability == (8, 9) and not portable_cuda.prefer_ptx()
     tiles_m = 64 if not ada and kind == "ffn_up" else 128
     tiles_n = 256 if ada and kind != "ffn_down" else 128
+    if ada_ffn:
+        # The aligned SM89 kernels have no tail or per-frame gate path.
+        up = kind == "ffn_up"
+        if (not ada or factors or tokens % 1024 or (not up and kind != "ffn_down")
+                or w.shape != ((8192, 2048) if up else (2048, 8192)) or x.shape[-1] != w.shape[1]
+                or up and (table is None or table.numel() != 65536)
+                or not up and (gate is None or gate.numel() != batch * n
+                               or residual is None or residual.shape != (*x.shape[:-1], n))):
+            raise ValueError("invalid Ada FFN configuration")
+        tiles_m, tiles_n = (256, 128) if up else (128, 256)
     tail = tokens % tiles_m != 0
     tiles = ((tokens if tail else m) + tiles_m - 1) // tiles_m * (n // tiles_n)
     grid = (tiles, batch if tail else 1, 1)
@@ -266,6 +276,7 @@ def project(x, w, *, kind, capability, table=None, factors=(), positive=0, resid
     arch = str(capability[0] * 10 + capability[1])
     variant = "linear" if kind in ("qkv", "output") else kind
     with torch.cuda.device(x.device):
-        kernel = _load_kernel(x.device, arch, f"projection-{variant}-{len(factors)}-{int(tail)}")
+        name = f"ada-{kind}" if ada_ffn else f"projection-{variant}-{len(factors)}-{int(tail)}"
+        kernel = _load_kernel(x.device, arch, name)
         kernel(grid, torch.cuda.current_stream(x.device).cuda_stream, arguments)
     return out

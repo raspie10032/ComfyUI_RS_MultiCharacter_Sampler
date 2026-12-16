@@ -4,6 +4,8 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.3 한글](docs/release-1.2.3.md)**에서는 NVIDIA Ada GPU의 BF16 Anima 연산을 최적화했습니다. RTX 4070 Ti SUPER에서 동적 VRAM과 채색 LoRA를 켜고 빈 프롬프트나 짧은 문장으로 테스트했을 때 Anima Turbo가 v1.2.2보다 4.4~5.5% 빨라졌습니다.
+
 **[1.2.2 한글](docs/release-1.2.2.md)**에서는 KSampler와 두 RS 샘플러에서 [Anima Cosmos 참조](docs/anima-cosmos.md#만화-채색-연결법)로 원고를 채색할 수 있습니다. 모델 부스트는 CFG 두 입력이 같을 때 중복 계산을 줄입니다. SnapRef, Role K/V, Reference Frame 처리도 개선했습니다.
 
 **[1.2.1 한글](docs/release-1.2.1.md)**에서 오른쪽 아래 도구 모음을 가리던 고정 버튼을 없앴습니다. 이제 **캔버스 빈 곳 우클릭 → RS 모델 작업 공간 (시험판)**으로 열 수 있습니다.

@@ -4,6 +4,8 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.3 Hangeul](docs/release-1.2.3.md)** では NVIDIA Ada GPU 向けに Anima の BF16 演算を最適化しました。RTX 4070 Ti SUPER で動的 VRAM と着色 LoRA を有効にし、空または短いプロンプトで測定したところ、Anima Turbo の処理速度が v1.2.2 比で 4.4～5.5% 向上しました。
+
 **[1.2.2 Hangeul](docs/release-1.2.2.md)** では、KSampler と両方の RS サンプラーで [Anima Cosmos 参照](docs/anima-cosmos.md) を使って原稿を着色できます。モデルブーストは CFG の入力が一致するときに重複計算を減らします。SnapRef、Role K/V、Reference Frame の処理も改善しました。
 
 **[1.2.1 Hangeul](docs/release-1.2.1.md)** では、右下の操作ボタンに重なっていた RS Workspace の固定ボタンを削除しました。キャンバスの空白部分を右クリックして開けます。

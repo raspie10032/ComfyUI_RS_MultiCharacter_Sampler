@@ -4,6 +4,8 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.3 Hangeul](docs/release-1.2.3.md)** speeds up BF16 Anima on NVIDIA Ada GPUs. With dynamic VRAM and a coloring LoRA, Anima Turbo ran 4.4–5.5% faster than v1.2.2 on an RTX 4070 Ti SUPER with empty or short prompts.
+
 **[1.2.2 Hangeul](docs/release-1.2.2.md)** adds [Anima Cosmos Reference](docs/anima-cosmos.md) for page coloring in KSampler and both RS samplers. Model Boost can share work when the two CFG inputs match. This release also speeds up SnapRef, Role K/V and Reference Frame.
 
 **[1.2.1 Hangeul](docs/release-1.2.1.md)** moves RS Workspace to the canvas context menu. Right-click an empty area of the canvas to open it. The bottom-right controls stay clear.

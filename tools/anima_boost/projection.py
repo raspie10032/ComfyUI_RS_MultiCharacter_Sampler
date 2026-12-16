@@ -9,9 +9,9 @@ def _project(
     X, W, Table, A0, B0, A1, B1, Residual, Gate, Y, M, SPATIAL, POSITIVE_START, POSITIVE_COUNT,
     N: tl.constexpr, K: tl.constexpr,
     RM: tl.constexpr, RN: tl.constexpr, RK: tl.constexpr, GELU: tl.constexpr,
-    DIFFS: tl.constexpr, RANK: tl.constexpr, GATED: tl.constexpr, TAIL: tl.constexpr,
+    DIFFS: tl.constexpr, RANK: tl.constexpr, GATED: tl.constexpr, TAIL: tl.constexpr, ADA_FFN: tl.constexpr,
 ):
-    group_m: tl.constexpr = 8
+    group_m: tl.constexpr = 1 if ADA_FFN else 8
     pid = tl.program_id(0)
     nm = tl.cdiv(POSITIVE_COUNT if TAIL else M, RM)
     nn: tl.constexpr = tl.cdiv(N, RN)
@@ -54,7 +54,11 @@ def _project(
         intermediate = tl.load(Table + index)
     if GATED:
         valid = (row[:, None] < row_end) & (col[None, :] < N)
-        gate = tl.load(Gate + (row[:, None] // SPATIAL) * N + col[None, :], valid, 0).to(tl.float32)
+        if ADA_FFN:
+            # Whole image tiles and a single modulation row per sample.
+            gate = tl.load(Gate + (row_start // SPATIAL) * N + col[None, :]).to(tl.float32)
+        else:
+            gate = tl.load(Gate + (row[:, None] // SPATIAL) * N + col[None, :], valid, 0).to(tl.float32)
         residual = tl.load(Residual + row[:, None] * N + col[None, :], valid, 0).to(tl.float32)
         intermediate = tl.fma(gate, intermediate.to(tl.float32), residual).to(tl.bfloat16)
     tl.store(Y + row[:, None]*N + col[None, :], intermediate, (row[:, None] < row_end) & (col[None, :] < N))

@@ -155,7 +155,7 @@ def projection_kernels(target):
             for tail in (False, True):
                 constants = dict(N=n, K=k, RM=rows, RN=cols, RK=64 if wide_down else 32,
                                  GELU=kind == "ffn_up", DIFFS=diffs, RANK=32,
-                                 GATED=kind == "ffn_down", TAIL=tail)
+                                 GATED=kind == "ffn_down", TAIL=tail, ADA_FFN=False)
                 name = f"projection-{kind}-{diffs}-{int(tail)}"
                 sig = ("*bf16",) * 10 + ("i32",) * 4
                 aligned = [(name, 16) for name in ("X", "W", "Y", "POSITIVE_COUNT")]
@@ -167,20 +167,33 @@ def projection_kernels(target):
                 )
 
 
+def ada_ffn_kernels(target):
+    if target.arch != 89:
+        return
+    for kind, n, k, rows, cols in (("ffn_up", 8192, 2048, 256, 128), ("ffn_down", 2048, 8192, 128, 256)):
+        constants = dict(N=n, K=k, RM=rows, RN=cols, RK=32, GELU=kind == "ffn_up",
+                         DIFFS=0, RANK=32, GATED=kind == "ffn_down", TAIL=False, ADA_FFN=True)
+        aligned = [(arg, 16) for arg in ("X", "W", "Y", "POSITIVE_COUNT")] + [("M", rows)]
+        yield f"ada-{kind}", compile_triton(
+            _project, target, ("*bf16",) * 10 + ("i32",) * 4, constants, aligned=aligned, warps=8, stages=3,
+        )
+
+
 def text_kernels(target):
     if target.arch not in (80, 89, 120):
         return
     warps = 4
-    for parts in ((16, 32) if target.arch == 120 else (32,)):
+    for parts in ((16, 32) if target.arch in (89, 120) else (32,)):
         yield f"text-tile-flags-{parts}", compile_triton(
             check_text_tiles, target, ("*bf16", "*bf16", "*i32", "i32", "i32"),
             dict(PARTS=parts), aligned=(("K", 16), ("V", 16), ("KS", 8), ("VS", 8)),
             warps=warps, stages=1,
         )
     for name, fn in (("text-attention-masked", cross_zero_tiles), ("text-attention-flash", flash_pad)):
-        if fn is flash_pad and target.arch != 120:
+        if fn is flash_pad and target.arch == 80:
             continue
-        lengths = 32 if fn is cross_zero_tiles else 16
+        width = 32 if target.arch == 89 else 64
+        lengths = 32 if fn is cross_zero_tiles else width // 4
         constants = dict(WARPS=warps, CONSTRAINTS=",".join(["=f"] * lengths + ["f"] * (lengths * 2)))
         if fn is cross_zero_tiles:
             signature = ("*bf16",) * 5 + ("*i32",) + ("i32",) * 4
@@ -188,7 +201,7 @@ def text_kernels(target):
             pointers = ("Q", "K", "V", "Mask", "O")
         else:
             signature = ("*bf16",) * 4 + ("i32",) * 4
-            constants["SUM"] = flash_reduction()
+            constants.update(WIDTH=width, SUM=flash_reduction(width))
             pointers = ("Q", "K", "V", "O")
         aligned = [(arg, 16) for arg in pointers] + [(arg, 8) for arg in ("QS", "KS", "VS")]
         yield name, compile_triton(fn, target, signature, constants, aligned=aligned, warps=warps, stages=1)
@@ -244,7 +257,7 @@ def main():
                 target = GPUTarget("cuda", arch, 32)
                 kernels = manifest[str(arch)] = {}
                 bundle.writestr(f"{arch}/adaln.cubin", compile_adaln(arch))
-                for build in (attention_kernels, projection_kernels, text_kernels,
+                for build in (attention_kernels, projection_kernels, ada_ffn_kernels, text_kernels,
                               blackwell_kernels, blackwell_runtime_ffn_kernels):
                     for name, (cubin, metadata) in build(target):
                         bundle.writestr(f"{arch}/{name}.cubin", cubin)

@@ -4,6 +4,8 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
+**[1.2.3 Hangeul](docs/release-1.2.3.md)** 针对 NVIDIA Ada GPU 优化了 Anima 的 BF16 运算。在 RTX 4070 Ti SUPER 上启用动态显存和上色 LoRA，使用空提示词或短提示词时，Anima Turbo 的处理速度比 v1.2.2 提高了 4.4% 至 5.5%。
+
 **[1.2.2 Hangeul](docs/release-1.2.2.md)** 支持在 KSampler 和两种 RS 采样器中使用 [Anima Cosmos 参考](docs/anima-cosmos.md) 为漫画上色。模型加速可在两个 CFG 输入相同时减少重复计算。此版本还优化了 SnapRef、Role K/V 和 Reference Frame。
 
 **[1.2.1 Hangeul](docs/release-1.2.1.md)** 移除了遮挡右下角工具栏的 RS Workspace 固定按钮。现在可以右键点击画布空白处打开工作区。

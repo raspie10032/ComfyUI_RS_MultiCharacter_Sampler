@@ -42,6 +42,14 @@ prompts only to the target and the common caption to the reference.
 Only the target prediction returns to the sampler. The reference can affect
 composition and lettering. Exact preservation of lines and text is unverified.
 
+## Anima Turbo on NVIDIA Ada
+
+For Anima Turbo v1.2 BF16, select the Turbo model in the KSampler example and
+try 4 steps, CFG 1, `er_sde` and `simple`. Leave Model Boost after the Cosmos
+node. At CFG 1, compatible Ada GPUs can accelerate feed-forward layers and
+short prompts even with one conditioning input. See the
+[RTX 4070 Ti SUPER measurements](release-1.2.3.md).
+
 ## When Boost can share CFG work
 
 With PyTorch attention, the example's two empty prompts often produce

@@ -98,19 +98,22 @@ def cross_zero_tiles(Q, K, V, Mask, O, Flags, N, QS, KS, VS,
     gl.store(O + (qi[:, None] * 16 + head) * 128 + qd[None, :], output, qi[:, None] < N)
 
 
-def flash_reduction():
-    # The warp sees 112 of the 448 padding positions before the live scores.
-    lines = ["{ .reg .f32 partial, tmp;", "fma.rn.f32 partial, $32, 0f42e00000, $16;"]
-    lines.extend(f"add.rn.f32 partial, partial, ${16+i};" for i in range(1,16))
+def flash_reduction(width):
+    # Each lane accumulates a quarter of the padding before the active tile.
+    count = width // 4
+    padding = "0f42f00000" if width == 32 else "0f42e00000"  # 120 or 112
+    lines = ["{ .reg .f32 partial, tmp;", f"fma.rn.f32 partial, ${count*2}, {padding}, ${count};"]
+    lines.extend(f"add.rn.f32 partial, partial, ${count+i};" for i in range(1, count))
     for delta in (2, 1):
         lines.append(f"shfl.sync.bfly.b32 tmp, partial, {delta}, 31, -1;")
         lines.append("add.rn.f32 partial, partial, tmp;")
-    lines.extend(f"mov.f32 ${i}, partial;" for i in range(16))
+    lines.extend(f"mov.f32 ${i}, partial;" for i in range(count))
     return "\n".join([*lines, "}"])
 
 
 @g.jit
-def flash_pad(Q, K, V, O, N, QS, KS, VS, WARPS: gl.constexpr, SUM: gl.constexpr, CONSTRAINTS: gl.constexpr):
+def flash_pad(Q, K, V, O, N, QS, KS, VS, WIDTH: gl.constexpr, WARPS: gl.constexpr,
+              SUM: gl.constexpr, CONSTRAINTS: gl.constexpr):
     LOG_SCALE: gl.constexpr = 0.127517431912735
     head = gl.program_id(1)
     rows: gl.constexpr = WARPS*16
@@ -120,9 +123,10 @@ def flash_pad(Q, K, V, O, N, QS, KS, VS, WARPS: gl.constexpr, SUM: gl.constexpr,
     image: gl.constexpr = gl.BlockedLayout([1,8],[4,8],[WARPS,1],[1,0])
     key: gl.constexpr = gl.BlockedLayout([8,1],[8,4],[1,WARPS],[0,1])
     bases: gl.constexpr = ((16,0),(32,0)) if WARPS == 4 else ((16,0),)
+    regs: gl.constexpr = [[0,1],[0,8],[0,16],[8,0]] if WIDTH == 32 else [[0,1],[0,8],[0,16],[0,32],[8,0]]
     layout: gl.constexpr = gl.DistributedLinearLayout(
-        [[0,1],[0,8],[0,16],[0,32],[8,0]],
-        [[0,2],[0,4],[1,0],[2,0],[4,0]], bases, [], [rows,64])
+        regs,
+        [[0,2],[0,4],[1,0],[2,0],[4,0]], bases, [], [rows,WIDTH])
     qlayout: gl.constexpr = gl.DistributedLinearLayout(
         [[0,1],[0,8],[0,16],[0,32],[0,64],[8,0]],
         [[0,2],[0,4],[1,0],[2,0],[4,0]], bases, [], [rows,128])
@@ -130,9 +134,9 @@ def flash_pad(Q, K, V, O, N, QS, KS, VS, WARPS: gl.constexpr, SUM: gl.constexpr,
         [[8,0]],[[0,0],[0,0],[1,0],[2,0],[4,0]],bases,[],[rows,1])
     qi = gl.program_id(0)*rows+gl.arange(0,rows,layout=gl.SliceLayout(1,image))
     qd = gl.arange(0,128,layout=gl.SliceLayout(0,image))
-    kn = gl.arange(0,64,layout=gl.SliceLayout(0,key))
+    kn = gl.arange(0,WIDTH,layout=gl.SliceLayout(0,key))
     kd = gl.arange(0,64,layout=gl.SliceLayout(1,key))
-    vi = gl.arange(0,64,layout=gl.SliceLayout(1,image))
+    vi = gl.arange(0,WIDTH,layout=gl.SliceLayout(1,image))
     q = gl.load(Q+head*128+qi[:,None]*QS+qd[None,:],qi[:,None]<N,0)
     q0,q1 = _split_columns(gl.convert_layout(q,qlayout),rows,128)
     keys = K+head*128+kn[None,:]*KS+kd[:,None]
@@ -141,15 +145,21 @@ def flash_pad(Q, K, V, O, N, QS, KS, VS, WARPS: gl.constexpr, SUM: gl.constexpr,
     k1 = gl.convert_layout(gl.load(keys+64),dot_b)
     a0 = gl.convert_layout(q0,dot_a)
     a1 = gl.convert_layout(q1,dot_a)
-    accumulator = gl.full((rows,64),0.,gl.float32,mma)
+    accumulator = gl.full((rows,WIDTH),0.,gl.float32,mma)
     scores = gl.convert_layout(mma_v2(a1,k1,mma_v2(a0,k0,accumulator)),layout)
     maximum = gl.maximum(gl.max(scores,1),0.)
     max_scaled = maximum * LOG_SCALE
-    p = gl.exp2(scores * LOG_SCALE - max_scaled[:, None])
+    logits = scores * LOG_SCALE - max_scaled[:, None]
+    if WIDTH == 32:
+        # Keep subnormal weights, including their effect on signed BF16 zero.
+        p = gl.inline_asm_elementwise("ex2.approx.f32 $0, $1;", "=f,f", [logits],
+                                      dtype=gl.float32, is_pure=True, pack=1)
+    else:
+        p = gl.exp2(logits)
     zero_weight = gl.exp2(-max_scaled)
     carried = gl.broadcast(zero_weight[:, None], p)[0]
     reduced = gl.inline_asm_elementwise(SUM,CONSTRAINTS,[p,carried],
-                                         dtype=gl.float32,is_pure=True,pack=16)
+                                         dtype=gl.float32,is_pure=True,pack=WIDTH//4)
     idx = gl.full((rows,1),0,gl.int32,single)
     denominator = gl.gather(reduced,idx,1).reshape(rows)
     v = gl.convert_layout(gl.load(vals),dot_b)

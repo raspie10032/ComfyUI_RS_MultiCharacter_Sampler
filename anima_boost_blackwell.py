@@ -32,13 +32,29 @@ def _bf16(tensor, like, shape):
             and tensor.is_contiguous() and tensor.data_ptr() % 16 == 0)
 
 
-def _plain(module, types):
+def _plain(module, types, *, allow_dynamic=False):
     return (type(module) in types and 'forward' not in vars(module)
             and 'forward_comfy_cast_weights' not in vars(module)
             and not (module._forward_hooks or module._forward_pre_hooks)
             and not (module.weight_function or module.bias_function)
-            and not getattr(module, 'weight_lowvram_function', None)
+            and (not getattr(module, 'weight_lowvram_function', None)
+                 or (allow_dynamic and _dynamic_lora(module)))
             and not getattr(module, 'comfy_force_forward', False))
+
+
+def _dynamic_lora(layer):
+    # ModelPatcherDynamic resolves its patch inside CastBiasWeightContext.
+    # Only consume the current weight while pinned, never cache it across calls.
+    if (not getattr(layer, 'comfy_cast_weights', False) or getattr(layer, '_v', None) is None
+            or layer.bias is not None or type(layer.weight) not in (torch.Tensor, torch.nn.Parameter)
+            or layer.weight.device.type != 'cpu' or layer.weight.dtype != torch.bfloat16
+            or getattr(layer, 'bias_lowvram_function', None)):
+        return False
+    try:
+        from comfy.model_patcher import LowVramPatch
+    except ImportError:
+        return False
+    return type(layer.weight_lowvram_function) is LowVramPatch
 
 
 def can_pack_key_norm(module, ops):
@@ -246,12 +262,13 @@ class BlackwellBlockBoost:
 
 
 class AdaFeedForward:
-    """Use a checked no-adapter FFN expansion kernel on Ada or via PTX."""
+    """Check the Ada FFN projections against the native BF16 operations."""
 
     def __init__(self, device, capability=None):
         self.capability = capability
         self.device = device
         self.verified = {}
+        self.tuned = capability == (8, 9) and not portable_cuda.prefer_ptx()
 
     def supports(self, x):
         tokens = x.shape[1] * x.shape[2] * x.shape[3]
@@ -271,8 +288,9 @@ class AdaFeedForward:
         ops = core.comfy.ops
         if (type(gelu) is not torch.nn.GELU or gelu.approximate != 'none' or 'forward' in vars(gelu)
                 or gelu._forward_hooks or gelu._forward_pre_hooks
-                or not _plain(layer, (ops.disable_weight_init.Linear, ops.manual_cast.Linear))):
+                or not _plain(layer, (ops.disable_weight_init.Linear, ops.manual_cast.Linear), allow_dynamic=self.tuned)):
             return None
+        tokens = inputs.shape[1] * inputs.shape[2] * inputs.shape[3]
         key = (inputs.shape, type(layer), torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction,
                getattr(torch.backends.cuda.matmul, 'allow_bf16_reduced_precision_reduction_split_k', None))
         checked = self.verified.get(key)
@@ -288,7 +306,8 @@ class AdaFeedForward:
                 if not checked:
                     native = gelu(F.linear(inputs, weight))
                 out = cuda.project(inputs, weight, kind='ffn_up', table=table,
-                                   capability=self.capability or torch.cuda.get_device_capability(inputs.device))
+                                   capability=self.capability or torch.cuda.get_device_capability(inputs.device),
+                                   ada_ffn=self.tuned and tokens % 1024 == 0)
                 if not checked:
                     self.verified[key] = _same(out, native)
                     if not self.verified[key]:
@@ -299,7 +318,46 @@ class AdaFeedForward:
             log.warning('RS Anima Boost: using native Ada FFN (%s)', error)
             return None
         if count is not None:
-            count('ada_ffn_up', inputs.shape[1] * inputs.shape[2] * inputs.shape[3])
+            count('ada_ffn_up', tokens)
+        return out
+
+    def down(self, module, up, residual, gate, core, count):
+        tokens = up.shape[1] * up.shape[2] * up.shape[3]
+        if not self.tuned or tokens % 1024 or up.shape[-1] != 8192:
+            return None
+        layer = module.layer2
+        ops = core.comfy.ops
+        # A sliced modulation triplet has a row stride of 3 * 2048 for CFG batches.
+        if gate.shape == (2, 1, 1, 1, 2048) and gate.stride(0) == 6144:
+            gate = gate.contiguous()
+        if (not _plain(layer, (ops.disable_weight_init.Linear, ops.manual_cast.Linear), allow_dynamic=self.tuned)
+                or not _bf16(gate, up, (up.shape[0], 1, 1, 1, 2048))
+                or not _bf16(residual, up, (*up.shape[:-1], 2048))):
+            return None
+        key = (up.shape, type(layer), torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction,
+               getattr(torch.backends.cuda.matmul, 'allow_bf16_reduced_precision_reduction_split_k', None))
+        checked = self.verified.get(key)
+        if checked is False:
+            return None
+        try:
+            ops.run_every_op()
+            with ops.CastBiasWeightContext(layer, up, offloadable=True) as (weight, bias):
+                if bias is not None or not _bf16(weight, up, (2048, 8192)):
+                    return None
+                out = cuda.project(up, weight, kind='ffn_down', capability=self.capability,
+                                   residual=residual, gate=gate, ada_ffn=True)
+                if not checked:
+                    native = torch.addcmul(residual, gate, F.linear(up, weight))
+                    self.verified[key] = _same(out, native)
+                    if not self.verified[key]:
+                        log.warning('RS Anima Boost: using native Ada FFN down after a BF16 mismatch')
+                        return native
+        except _LOAD_ERRORS as error:
+            self.verified[key] = False
+            log.warning('RS Anima Boost: using native Ada FFN down (%s)', error)
+            return None
+        if count is not None:
+            count('ada_ffn_down', tokens)
         return out
 
 
@@ -324,25 +382,29 @@ class RegionalTextAttention:
         return flags
 
     def _zero_tail(self, k, v, stream):
+        first = 1 if self.arch == "89" else 2
         # Inference tensors can change in place without a version counter.
         if k.is_inference() or v.is_inference():
-            return not self._flags(k, v, stream)[:, 2:].any().item()
+            return not self._flags(k, v, stream)[:, first:].any().item()
         storages = k.untyped_storage(), v.untyped_storage()
         key = (k.data_ptr(), v.data_ptr(), k.stride(), v.stride(), stream, k._version, v._version)
         cached = self.padding.get(key)
         if cached is not None and all(r() is s for r, s in zip(cached[:2], storages, strict=True)):
             return cached[2]
-        padded = not self._flags(k, v, stream)[:, 2:].any().item()
+        padded = not self._flags(k, v, stream)[:, first:].any().item()
         if len(self.padding) >= 128:
             self.padding.clear()
         self.padding[key] = (*map(ref, storages), padded)
         return padded
 
-    def attend(self, q, k, v, bias=None):
+    def attend(self, q, k, v, bias=None, *, native=None, entry=None, count=None):
+        if native is None:
+            native = sdpa
         masked = bias is not None
-        # The unmasked Flash kernel matches the SM120 reduction order only.
-        if not masked and (self.arch != "120" or portable_cuda.prefer_ptx()):
-            return sdpa(q, k, v)
+        # The SM89 variant is validated only for the stock single-caption path.
+        if not masked and ((self.arch != "120" and not (self.arch == "89" and entry is not None))
+                           or portable_cuda.prefer_ptx()):
+            return native(q, k, v, bias)
         keys = 1024 if masked else 512
         if (q.device != self.device or q.shape[1] == 0 or q.shape[0] != 1 or q.shape[2:] != (16, 128)
                 or k.shape != (1, keys, 16, 128) or v.shape != k.shape
@@ -351,20 +413,25 @@ class RegionalTextAttention:
                 or masked and not _bf16(bias, q, (1, keys))
                 or not torch.is_inference_mode_enabled() or torch.is_autocast_enabled()
                 or torch.compiler.is_compiling() or torch.cuda.is_current_stream_capturing()):
-            return sdpa(q, k, v, bias)
+            return native(q, k, v, bias)
         key = (q.device, q.shape, k.shape, q.stride(), k.stride(), v.stride(), masked, sdpa_configuration())
         checked = self.verified.get(key)
         if checked is False:
-            return sdpa(q, k, v, bias)
+            return native(q, k, v, bias)
         try:
             if not checked:
                 qt, kt, vt = (t.transpose(1, 2) for t in (q, k, v))
                 if torch._fused_sdp_choice(qt, kt, vt, attn_mask=bias) != (2 if masked else 1):
                     self.verified[key] = False
-                    return sdpa(q, k, v, bias)
+                    return native(q, k, v, bias)
             with torch.cuda.device(q.device):
                 stream = torch.cuda.current_stream(q.device).cuda_stream
                 n = q.shape[1]
+                if not masked and not self._zero_tail(k, v, stream):
+                    # Dense captions need just one failed probe per text entry.
+                    if entry is not None:
+                        entry.skip_short_attention = True
+                    return native(q, k, v, bias)
                 out = q.new_empty((1, n, 2048))
                 common = (n, q.stride(1), k.stride(1), v.stride(1), 0, 0)
                 if masked:
@@ -372,37 +439,37 @@ class RegionalTextAttention:
                     name = "text-attention-masked"
                     args = _masked_args.pack(*(t.data_ptr() for t in (q, k, v, bias, out, flags)), *common)
                 else:
-                    if not self._zero_tail(k, v, stream):
-                        return sdpa(q, k, v)
                     name = "text-attention-flash"
                     args = _flash_args.pack(*(t.data_ptr() for t in (q, k, v, out)), *common)
                 grid = ((n + 63) // 64, 16, 1)
                 if checked:
                     cuda._load_kernel(q.device, self.arch, checked)(grid, stream, args)
                 else:
-                    native = sdpa(q, k, v, bias)
+                    reference = native(q, k, v, bias)
                     matches = []
                     for variant in ((name, name + "-mma8") if self.portable else (name,)):
                         cuda._load_kernel(q.device, self.arch, variant)(grid, stream, args)
-                        if _same(out, native):
+                        if _same(out, reference):
                             matches.append(variant)
                     if not matches:
                         self.verified[key] = False
                         log.warning("RS Anima Boost: using native text attention after a BF16 mismatch (%s)", name)
-                        return native
+                        return reference
                     if len(matches) == 2:
                         suffix = resolve_mma_tie(q.device, key[-1], name)
                         if suffix is None:
                             self.verified[key] = False
-                            return native
+                            return reference
                         self.verified[key] = name + suffix
                     else:
                         self.verified[key] = matches[0]
-                    out = native
+                    out = reference
         except _LOAD_ERRORS as error:
             self.verified[key] = False
             log.warning("RS Anima Boost: using native text attention (%s)", error)
-            return sdpa(q, k, v, bias)
+            return native(q, k, v, bias)
+        if count is not None:
+            count('ada_flash' if checked else 'ada_flash_check', n)
         counter = 'text_masked_calls' if masked else 'text_flash_calls'
         self.audit[counter] = self.audit.get(counter, 0) + 1
         return out

@@ -15,7 +15,7 @@ from .anima_boost_blackwell import (
     AdaFeedForward, BlackwellBlockBoost, RegionalTextAttention, can_pack_key_norm, resolve_mma_tie,
 )
 from .anima_boost_cuda import supports_bundled_cuda_platform
-from .anima_boost_text import COMPACT_REFERENCE, TEXT_KV_KEY, TextKV, sample_text_kv
+from .anima_boost_text import COMPACT_REFERENCE, TEXT_KV_KEY, TextKV, UncachedText, sample_text_kv
 from .anima_boost_token import TOKEN_BOOST_KEY, supports_image_tokens
 
 
@@ -62,7 +62,7 @@ def _stock_norms(block, norm_types):
     )
 
 
-def _text_kv(module, context, options, core):
+def _text_kv(module, context, options, core, *, allow_uncached=False):
     frame = options.get(_TEXT_FRAME)
     if (frame is None or type(module) is not core.Attention or module.is_selfattn
             or (module.n_heads, module.head_dim) != (16, 128)
@@ -81,11 +81,16 @@ def _text_kv(module, context, options, core):
             and getattr(op, '__qualname__', None) == 'AnimaRouting.forward.<locals>.cross')):
         return None
     if not frame or frame[0] is not context:
-        frame[:] = [context, options[TEXT_KV_KEY].select(context, options)]
+        cache = options[TEXT_KV_KEY]
+        frame[:] = [context, cache.select(context, options) if cache.budget else None]
+    if frame[1] is None and allow_uncached:
+        frame[1] = UncachedText()
+    if not allow_uncached and isinstance(frame[1], UncachedText):
+        return None
     return frame[1]
 
 
-def _boosted_block(block, original, norm_types, core, token_compatible, blackwell, ada=None, *, bundled=True):
+def _boosted_block(block, original, norm_types, core, token_compatible, blackwell, ada=None, *, bundled=True, ada_text=None):
     @wraps(original)
     def forward(x_B_T_H_W_D, emb_B_T_D, crossattn_emb, rope_emb_L_1_1_D=None,
                 adaln_lora_B_T_3D=None, extra_per_block_pos_emb=None, transformer_options=None):
@@ -200,7 +205,20 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
             if override is not None:
                 # Preserve the selector, QKV containers, masks and ComfyUI module hooks.
                 return module(query, context, rope_emb=rope_emb, transformer_options=options).reshape_as(x)
-            text_kv = _text_kv(module, context, options, core) if context is not None and token_compatible else None
+            text_kv = None
+            short = False
+            if context is not None and token_compatible:
+                short = (ada_text is not None and token_boost is None and query.shape[0] == 1
+                         and 1536 <= query.shape[1] <= 16384 and type(module) is core.Attention
+                         and isinstance(context, torch.Tensor) and context.shape == (1, 512, 1024)
+                         and context.device == query.device and context.dtype == torch.bfloat16
+                         and module.attn_op is core.torch_attention_op
+                         and getattr(getattr(module, 'comfy_attention', None), 'function', False) is None)
+                if short:
+                    from comfy.ldm.modules import attention
+                    short = (getattr(core, 'optimized_attention', None) is attention.attention_pytorch
+                             and getattr(attention.attention_pytorch, 'container_function', None) is None)
+                text_kv = _text_kv(module, context, options, core, allow_uncached=short)
             if token_boost is not None:
                 return token_boost.attention(module, query, context, rope_emb, options, core, text_kv=text_kv).reshape_as(x)
             if text_kv is not None:
@@ -218,6 +236,15 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
                 q = module.q_norm(q)
                 if key_norm is None:
                     k = module.k_norm(k.unflatten(-1, (16, 128)))
+                if short and not text_kv.skip_short_attention:
+                    def native_text(q, k, v, bias):
+                        tensors = tuple(core.AttentionTensorContainer(t) for t in (q, k, v))
+                        return module.attn_op(*tensors, transformer_options=options,
+                                              preferred_attention=module.comfy_attention)
+
+                    out = ada_text.attend(q, k, v, native=native_text, entry=text_kv, count=count_blackwell)
+                    del q, k, v
+                    return module.output_dropout(module.output_proj(out)).reshape_as(x)
                 tensors = tuple(core.AttentionTensorContainer(t) for t in (q, k, v))
                 del q, k, v
                 return module.compute_attention(*tensors, transformer_options=options).reshape_as(x)
@@ -249,6 +276,9 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
         if normalize is not None and override is None and ada is not None and shared_timestep and ada.supports(x):
             up = ada.activate(block.mlp, normalized, core, count_blackwell)
             if up is not None:
+                out = ada.down(block.mlp, up, x, mlp_gate, core, count_blackwell)
+                if out is not None:
+                    return out
                 return torch.addcmul(x, mlp_gate.to(x.dtype), block.mlp.layer2(up).to(x.dtype))
         if use_blackwell or blackwell_eligible and blackwell.supports(x, allow_runtime_ffn=True):
             result = blackwell.feed_forward(block.mlp, normalized, x, mlp_gate, core, count_blackwell)
@@ -352,21 +382,22 @@ def patch_anima_boost(model, *, clone=True):
                  if token_compatible and capability == (12, 0) and not portable else None)
     ada = (AdaFeedForward(model.load_device, capability)
            if capability is not None and token_compatible and blackwell is None else None)
+    ada_text = RegionalTextAttention(model.load_device, {}) if ada is not None and ada.tuned else None
     forwards = {}
     for index, block in enumerate(diffusion.blocks):
         path = f"diffusion_model.blocks.{index}.forward"
         original = model.get_model_object(path)
         if getattr(original, "__func__", None) is predict2.Block.forward:
             forwards[path] = _boosted_block(block, original, norm_types, predict2, token_compatible, blackwell, ada,
-                                             bundled=capability is not None)
+                                             bundled=capability is not None, ada_text=ada_text)
     if not forwards:
         return model
     patched = model.clone() if clone else model
     for path, forward in forwards.items():
         patched.add_object_patch(path, forward)
     patched.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, BOOST_KEY, _mark_diffusion_call)
-    patched.add_wrapper_with_key(WrappersMP.SAMPLER_SAMPLE, BOOST_KEY,
-                                 partial(sample_text_kv, block_count=len(diffusion.blocks)))
+    sample = partial(sample_text_kv, block_count=len(diffusion.blocks), short_text=ada_text is not None)
+    patched.add_wrapper_with_key(WrappersMP.SAMPLER_SAMPLE, BOOST_KEY, sample)
     patched.add_callback_with_key(CallbacksMP.ON_CLONE, BOOST_KEY, _remove_boost_from_delegate)
     return patched
 
