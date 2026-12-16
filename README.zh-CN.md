@@ -4,6 +4,8 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
+**[1.2.1 Hangeul](docs/release-1.2.1.md)** 移除了遮挡右下角工具栏的 RS Workspace 固定按钮。现在可以右键点击画布空白处打开工作区。
+
 **[1.2.0 Hangeul](docs/release-1.2.0.md)** 新增 [RS 通用压缩流式加载](docs/compression.md)。将支持的模型无损压缩为 `.comp.safetensors`，再使用 RS 节点加载。[Krea 2 INT8 示例](examples/compression/krea2-int8-2048.json)
 
 **[1.1.33 Hangeul](docs/release-1.1.33.md)** 支持在 Anima 中同时使用模型加速和兼容的内置 Kitchen INT8、SOL 选择节点。提供 13 组可对比加速开关效果的工作流，其中包括两种可选的五区域配置。
@@ -23,13 +25,13 @@
 
 **从1.1.0起随本扩展提供，无需另装应用。**
 
-1. 在ComfyUI-Manager中将 **RS MultiCharacter Sampler** 安装或更新至 **1.1.18及以上**。Git用户在扩展目录中运行 `git pull --ff-only`。
+1. 在ComfyUI-Manager中将 **RS MultiCharacter Sampler** 安装或更新至 **1.2.1及以上**。Git用户在扩展目录中运行 `git pull --ff-only`。
 2. **重启ComfyUI服务器**，打开平时使用的ComfyUI页面，按 **Ctrl+Shift+R**（macOS：**Cmd+Shift+R**）强制刷新。
-3. 点击ComfyUI **右下角的 RS Workspace**。支持扩展菜单的前端也可通过 **Edit → RS Model Workspace (Experimental)** 打开。
+3. 右键点击画布空白处，选择 **RS 模型工作区（实验版）**。支持扩展命令的前端也可从 **编辑** 菜单打开。
 4. 在左侧选择已安装模型，应用自动切换加载器、初始参数和功能路径。输入角色提示词、调整区域后，点击 **生成**。
 5. 点击 **节点图**返回实际工作流。原有工作流保留在单独标签页中。
 
-RS Workspace 会跟随 ComfyUI 的语言设置。菜单、遮罩编辑工具和操作提示支持简体中文、繁体中文、英语、日语和韩语。[英文指南](docs/app-workspace.md) · [韩文完整指南](docs/app-workspace.ko.md)。基础模型需另行准备。若按钮未出现，请检查版本、服务器重启、浏览器强制刷新及扩展启用状态，并避免重复安装。
+RS Workspace 会跟随 ComfyUI 的语言设置。菜单、遮罩编辑工具和操作提示支持简体中文、繁体中文、英语、日语和韩语。[英文指南](docs/app-workspace.md) · [韩文完整指南](docs/app-workspace.ko.md)。基础模型需另行准备。若菜单项未出现，请检查版本、服务器重启、浏览器强制刷新及扩展启用状态，并避免重复安装。
 
 ## 主要功能
 

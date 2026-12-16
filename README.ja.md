@@ -4,6 +4,8 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.1 Hangeul](docs/release-1.2.1.md)** では、右下の操作ボタンに重なっていた RS Workspace の固定ボタンを削除しました。キャンバスの空白部分を右クリックして開けます。
+
 **[1.2.0 Hangeul](docs/release-1.2.0.md)**では [RS Universal Compression Streaming](docs/compression.md) を追加しました。対応モデルを `.comp.safetensors` に可逆圧縮し、専用ノードで読み込めます。[Krea 2 INT8 の例](examples/compression/krea2-int8-2048.json)
 
 **[1.1.33 Hangeul](docs/release-1.1.33.md)** では、Anima で対応する内蔵 Kitchen INT8・SOL 選択ノードとモデルブーストを併用できます。5 スロット用の設定 2 種を含む 13 組のワークフローで、ブーストの有無を比較できます。
@@ -23,13 +25,13 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 **1.1.0以降の本パッケージに同梱。別アプリのインストールは不要です。**
 
-1. ComfyUI-Managerで **RS MultiCharacter Sampler** を **1.1.18以降**に更新します。Git版は拡張フォルダー内で `git pull --ff-only`。
+1. ComfyUI-Managerで **RS MultiCharacter Sampler** を **1.2.1以降**に更新します。Git版は拡張フォルダー内で `git pull --ff-only`。
 2. **ComfyUIサーバーを再起動**し、通常のComfyUIページで **Ctrl+Shift+R**（macOS: **Cmd+Shift+R**）を押します。
-3. **右下の RS Workspace** をクリックします。対応するメニューでは **Edit → RS Model Workspace (Experimental)** からも開けます。
+3. キャンバスの空白部分を右クリックし、**RS モデルワークスペース（試験版）** を選択します。拡張コマンドに対応している場合は **編集** メニューからも開けます。
 4. 左側でインストール済みモデルを選ぶと、ローダー・初期設定・機能経路が切り替わります。プロンプトと配置を編集し、**生成**を押します。
 5. **ノードグラフ**で実際のワークフローへ戻ります。通常のワークフローは別タブに保持されます。
 
-RS Workspace は ComfyUI の言語設定に従います。メニュー、マスク編集ツール、操作メッセージは日本語・英語・韓国語・中国語（簡体字・繁体字）に対応しています。[英語ガイド](docs/app-workspace.md) · [韓国語の全機能ガイド](docs/app-workspace.ko.md)。基本モデルは別途必要です。ボタンが見えない場合はバージョン、サーバー再起動、強制再読み込み、拡張の有効化を確認してください。重複インストールは避けてください。
+RS Workspace は ComfyUI の言語設定に従います。メニュー、マスク編集ツール、操作メッセージは日本語・英語・韓国語・中国語（簡体字・繁体字）に対応しています。[英語ガイド](docs/app-workspace.md) · [韓国語の全機能ガイド](docs/app-workspace.ko.md)。基本モデルは別途必要です。メニュー項目が見つからない場合はバージョン、サーバー再起動、強制再読み込み、拡張の有効化を確認してください。重複インストールは避けてください。
 
 ## 主な機能
 

@@ -4,6 +4,8 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.1 한글](docs/release-1.2.1.md)**에서 오른쪽 아래 도구 모음을 가리던 고정 버튼을 없앴습니다. 이제 **캔버스 빈 곳 우클릭 → RS 모델 작업 공간 (시험판)**으로 열 수 있습니다.
+
 **[1.2.0 한글](docs/release-1.2.0.md)**에서는 [RS 범용 압축 스트리밍](docs/compression.ko.md)을 추가했습니다. 지원하는 모델을 `.comp.safetensors`로 무손실 압축한 뒤 전용 로더로 불러옵니다. [Krea 2 INT8 예제](examples/compression/krea2-int8-2048.json)에서 본체와 텍스트 인코더, VAE를 함께 연결할 수 있습니다.
 
 **[1.1.33 한글](docs/release-1.1.33.md)**에서는 Anima에서 ComfyUI 내장 Kitchen INT8·SOL 선택 노드와 모델 부스트를 함께 쓸 수 있습니다. 부스트를 켜고 끈 결과를 비교할 수 있도록 5슬롯 전용 설정 2종을 포함해 예제 13쌍을 제공합니다.
@@ -24,9 +26,9 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 **1.1.0부터 기존 패키지에 포함됩니다. 별도 앱 설치는 필요 없습니다.**
 
-1. ComfyUI-Manager에서 **RS MultiCharacter Sampler**를 설치·업데이트하고 번역이 포함된 **1.1.18 이상**인지 확인합니다. Git 설치는 확장 폴더 안에서 `git pull --ff-only`로 업데이트합니다.
+1. ComfyUI-Manager에서 우클릭 메뉴를 지원하는 **RS MultiCharacter Sampler 1.2.1 이상**을 설치하거나 기존 버전을 업데이트합니다. Git 설치는 확장 폴더 안에서 `git pull --ff-only`로 업데이트합니다.
 2. **ComfyUI 서버를 재시작**합니다. 평소 쓰는 ComfyUI 주소에 접속한 뒤 **Ctrl+Shift+R**로 강력 새로고침합니다. macOS는 **Cmd+Shift+R**입니다.
-3. ComfyUI **오른쪽 아래 `RS Workspace`**를 누릅니다. 확장 명령 메뉴가 있는 환경에서는 **Edit → RS Model Workspace (Experimental)**로도 열 수 있습니다.
+3. 캔버스 빈 곳을 우클릭하고 **RS 모델 작업 공간 (시험판)**을 선택합니다. 확장 명령을 지원하는 환경에서는 **편집** 메뉴에서도 열 수 있습니다.
 4. 왼쪽에서 설치된 모델을 선택합니다. 모델에 맞는 로더·시작 설정·기능 경로가 연결됩니다. 캐릭터 프롬프트와 배치를 정하고 위쪽 **생성**을 누릅니다.
 5. **노드 그래프**를 누르면 실제 연결된 워크플로로 돌아갑니다. 일반 워크플로에서 앱을 열면 별도 탭을 만들므로 기존 작업도 남습니다.
 
@@ -36,7 +38,7 @@ RS Workspace의 메뉴와 마스크 편집 도구, 상태 메시지는 ComfyUI �
 
 **프롬프트 자동완성:** 소규모 오프라인 기본 태그·로컬 와일드카드 후보를 제공합니다. Custom Scripts AutoCompleter·Autocomplete-Plus·Autocomplete++가 활성화돼 있으면 기존 노드 입력창을 앱에서도 재사용해 그쪽 기능을 우선합니다. [사용법](docs/app-workspace.ko.md#프롬프트-자동완성).
 
-**버튼이 안 보이면:** 설치 버전 → 서버 재시작 → 브라우저 강력 새로고침 → ComfyUI 확장 설정의 활성화 여부를 확인하세요. 같은 확장은 한 곳에만 설치합니다. [자세한 해결 방법](docs/app-workspace.ko.md#11-막혔을-때).
+**메뉴 항목이 보이지 않나요?** 설치 버전 → 서버 재시작 → 브라우저 강력 새로고침 → ComfyUI 확장 설정의 활성화 여부를 확인하세요. 같은 확장은 한 곳에만 설치합니다. [자세한 해결 방법](docs/app-workspace.ko.md#11-막혔을-때).
 
 ## 주요 기능
 

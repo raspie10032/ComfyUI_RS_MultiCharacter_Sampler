@@ -4,6 +4,8 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.1 Hangeul](docs/release-1.2.1.md)** moves RS Workspace to the canvas context menu. Right-click an empty area of the canvas to open it. The bottom-right controls stay clear.
+
 **[1.2.0 Hangeul](docs/release-1.2.0.md)** adds [RS Universal Compression Streaming](docs/compression.md). Pack supported models into `.comp.safetensors` copies and stream them through the RS loader. Start with the [Krea 2 INT8 example](examples/compression/krea2-int8-2048.json).
 
 **[1.1.33 Hangeul](docs/release-1.1.33.md)** keeps Anima Model Boost active with compatible built-in Kitchen INT8 and SOL selectors. Try the 13 paired workflows, including two opt-in regional settings.
@@ -24,9 +26,9 @@ For the five-character workflow, use a ComfyUI build with native Anima LLLite su
 
 **Included with 1.1.0 and later. No separate app installation is needed.**
 
-1. Install or update **RS MultiCharacter Sampler** in ComfyUI-Manager. Check that the installed package is **1.1.18 or later** for the translated controls. Git users can run `git pull --ff-only` inside this extension's folder.
+1. For the canvas context menu, install or update **RS MultiCharacter Sampler** to **1.2.1 or later** in ComfyUI-Manager. Git users can run `git pull --ff-only` inside this extension's folder.
 2. **Restart the ComfyUI server**, then reopen its usual browser page and press **Ctrl+Shift+R** (macOS: **Cmd+Shift+R**).
-3. Click **RS Workspace** at the **bottom right** of ComfyUI. You can also use **Edit → RS Model Workspace (Experimental)** where the frontend exposes extension commands.
+3. Right-click an empty area of the canvas and choose **RS Model Workspace (Experimental)**. You can also find it under **Edit** on frontends that show extension commands.
 4. Choose an installed model on the left. The app selects that model's loaders, starting settings and supported feature routes. Enter character prompts, adjust placement, then click **Generate**.
 5. Click **Node graph** to return to the editable workflow. Opening the app from an ordinary workflow creates a separate tab and keeps your existing work.
 
@@ -34,7 +36,7 @@ RS Workspace follows the ComfyUI language setting. Menus, mask tools and workspa
 
 **Prompt autocomplete:** a lightweight offline fallback is included. Enabled Custom Scripts AutoCompleter, Autocomplete-Plus and Autocomplete++ take priority in the original node textareas, including the app. See [autocomplete details](docs/app-workspace.md#prompt-autocomplete).
 
-**No button?** Check the installed version, restart the server as well as refreshing the browser, and confirm the extension is enabled in ComfyUI's extension settings. Keep a single installation. If a reverse proxy is used, load ComfyUI through its normal working URL. [Troubleshooting](docs/app-workspace.md#opening-and-troubleshooting).
+**Missing menu item?** Check the installed version, restart the server as well as refreshing the browser, and confirm the extension is enabled in ComfyUI's extension settings. Keep a single installation. If a reverse proxy is used, load ComfyUI through its normal working URL. [Troubleshooting](docs/app-workspace.md#opening-and-troubleshooting).
 
 ## What you can do
 

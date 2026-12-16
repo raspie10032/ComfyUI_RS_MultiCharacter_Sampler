@@ -208,6 +208,27 @@ w.select(moss);w.select(anima);
 assert.equal(widget(w.sample(),'extension_settings').value.selected.length,3,'model switches retain JSON widget contents');
 const workspacePanel = fs.readFileSync('web/app_workspace.js','utf8')
   .replace(/^import .*$/gm,'').replaceAll('import.meta.url', "'https://example.test/workspace.js'");
+// Keep the canvas controls accessible even when the minimap is open.
+{
+  let extension, locale = 'ko';
+  const body = [];
+  vm.runInNewContext(workspacePanel, {
+    app:{registerExtension(ext){extension=ext;}, extensionManager:{setting:{get:()=>locale}}},
+    api:{addEventListener(){}}, URL, workspaceText:context.workspaceText,
+    document:{createElement:()=>({}), head:{append(){}}, body:{append:node=>body.push(node)}},
+  });
+  extension.setup();
+  assert.equal(body.length,0,'Workspace must not mount a floating launcher');
+  const command = extension.commands.find(c=>c.id==='rs-model-workspace');
+  assert.ok(extension.menuCommands.some(m=>m.path[0]==='Edit' && m.commands.includes(command.id)));
+  for (locale of ['ko','en','ja','zh','zh-TW']) {
+    const items = extension.getCanvasMenuItems();
+    assert.equal(items.length,1);
+    assert.equal(items[0].content,context.workspaceText('menuTitle',{},locale));
+    assert.equal(items[0].content,command.label());
+    assert.equal(items[0].callback,command.function);
+  }
+}
 const panelContext = {app:{registerExtension(){}}, widget, workspaceText:context.workspaceText};
 vm.runInNewContext(workspacePanel + `
   section = (title, panel) => panel;

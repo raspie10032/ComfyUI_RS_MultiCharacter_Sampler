@@ -461,13 +461,15 @@ async function openWorkspace() {
     button(t('nodeGraph'),header,() => {restoreDOM();overlay.remove();overlay=null;});
     el('div',null,overlay,'rs-app-content'); el('p',t('welcome'),overlay,'rs-app-status'); render();
 }
+const launchWorkspace = () => openWorkspace().catch(report);
 app.registerExtension({name:'RS.MultiCharacter.Workspace',
-    commands:[{id:'rs-model-workspace',label:() => t('menuTitle'),function:() => openWorkspace().catch(report)}],
+    commands:[{id:'rs-model-workspace',label:() => t('menuTitle'),function:launchWorkspace}],
     menuCommands:[{path:['Edit'],commands:['rs-model-workspace']}],
+    getCanvasMenuItems() {
+        return [{content: t('menuTitle'), callback: launchWorkspace}];
+    },
     setup() {
         const link = el('link'); link.rel='stylesheet';link.href=new URL('./app_workspace.css',import.meta.url).href;document.head.append(link);
-        // Persistent entry point even when the frontend's menu placement changes.
-        const launch=button('RS Workspace',document.body,openWorkspace); launch.className='rs-app-launch';
         api.addEventListener('progress', event => {if(busy && overlay) report(t('progress', {value: event.detail.value, max: event.detail.max}));});
         api.addEventListener('executed', event => {
             if (event.detail.prompt_id !== activePrompt || !runningWorkspace) return;
