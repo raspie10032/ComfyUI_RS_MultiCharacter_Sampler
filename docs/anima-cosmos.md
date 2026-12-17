@@ -61,7 +61,9 @@ The example's two empty prompts often produce identical BF16 conditioning.
 For an eligible two-row CFG batch, RS compares
 both frames, the text, the timestep embedding and the AdaLN offset byte for
 byte. The first call checks each block against the original two-row result.
-A failed check keeps that block on the original path for this layout.
+If the single-row check fails, Boost can test its bundled kernels with both
+rows. A bitwise match lets that block keep Boost on later calls while still
+computing both conditions. If both checks fail, it keeps the original path.
 If the optional first check runs out of GPU memory, RS keeps the original
 result and skips further checks for that block and layout during the sample.
 Both frames always remain in the attention sequence. Different conditioning,
@@ -82,6 +84,11 @@ The same check runs on NVIDIA CUDA with `RS_BOOST_TORCH_ONLY=1` when the
 Cosmos node is connected before Boost. This option disables bundled RS kernels.
 To compare results, use the same GPU and attention backend for both runs.
 
+With supported low-VRAM LoRAs, Boost can reuse text K/V across steps
+while the text, LoRA settings and resident weights stay the same. INT8 Fast
+Stochastic allows this reuse even though CFG sharing stays off. Dynamic
+LoRA patches skip both. See the [measurements](release-1.2.7.md).
+
 ## Reading the console
 
 Look for `[RS Anima Boost]` in the ComfyUI console at INFO level. Each
@@ -99,6 +106,10 @@ projections. Zero hits can coexist with successful CFG sharing.
 
 | Message | Meaning |
 | --- | --- |
+| `verification failed` | The single-row CFG check failed for this many blocks. They can still pass the separate two-row check. |
+| `two-row Boost` | Calls that kept both conditions after verification, followed by the number of successful two-row checks. |
+| `LoRA_KV` | Hits on LoRA-patched text projections, included in total KV hits. The reserved amount is the cache budget. |
+| `LoRA cache bypassed` | Reuse was skipped for a LoRA projection and no LoRA hits were recorded. |
 | `int8_native_layers` / `int8_fast_layers` | Number of recognized INT8 projections inside the blocks for ComfyUI or INT8 Fast. BF16 describes the activations. Kitchen INT8 attention also works with BF16 weights. |
 | `batch=paired` / `batch=split` | The two conditions ran together / in separate model calls. |
 | `conditioning differs` | The conditioning tensors differed, even if the prompt strings looked identical. |
@@ -155,6 +166,12 @@ LoRA 모드 `None`을 쓰고 일반 LoRA 로더를 연결하세요. 이 설정�
 가중치 상태를 확인할 수 없거나 검증 후 상태가 바뀌면 해당 블록은 원래 계산을
 사용합니다. 사용자 지정 가중치 함수가 있으면 공유하지 않습니다.
 
+CFG 공유가 검증에 실패한 블록은 두 조건을 모두 계산한 Boost 결과를 원본과 다시
+대조합니다. 비트 단위로 일치하면 다음 호출부터 두 조건을 계산하면서 가속을 유지합니다.
+지원하는 저메모리 LoRA의 텍스트와 가중치 상태가 유지되면 텍스트 K/V를 재사용합니다.
+INT8 Fast의 Stochastic 모드에서도 재사용할 수 있습니다. Dynamic 모드에서는
+두 기능을 모두 건너뜁니다. [측정 결과](release-1.2.7.md)를 참고하세요.
+
 ## 콘솔에서 가속 여부 확인하기
 
 Anima Boost를 거친 샘플링이 끝나면 ComfyUI 콘솔에 `[RS Anima Boost]`로
@@ -163,6 +180,11 @@ Anima Boost를 거친 샘플링이 끝나면 ComfyUI 콘솔에 `[RS Anima Boost]
 검증하고 나머지 532회에서 계산을 공유했다는 뜻입니다. 커널 호출 수에는
 검증도 포함됩니다. 텍스트 KV 캐시 적중이 0회여도 CFG 공유는 가능합니다.
 
+- `verification failed`는 한 행으로 계산하는 검증에 실패한 블록 수입니다.
+  `two-row Boost`는 두 조건을 모두 계산하면서 가속한 횟수와 해당 검증을 통과한 수입니다.
+- `LoRA_KV`는 전체 KV 적중 중 LoRA가 적용된 텍스트 투영의 적중 횟수입니다.
+  재사용을 건너뛰고 LoRA 적중이 없으면 `LoRA cache bypassed`가 표시됩니다.
+  `reserved`는 캐시 예산입니다.
 - `BF16`은 연산에 쓰는 활성값의 형식입니다. `int8_native_layers`와
   `int8_fast_layers`는 각각 ComfyUI 기본 로더와 INT8 Fast로 읽은 블록 안에서
   확인한 INT8 레이어 수입니다. BF16 가중치로도 Kitchen INT8 어텐션을 쓸 수 있습니다.

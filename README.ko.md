@@ -4,6 +4,8 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.7 한글](docs/release-1.2.7.md)**에서는 Anima Cosmos가 CFG 공유 검증에 실패해도 두 조건을 함께 계산한 결과가 원본과 비트 단위로 일치하면 Boost를 유지합니다. INT8 Fast Stochastic 등 지원하는 LoRA 환경에서 텍스트 K/V도 다시 사용할 수 있습니다.
+
 **[1.2.6 한글](docs/release-1.2.6.md)**에서는 Comfy Kitchen INT8 어텐션을 켠 상태에서도 Anima Cosmos의 두 CFG 입력이 같으면 중복 계산을 줄일 수 있습니다. BF16 모델과 지원 대상 INT8 모델에 적용됩니다. Turbo는 CFG 1에서 이미 한쪽만 계산합니다.
 
 **[1.2.5 한글](docs/release-1.2.5.md)**부터 샘플링이 끝나면 ComfyUI 콘솔의 `[RS Anima Boost]` 한 줄에서 실제로 사용한 가속 기능과 Cosmos가 CFG 계산을 공유하지 못한 이유를 확인할 수 있습니다.

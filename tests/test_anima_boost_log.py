@@ -96,6 +96,24 @@ class BoostLogTests(unittest.TestCase):
         self.attention.REGISTERED_ATTENTION_FUNCTIONS['sage'] = self.core.optimized_attention
         self.assertEqual(diag.attention_label(self.core, self.attention), 'sage')
 
+    def test_two_row_verification_is_separate_from_cfg_sharing_and_kv_hits(self):
+        report = diag.SampleLog(self.options)
+        report.forward({'cond_or_uncond': [1, 0]})
+        report.blocks = 560
+        audit = report.observe(None)
+        audit.update(cosmos_cfg_shared=114, cosmos_cfg_verified=6, cosmos_cfg_rejected=22,
+                     cosmos_cfg_paired=418, cosmos_cfg_paired_verified=22,
+                     text_kv_hits=1108, text_kv_lora_hits=1108)
+        summary = report.summary()
+        self.assertIn('CFG 114/560 shared, 6 verified (verification failed=22)', summary)
+        self.assertIn('two-row Boost=418 calls, 22 verified', summary)
+        self.assertIn('KV=1108 hits', summary)
+        self.assertIn('LoRA_KV=1108', summary)
+        report.observe(audit)
+        audit['text_kv_lora_skips'] = 1
+        self.assertNotIn('two-row Boost', report.summary())
+        self.assertIn('LoRA cache bypassed', report.summary())
+
     def test_single_condition_and_no_cosmos_do_not_report_a_failed_check(self):
         for options, reason in ((self.options, 'one condition only'), ({}, 'no Cosmos')):
             report = diag.SampleLog(options)

@@ -4,6 +4,8 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.7 Hangeul](docs/release-1.2.7.md)** lets Anima Cosmos keep Boost on both CFG rows after a separate bitwise check if sharing fails. It also restores text K/V reuse for supported LoRAs, including INT8 Fast Stochastic.
+
 **[1.2.6 Hangeul](docs/release-1.2.6.md)** lets Anima Cosmos share work when both CFG inputs match with Comfy Kitchen INT8 attention enabled. This works with BF16 weights and supported INT8 models. Turbo at CFG 1 already runs one branch.
 
 With **[1.2.5 Hangeul](docs/release-1.2.5.md)**, look for `[RS Anima Boost]` in the ComfyUI console after sampling. One line shows which optimizations ran and why Cosmos may have skipped CFG sharing.

@@ -64,6 +64,63 @@ class CompactTextKVTests(unittest.TestCase):
             self.assertIsNotNone(second)
             self.assertIsNot(first, second)
 
+    def test_lora_cache_requires_cosmos_and_a_stable_page(self):
+        cache = text_kv.TextKV({}, self.size, 1)
+        layer = Linear()
+        layer.weight_lowvram_function = object()
+        layer._v_signature, layer._v = b'a', object()
+        project = Mock(wraps=call)
+        vbar = Mock()
+        self.ops.comfy_aimdo = SimpleNamespace(model_vbar=vbar)
+        vbar.vbar_fault.return_value = b'a'
+        with patch.object(text_kv, '_lora_state', return_value=('resident',)) as state:
+            entry = cache.select(self.caption, {})
+            entry.project(layer, self.x, project, self.ops)
+            state.assert_not_called()
+            self.assertFalse(entry.outputs)
+            self.assertEqual(entry.audit['text_kv_lora_skips'], 1)
+
+            cache = text_kv.TextKV({}, self.size, 1)
+            cache.cosmos_cfg = object()
+            entry = cache.select(self.caption, {})
+            for _ in range(2):
+                entry.project(layer, self.x, project, self.ops)
+            self.assertEqual(project.call_count, 2)
+            vbar.vbar_unpin.assert_called_once_with(layer._v)
+            self.assertEqual(entry.audit['text_kv_lora_hits'], 1)
+            # The layer still advertises the old signature until the next cast.
+            vbar.vbar_fault.return_value = b'b'
+            state.side_effect = [('resident',), ('reloaded',)]
+            entry.project(layer, self.x, project, self.ops)
+            self.assertNotIn(layer, entry.outputs)
+            self.assertEqual(project.call_count, 3)
+            self.assertEqual(vbar.vbar_unpin.call_count, 2)
+            self.assertEqual(entry.audit['text_kv_hits'], 1)
+
+    def test_prefetch_uses_existing_pin_and_adapter_changes_are_misses(self):
+        entry = text_kv._TextEntry(self.x.view(torch.int16), {}, allow_lora=True)
+        layer = Linear()
+        layer.weight_lowvram_function = object()
+        layer._prefetch = {'resident': True, 'signature': b'abc'}
+        self.ops.comfy_aimdo = Mock()
+        project = Mock(wraps=call)
+        with patch.object(text_kv, '_lora_state') as state:
+            for state.return_value in (1, 1, 2, None):
+                entry.project(layer, self.x, project, self.ops)
+        self.assertEqual(project.call_count, 3)
+        self.assertNotIn(layer, entry.outputs)
+        self.assertEqual(entry.audit['text_kv_hits'], 1)
+        self.ops.comfy_aimdo.model_vbar.vbar_fault.assert_not_called()
+
+    def test_no_pin_on_failed_fault_and_no_reuse_without_vbar(self):
+        layer = SimpleNamespace(_v=object(), _v_signature=b'a')
+        self.assertFalse(text_kv._still_resident(layer, self.ops))
+        vbar = Mock()
+        self.ops.comfy_aimdo = SimpleNamespace(model_vbar=vbar)
+        vbar.vbar_fault.return_value = None
+        self.assertFalse(text_kv._still_resident(layer, self.ops))
+        vbar.vbar_unpin.assert_not_called()
+
     def test_budget_and_free_memory_boundaries(self):
         compact, dense = self.size, 5 * self.x.nbytes
         for budget, free, expected in ((compact - 1, 4 * dense, 0), (dense, 4 * compact - 1, 0),

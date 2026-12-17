@@ -97,7 +97,7 @@ def _mark_diffusion_call(executor, *args, **kwargs):
                 original(kernel, tokens)
             kwargs['transformer_options'][COUNT_BLACKWELL] = count
     if isinstance(options.get(TEXT_KV_KEY), TextKV):
-        kwargs['transformer_options'][_TEXT_FRAME] = []
+        kwargs['transformer_options'][_TEXT_FRAME] = {}
     return executor(*args, **kwargs)
 
 
@@ -140,14 +140,27 @@ def _text_kv(module, context, options, core, *, allow_uncached=False):
             getattr(op, '__module__', None) == __package__ + '.engine'
             and getattr(op, '__qualname__', None) == 'AnimaRouting.forward.<locals>.cross')):
         return None
-    if not frame or frame[0] is not context:
-        cache = options[TEXT_KV_KEY]
-        frame[:] = [context, cache.select(context, options) if cache.budget else None]
-    if frame[1] is None and allow_uncached:
-        frame[1] = UncachedText()
-    if not allow_uncached and isinstance(frame[1], UncachedText):
+    # Mixed CFG blocks alternate between the same one- and two-row views.
+    # Compare each caption once per forward, even when the blocks interleave.
+    if not isinstance(context, torch.Tensor) or context.ndim != 3:
         return None
-    return frame[1]
+    batch = context.shape[0]
+    if batch not in frame or frame[batch][0] is not context:
+        cache = options[TEXT_KV_KEY]
+        # An empty 512-token caption otherwise keeps 112 MiB of projections
+        # per row alive alongside the resident LoRA weights.
+        compact = ((cache.cosmos_cfg is not None or cache.text_only)
+                   and any(getattr(projection, 'weight_lowvram_function', None) is not None
+                           for projection in (module.k_proj, module.v_proj)))
+        entry = cache.select(context, options, compact=compact) if cache.budget else None
+        frame[batch] = (context, entry)
+    entry = frame[batch][1]
+    if entry is None and allow_uncached:
+        entry = UncachedText()
+        frame[batch] = (context, entry)
+    if not allow_uncached and isinstance(entry, UncachedText):
+        return None
+    return entry
 
 
 def _boosted_block(block, original, norm_types, core, token_compatible, blackwell, ada=None, *, bundled=True, ada_text=None):

@@ -159,6 +159,29 @@ class ConvRotTests(unittest.TestCase):
         layer.weight_lowvram_function = self.native_patch
         self.assertIsNotNone(cfg._lora_state([layer]))
 
+    def test_fast_stochastic_is_text_only_and_requires_matching_baked_mode(self):
+        layer = self.fast.Linear()
+        layer.weight_lowvram_function = self.fast_patch
+        self.fast_patch.module = layer
+        self.fast.lora_mode = self.fast_patch.lora_mode = 'Stochastic'
+        layer.comfy_cast_weights, layer._v, layer.bias = True, object(), None
+        layer._is_quantized = layer._is_per_row = layer._use_convrot = True
+        layer.weight_scale = torch.ones(2, 1)
+        layer.weight = layer._v_weight = torch.ones(2, 256, dtype=torch.int8)
+        layer._v_signature = b'a'
+        self.assertIsNone(cfg._lora_state([layer]))
+        initial = text._projection_state(layer)
+        self.assertIsNotNone(initial)
+        for obj, key, value in ((self.fast_patch, 'lora_mode', 'None'), (self.fast, 'dynamic_lora', True),
+                                (layer, 'lora_patches', [object()]), (layer, '_v_signature', None),
+                                (layer, '_combined_linear', object()), (layer, 'forward', Mock())):
+            with self.subTest(key=key), patch.object(obj, key, value, create=True):
+                self.assertIsNone(text._projection_state(layer))
+        self.fast.lora_mode = self.fast_patch.lora_mode = 'None'
+        self.assertNotEqual(initial, text._projection_state(layer))
+        self.fast.lora_mode = self.fast_patch.lora_mode = 'Dynamic'
+        self.assertIsNone(text._projection_state(layer))
+
     def test_native_requires_recognized_quantization_and_stable_resident_data(self):
         cls = type('Linear', (torch.nn.Module, self.ops.MixedPrecisionOp), {
             '__module__': 'comfy.ops', '__qualname__': 'mixed_precision_ops.<locals>.MixedPrecisionOps.Linear'})
@@ -224,6 +247,11 @@ class CosmosBudgetTests(unittest.TestCase):
                 self.assertIsInstance(cache.cosmos_cfg, cfg.CosmosCFG)
                 self.assertEqual(cache.budget, max(0, free - 1756) * mib)
                 inner.memory_required.assert_called_with((2, 16, 2, 200, 159))
+            with patch.object(cfg, 'stock_cosmos', side_effect=[False, True]) as gate:
+                cache = run(1757)
+                self.assertIsNone(cache.cosmos_cfg)
+                self.assertTrue(cache.text_only)
+                gate.assert_called_with(net, options, text_only=True)
             stock.return_value = False
             self.assertIsNone(run(1500))
             self.assertIsNone(run(1500, short=True).cosmos_cfg)
@@ -310,6 +338,56 @@ class CosmosCFGTests(unittest.TestCase):
             self.assertIs(self.apply(), self.native.return_value)
         self.compute.assert_called_once()
         self.assertEqual(self.native.call_count, 2)
+        self.assertEqual(self.audit, {'cosmos_cfg_rejected': 1})
+
+    @staticmethod
+    def mismatch_single(x, caption):
+        result = x.clone()
+        if x.shape[0] == 1:
+            result.view(torch.int16)[0, 0, 0, 0, 0] ^= 1
+        return result
+
+    def test_single_row_mismatch_keeps_verified_two_row_boost(self):
+        self.compute.side_effect = self.mismatch_single
+        self.assertIs(self.apply(bundled=True), self.native.return_value)
+        # A preceding shared block can hand off a zero-stride batch.
+        self.x = self.x[:1].expand_as(self.x)
+        self.assertTrue(torch.equal(self.apply(bundled=True), self.x))
+        self.assertTrue(self.compute.call_args.args[0].is_contiguous())
+        self.x = self.x.clone()
+        self.x[1, 0] += 1
+        self.assertTrue(torch.equal(self.apply(bundled=True), self.x))
+        self.assertEqual([args[0].shape[0] for args, _ in self.compute.call_args_list], [1, 2, 2, 2])
+        self.native.assert_called_once()
+        self.assertEqual(self.audit, {'cosmos_cfg_rejected': 1, 'cosmos_cfg_paired_verified': 1,
+                                      'cosmos_cfg_paired': 2})
+
+    def test_two_row_mismatch_or_oom_keeps_native(self):
+        for block, failure in enumerate((self.x + 1, torch.OutOfMemoryError('paired probe'))):
+            self.compute.side_effect = [self.x[:1] + 1, failure]
+            for _ in range(2):
+                self.assertIs(self.apply(block, bundled=True), self.native.return_value)
+        self.assertEqual(self.compute.call_count, 4)
+        self.assertEqual(self.audit, {'cosmos_cfg_rejected': 1, 'cosmos_cfg_probe_oom': 1})
+
+    def test_two_row_boost_stops_if_page_changes_during_use(self):
+        self.cache.dynamic[0] = (object(),)
+        self.compute.side_effect = self.mismatch_single
+        with patch.object(cfg, '_lora_state', return_value=1) as state:
+            self.assertIs(self.apply(bundled=True), self.native.return_value)
+            state.side_effect = [1, 2]
+            for _ in range(2):
+                self.assertIs(self.apply(bundled=True), self.native.return_value)
+        self.assertEqual(self.compute.call_count, 3)
+        self.assertEqual(self.audit, {'cosmos_cfg_rejected': 1, 'cosmos_cfg_paired_verified': 1,
+                                      'cosmos_cfg_lora_changed': 1})
+
+    def test_no_two_row_probe_if_single_row_trial_changed_lora(self):
+        self.cache.dynamic[0] = (object(),)
+        self.compute.side_effect = self.mismatch_single
+        with patch.object(cfg, '_lora_state', side_effect=[1, 2]):
+            self.assertIs(self.apply(bundled=True), self.native.return_value)
+        self.compute.assert_called_once()
         self.assertEqual(self.audit, {'cosmos_cfg_rejected': 1})
 
     def test_dynamic_lora_requires_stable_residency_and_patch_strength(self):

@@ -27,21 +27,24 @@ def _native_convrot(weight):
             and isinstance(getattr(params, 'convrot_groupsize', None), int) and params.convrot_groupsize > 0)
 
 
-def _convrot_lora(layer, patch, ops):
+def _convrot_lora(layer, patch, ops, *, text_only=False):
     # Only the original projection may interpret or repack quantized weights.
     # The same checkpoint can contain ordinary BF16 projections as well.
     cls = type(layer)
     fast = int8_fast_ops(cls)
     if fast is not None and cls is getattr(fast, 'Linear', None):
-        if (getattr(fast, 'lora_mode', None) != 'None' or getattr(fast, 'dynamic_lora', True)
-                or getattr(layer, 'lora_patches', None)):
+        # INT8 Fast bakes stochastic rounding into the resident weight. Only
+        # reuse its text projection, never probe it with a different CFG batch.
+        mode = getattr(fast, 'lora_mode', None)
+        if (not (mode == 'None' or (text_only and mode == 'Stochastic'))
+                or getattr(fast, 'dynamic_lora', True) or getattr(layer, 'lora_patches', None)):
             return False
         if not hasattr(layer, '_is_quantized'):
             return False
         if not layer._is_quantized:
             return _dynamic_lora(layer)
         return (type(patch) is getattr(sys.modules.get(cls.__module__), 'INT8LowVramPatch', None)
-                and getattr(patch, 'module', None) is layer and getattr(patch, 'lora_mode', None) == 'None'
+                and getattr(patch, 'module', None) is layer and getattr(patch, 'lora_mode', None) == mode
                 and getattr(layer, '_is_per_row', False) and getattr(layer, '_use_convrot', False)
                 and getattr(layer, 'comfy_cast_weights', False) and getattr(layer, '_v', None) is not None
                 and not getattr(layer, 'bias_lowvram_function', None) and layer.bias is None
@@ -69,7 +72,7 @@ def _convrot_lora(layer, patch, ops):
             and layer.weight.device.type == 'cpu' and layer.weight.dtype == torch.bfloat16)
 
 
-def _stock_lora(layer):
+def _stock_lora(layer, *, text_only=False):
     # A stock LoRA modifies the weight for both rows alike. The projection
     # still runs through ComfyUI with the live weight, including on the probe.
     try:
@@ -83,7 +86,7 @@ def _stock_lora(layer):
     if type(layer) in (ops.disable_weight_init.Linear, ops.manual_cast.Linear):
         if not _dynamic_lora(layer):
             return False
-    elif not _convrot_lora(layer, patch, ops):
+    elif not _convrot_lora(layer, patch, ops, text_only=text_only):
         return False
     if getattr(patch, 'convert_func', None) is not None or getattr(patch, 'set_func', None) is not None:
         return False
@@ -96,7 +99,7 @@ def _stock_lora(layer):
         and entry[3] is None and entry[4] is None for entry in entries)
 
 
-def _lora_state(layers):
+def _lora_state(layers, *, text_only=False):
     """Track resident weights by their ComfyUI signatures without holding tensors."""
     state = []
     for layer in layers:
@@ -107,7 +110,7 @@ def _lora_state(layers):
         # patch. Never call that linear a second time on the same prefetch.
         dtype = torch.int8 if getattr(layer, '_is_quantized', False) else torch.bfloat16
         if (signature is None or not isinstance(weight, torch.Tensor) or weight.dtype != dtype
-                or not _stock_lora(layer) or getattr(layer, 'weight_function', None)
+                or not _stock_lora(layer, text_only=text_only) or getattr(layer, 'weight_function', None)
                 or getattr(layer, 'bias_function', None)
                 or (prefetch is not None and (not isinstance(prefetch, dict) or not prefetch.get('resident')
                                               or prefetch.get('signature') is None))):
@@ -122,7 +125,7 @@ def _lora_state(layers):
         entries = tuple((a, id(adapter), b) for a, adapter, b, _, _ in patch.patches[patch.key])
         quant = None
         if weight.dtype == torch.int8:
-            quant = (id(layer.weight_scale), getattr(layer, '_convrot_groupsize', None))
+            quant = (id(layer.weight_scale), getattr(layer, '_convrot_groupsize', None), patch.lora_mode)
         elif getattr(layer, 'quant_format', None) == 'int8_tensorwise':
             if type(weight) is not type(layer.weight) or not _native_convrot(weight):
                 return None
@@ -131,7 +134,7 @@ def _lora_state(layers):
     return tuple(state)
 
 
-def stock_cosmos(net, options):
+def stock_cosmos(net, options, *, text_only=False):
     """Called under sample_text_kv's hook and sampler guards, once per sample."""
     wrappers = options.get('wrappers', {}).get('diffusion_model', {})
     if (net is None or not hasattr(net, 'blocks')
@@ -167,7 +170,7 @@ def stock_cosmos(net, options):
                     or getattr(layer, 'bias_function', None) or getattr(layer, 'bias_lowvram_function', None)):
                 return cfg_skip(options, 'custom layer or weight function')
             if (getattr(layer, 'lora_patches', None)
-                    or (getattr(layer, 'weight_lowvram_function', None) is not None and not _stock_lora(layer))):
+                    or (getattr(layer, 'weight_lowvram_function', None) is not None and not _stock_lora(layer, text_only=text_only))):
                 return cfg_skip(options, 'unsupported dynamic weight patch')
     return True
 
@@ -239,13 +242,15 @@ class CosmosCFG:
         checked = self.verified.get(key)
         if checked is False:
             return native()
-        if x.stride(0) and not torch.equal(x[0].view(torch.int16), x[1].view(torch.int16)):
+        if checked != 'paired' and x.stride(0) and not torch.equal(x[0].view(torch.int16), x[1].view(torch.int16)):
             cfg_skip(options, 'image rows differ')
             return compute(x, context)
 
         # Both frames stay together. On the first call return the unmodified
         # block even if the trial passed. No reference activations are cached.
         def trial(padded):
+            if checked == 'paired':
+                return compute(x.contiguous(), context)
             if padded:
                 return compute(x[:1], caption, padded=True).expand_as(x)
             return compute(x[:1], caption).expand_as(x)
@@ -261,6 +266,7 @@ class CosmosCFG:
                 if state is None:
                     self._count('cosmos_cfg_lora_unavailable')
                     return expected
+            paired = False
             try:
                 result = trial(padded)
                 matches = torch.equal(result.view(torch.int16), expected.view(torch.int16))
@@ -273,6 +279,12 @@ class CosmosCFG:
                         padded = True
                         self.padded.add(layout)
                         self._count('cosmos_cfg_padded')
+                # A different GEMM batch can change the last bit. Verify the
+                # regular two-row Boost separately before using it again.
+                if not matches and bundled and (not layers or state == _lora_state(layers)):
+                    del result
+                    result = compute(x.contiguous(), context)
+                    paired = matches = torch.equal(result.view(torch.int16), expected.view(torch.int16))
             except torch.OutOfMemoryError:
                 # Only the probe needs both outputs at once. Keep the completed
                 # native result and skip further probes for this block/layout.
@@ -285,8 +297,12 @@ class CosmosCFG:
                     self.lora_states[key] = state
                 else:
                     cfg_skip(options, 'LoRA changed during probe')
-            self.verified[key] = "padded" if matches and padded else matches
-            self._count('cosmos_cfg_verified' if matches else 'cosmos_cfg_rejected')
+            if paired and matches:
+                self.verified[key] = 'paired'
+                self._count('cosmos_cfg_paired_verified')
+            else:
+                self.verified[key] = "padded" if matches and padded else matches
+            self._count('cosmos_cfg_verified' if matches and not paired else 'cosmos_cfg_rejected')
             return expected
         if layers:
             # A page can be evicted between steps without updating the layer's
@@ -301,6 +317,9 @@ class CosmosCFG:
                 return native()
         else:
             result = trial(padded)
+        if checked == 'paired':
+            self._count('cosmos_cfg_paired')
+            return result
         self._count('cosmos_cfg_shared')
         # Only the guarded block stack sees a read-only expanded view. Restore
         # the original batch layout before the output head or any native block.

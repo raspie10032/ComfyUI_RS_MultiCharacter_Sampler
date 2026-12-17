@@ -74,6 +74,10 @@ class SampleLog:
             if k['ada_flash_check']:
                 counts += f" (+{k['ada_flash_check']} check)"
         counts += f" KV={delta('text_kv_hits')} hits ({self.reserved / 2**20:.1f} MiB reserved)"
+        if delta('text_kv_lora_hits'):
+            counts += f" LoRA_KV={delta('text_kv_lora_hits')}"
+        elif delta('text_kv_lora_skips'):
+            counts += " (LoRA cache bypassed)"
         if not self.blocks:
             return 'no Boost blocks reached | ' + counts
         batch = 'split' if self.batches == {'pos', 'neg'} else '+'.join(sorted(self.batches)) or 'unknown'
@@ -96,4 +100,7 @@ class SampleLog:
             reasons.append('verification only' if verified else 'CFG path not reached')
         if reasons:
             cfg += ' (' + ', '.join(reasons) + ')'
+        if delta('cosmos_cfg_paired_verified'):
+            cfg += (f" | two-row Boost={delta('cosmos_cfg_paired')} calls, "
+                    f"{delta('cosmos_cfg_paired_verified')} verified")
         return f'{cfg} | batch={batch} | {counts}'

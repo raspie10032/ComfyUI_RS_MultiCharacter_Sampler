@@ -6,6 +6,7 @@ from functools import partial
 import torch
 
 from .anima_boost_log import SAMPLE_LOG, cfg_skip
+from .anima_boost_cfg import _lora_state, int8_fast_ops
 from .token_lora import TokenRegionalLora
 
 
@@ -85,6 +86,8 @@ def sample_text_kv(executor, guider, sigmas, extra_args, callback, noise, *args,
     cache = TextKV(audit, max(0, budget), block_count)
     if share:
         cache.cosmos_cfg = CosmosCFG(audit, last_block=net.blocks[-1], blocks=net.blocks)
+    elif budget > 0:
+        cache.text_only = stock_cosmos(net, options, text_only=True)
     options[TEXT_KV_KEY] = cache
     try:
         return executor(guider, sigmas, extra_args, callback, noise, *args, **kwargs)
@@ -98,6 +101,7 @@ def sample_text_kv(executor, guider, sigmas, extra_args, callback, noise, *args,
 class TextKV:
     def __init__(self, audit, budget, block_count):
         self.cosmos_cfg = None
+        self.text_only = False
         self.block_count = block_count
         self.audit = audit
         self.budget = budget
@@ -163,8 +167,43 @@ class TextKV:
         self.reserved += size
         if self.audit is not None:
             self.audit['text_kv_reserved_bytes'] = self.reserved
-        entry = self.entries[signature] = _TextEntry(bits, self.audit, size, keep, restore)
+        entry = self.entries[signature] = _TextEntry(bits, self.audit, size, keep, restore,
+                                                      allow_lora=self.cosmos_cfg is not None or self.text_only)
         return entry
+
+
+def _projection_state(layer):
+    """Only stock Cosmos LoRAs with a stable, identifiable resident weight."""
+    if (getattr(layer, '_combined_linear', None) is not None or getattr(layer, 'comfy_force_forward', False)
+            or getattr(layer, 'comfy_force_cast_weights', False) or getattr(layer, 'lora_patches', None)
+            or any(name in vars(layer) for name in ('forward', 'cast_weight', '_forward', '_get_weight_scale'))):
+        return None
+    state = _lora_state((layer,), text_only=True)
+    if state is None:
+        return None
+    fast = int8_fast_ops(type(layer))
+    return (state, getattr(layer, '_full_precision_mm', None), getattr(layer, 'layout_type', None),
+            id(getattr(layer, 'input_scale', None)), getattr(fast, 'compute_dtype', None),
+            getattr(fast, 'use_triton', None))
+
+
+def _still_resident(layer, ops):
+    # _v_signature can remain stale until the next cast. A cache hit skips
+    # that cast, so compare against a freshly pinned page, then release it.
+    # A live prefetch already holds the pin checked by _lora_state.
+    if getattr(layer, '_prefetch', None) is not None:
+        return True
+    vbar = getattr(getattr(ops, 'comfy_aimdo', None), 'model_vbar', None)
+    if not all(callable(getattr(vbar, key, None)) for key in ('vbar_fault', 'vbar_unpin')):
+        return False
+    allocation = layer._v
+    signature = vbar.vbar_fault(allocation)
+    if signature is None:
+        return False
+    try:
+        return memoryview(signature).tobytes() == memoryview(layer._v_signature).tobytes()
+    finally:
+        vbar.vbar_unpin(allocation)
 
 
 class UncachedText:
@@ -179,7 +218,8 @@ class UncachedText:
 
 
 class _TextEntry:
-    def __init__(self, bits, audit, size=0, keep=None, restore=None):
+    def __init__(self, bits, audit, size=0, keep=None, restore=None, *, allow_lora=False):
+        self.allow_lora = allow_lora
         self.audit = audit
         self.size, self.keep, self.restore = size, keep, restore
         self.reset(bits)
@@ -241,18 +281,28 @@ class _TextEntry:
             norm_version = None if scale is None else scale._version
         norm_key = (key_norm, norm_version, None if key_norm is None else key_norm.eps)
 
-        if type(layer) not in (ops.disable_weight_init.Linear, ops.manual_cast.Linear):
+        dynamic = getattr(layer, 'weight_lowvram_function', None) is not None
+        adapter_key = None
+        if dynamic:
+            if self.allow_lora:
+                adapter_key = _projection_state(layer)
+            if adapter_key is None:
+                self.outputs.pop(layer, None)
+                self.pending.pop(layer, None)
+                if self.audit is not None:
+                    self.audit['text_kv_lora_skips'] = self.audit.get('text_kv_lora_skips', 0) + 1
+                return compute()
+        elif type(layer) not in (ops.disable_weight_init.Linear, ops.manual_cast.Linear):
             return compute()
         weight = layer.weight
         if (layer.bias is not None or weight is None
                 or (weight.device != x.device and not (weight.device.type == 'cpu' and layer.comfy_cast_weights))
-                or weight.dtype != x.dtype or layer.weight_function or layer.bias_function
-                or getattr(layer, 'weight_lowvram_function', None) or 'forward_comfy_cast_weights' in vars(layer)
+                or (not dynamic and weight.dtype != x.dtype) or layer.weight_function or layer.bias_function
+                or 'forward_comfy_cast_weights' in vars(layer)
                 or layer._forward_hooks or layer._forward_pre_hooks):
             return compute()
 
         binding = vars(layer).get('forward')
-        adapter_key = None
         if binding is not None:
             if not isinstance(binding, partial) or len(binding.args) != 4 or binding.keywords:
                 return compute()
@@ -277,7 +327,7 @@ class _TextEntry:
         if cached is False:
             return compute()
         if (cached is not None and cached[0] is weight and cached[1:4] == (version, adapter_key, norm_key)
-                and cached[4] is scale):
+                and cached[4] is scale and (not dynamic or _still_resident(layer, ops))):
             if live:
                 normalized = self._normalized_keys(key_norm, cached[5])
                 if normalized is None:
@@ -285,6 +335,8 @@ class _TextEntry:
                     return key_norm(self._expand(cached[5]).unflatten(-1, (16, 128)))
             if self.audit is not None:
                 self.audit['text_kv_hits'] = self.audit.get('text_kv_hits', 0) + 1
+                if dynamic:
+                    self.audit['text_kv_lora_hits'] = self.audit.get('text_kv_lora_hits', 0) + 1
                 if key_norm is not None:
                     counter = 'text_k_live_norm_hits' if live else 'text_k_norm_hits'
                     self.audit[counter] = self.audit.get(counter, 0) + 1
@@ -294,6 +346,9 @@ class _TextEntry:
                 return normalized
             return cached[5] if self.keep is None else self._expand(cached[5])
         stored = result = project(layer, x) if live else compute()
+        if dynamic and adapter_key != _projection_state(layer):
+            self.outputs.pop(layer, None)
+            return key_norm(result.unflatten(-1, (16, 128))) if live else result
         if self.keep is not None:
             if (result.dtype != x.dtype or result.device != x.device or result.shape[:2] != x.shape[:2]
                     or result.nbytes != 2 * x.nbytes or not result.is_contiguous()):

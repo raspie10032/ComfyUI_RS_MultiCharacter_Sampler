@@ -4,6 +4,8 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
+**[1.2.7 Hangeul](docs/release-1.2.7.md)** 在 Anima Cosmos 的 CFG 共享检查失败后，如果同时计算两路条件的结果与原始输出逐位一致，仍可继续使用 Boost。支持的 LoRA 配置也可复用文本 K/V，包括 INT8 Fast 的 Stochastic 模式。
+
 **[1.2.6 Hangeul](docs/release-1.2.6.md)** 启用 Comfy Kitchen INT8 注意力后，Anima Cosmos 的两路 CFG 输入完全相同时也能共享计算。此功能适用于 BF16 模型和受支持的 INT8 模型。Turbo 在 CFG 为 1 时本来就只计算一路。
 
 从 **[1.2.5 Hangeul](docs/release-1.2.5.md)** 开始，采样结束后，查看 ComfyUI 控制台中的 `[RS Anima Boost]` 一行，即可了解哪些加速功能实际生效，以及 Cosmos 跳过 CFG 计算共享的原因。
