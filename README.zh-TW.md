@@ -4,6 +4,8 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [詳細文件](docs/README.md) · [更新記錄](CHANGELOG.md) · [釋出版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
+**[1.2.6 Hangeul](docs/release-1.2.6.md)** 啟用 Comfy Kitchen INT8 注意力後，Anima Cosmos 的兩組 CFG 輸入完全相同時也能共用運算。這項功能適用於 BF16 模型和支援的 INT8 模型。Turbo 在 CFG 為 1 時原本就只計算一組。
+
 從 **[1.2.5 Hangeul](docs/release-1.2.5.md)** 開始，取樣結束後，查看 ComfyUI 主控台中的 `[RS Anima Boost]` 這一行，即可瞭解哪些加速功能實際生效，以及 Cosmos 略過 CFG 運算共用的原因。
 
 **[1.2.4 Hangeul](docs/release-1.2.4.md)** 同時使用動態顯示記憶體與標準 LoRA 時，若兩組 CFG 輸入完全相同，Anima Cosmos 即使沒有文字快取也能共用運算。在 RTX 4070 Ti SUPER 上將正負提示詞都留空，為 1278 × 1600 的漫畫上色時，20 步取樣時間從 v1.2.3 的 33.82 秒縮短至 18.80 秒。

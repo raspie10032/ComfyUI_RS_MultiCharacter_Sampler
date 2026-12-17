@@ -6,6 +6,7 @@ versions and downloadable assets, see [GitHub Releases](https://github.com/raspi
 
 | Version | Main change | Details |
 | --- | --- | --- |
+| **1.2.6 Hangeul** | Share matching Anima Cosmos CFG inputs with Comfy Kitchen INT8 attention and support compatible INT8 ConvRot models. | [Loader settings, timings and validation](docs/release-1.2.6.md) |
 | **1.2.5 Hangeul** | Report Anima Boost kernel counts and explain when Cosmos skips CFG sharing in one console line per sampler call. | [Console guide and validation](docs/release-1.2.5.md) |
 | **1.2.4 Hangeul** | Share matching Anima Cosmos CFG inputs with dynamic VRAM and standard LoRAs, even when the text cache cannot fit. | [Coloring timings and validation](docs/release-1.2.4.md) |
 | **1.2.3 Hangeul** | Speed up Anima on NVIDIA Ada with BF16 feed-forward kernels, dynamic VRAM LoRA support and short-prompt attention. | [Turbo timings and validation](docs/release-1.2.3.md) |

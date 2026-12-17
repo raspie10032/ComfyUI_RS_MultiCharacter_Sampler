@@ -17,6 +17,178 @@ boost = importlib.import_module(root.name + '.anima_boost')
 text = importlib.import_module(root.name + '.anima_boost_text')
 
 
+class CosmosAttentionTests(unittest.TestCase):
+    def setUp(self):
+        self.kitchen = SimpleNamespace(container_function=object())
+        self.registry = {'comfy_kitchen_int8': self.kitchen}
+        self.attention = SimpleNamespace(attention_pytorch=object(), attention_comfy_kitchen_int8=self.kitchen,
+                                         _attention_comfy_kitchen_int8_containers=self.kitchen.container_function,
+                                         REGISTERED_ATTENTION_FUNCTIONS=self.registry)
+        op = object()
+        self.core = SimpleNamespace(optimized_attention=self.kitchen, Attention=SimpleNamespace, torch_attention_op=op)
+        self.enterContext(patch.dict(sys.modules, {
+            'comfy.ldm.cosmos': SimpleNamespace(predict2=self.core),
+            'comfy.ldm.modules': SimpleNamespace(attention=self.attention),
+        }))
+        self.block = SimpleNamespace(forward=SimpleNamespace(rs_anima_boost=True), modules=lambda: (),
+                                     self_attn=SimpleNamespace(attn_op=op, comfy_attention=SimpleNamespace(function=None)),
+                                     cross_attn=SimpleNamespace(attn_op=op, comfy_attention=SimpleNamespace(function=None)))
+        self.net = SimpleNamespace(blocks=[self.block])
+        self.options = {'wrappers': {'diffusion_model': {cfg.COSMOS: [object()], boost.BOOST_KEY: [object()]}}}
+        self.report = self.options[boost.SAMPLE_LOG] = boost.SampleLog(self.options)
+
+    def test_registered_kitchen_allows_probe_but_not_module_overrides(self):
+        self.assertTrue(cfg.stock_cosmos(self.net, self.options))
+        self.assertFalse(self.report.reasons)
+        self.block.cross_attn.comfy_attention.function = self.kitchen
+        self.assertFalse(cfg.stock_cosmos(self.net, self.options))
+        self.assertEqual(self.report.reasons, {'custom attention module'})
+
+    def test_registry_entry_and_backend_must_both_match(self):
+        replacement = object()
+        for backend, registered in ((replacement, self.kitchen), (self.kitchen, replacement),
+                                    (replacement, replacement), (self.kitchen, None)):
+            with self.subTest(backend=backend, registered=registered):
+                self.core.optimized_attention = backend
+                self.registry['comfy_kitchen_int8'] = registered
+                self.assertFalse(cfg.stock_cosmos(self.net, self.options))
+        self.assertEqual(self.report.reasons, {'unsupported default attention'})
+
+    def test_replaced_or_missing_kitchen_container_handler_skips_probe(self):
+        self.kitchen.container_function = object()
+        self.assertFalse(cfg.stock_cosmos(self.net, self.options))
+        del self.attention._attention_comfy_kitchen_int8_containers, self.kitchen.container_function
+        self.assertFalse(cfg.stock_cosmos(self.net, self.options))
+        self.assertEqual(self.report.reasons, {'unsupported default attention'})
+
+    def test_missing_kitchen_does_not_enable_unknown_backends_or_disable_pytorch(self):
+        del self.attention.attention_comfy_kitchen_int8, self.attention.REGISTERED_ATTENTION_FUNCTIONS
+        self.core.optimized_attention = None
+        self.assertFalse(cfg.stock_cosmos(self.net, self.options))
+        self.core.optimized_attention = self.attention.attention_pytorch
+        self.assertTrue(cfg.stock_cosmos(self.net, self.options))
+
+
+class ConvRotTests(unittest.TestCase):
+    """Exercise both optional loader layouts without importing a custom node."""
+
+    def setUp(self):
+        class LowVramPatch:
+            pass
+
+        class INT8LowVramPatch:
+            pass
+
+        class LoRAAdapter:
+            pass
+
+        self.name = 'test_loader.int8_quant'
+        self.fast = SimpleNamespace(Linear=type('Linear', (), {'__module__': self.name}),
+                                    dynamic_lora=False, lora_mode='None')
+        linear = SimpleNamespace(Linear=torch.nn.Linear)
+        self.ops = SimpleNamespace(manual_cast=linear, disable_weight_init=linear,
+                                   MixedPrecisionOp=type('MixedPrecisionOp', (), {}),
+                                   QuantizedTensor=type('QuantizedTensor', (torch.Tensor,), {}))
+        self.enterContext(patch.dict(sys.modules, {
+            self.name: SimpleNamespace(Int8TensorwiseOps=self.fast, INT8LowVramPatch=INT8LowVramPatch),
+            'comfy': SimpleNamespace(ops=self.ops),
+            'comfy.model_patcher': SimpleNamespace(LowVramPatch=LowVramPatch),
+            'comfy.weight_adapter': SimpleNamespace(LoRAAdapter=LoRAAdapter),
+        }))
+        self.fast_patch = INT8LowVramPatch()
+        self.native_patch = LowVramPatch()
+        for adapter in (self.fast_patch, self.native_patch):
+            adapter.key = 'q.weight'
+            adapter.patches = {adapter.key: [(1., LoRAAdapter(), 1., None, None)]}
+
+    def test_int8_log_counts_only_loaded_int8_weights(self):
+        block = torch.nn.ModuleList([torch.nn.Linear(4, 4)])
+        self.assertEqual(boost._int8_label([block]), '')
+        cls = self.fast.Linear = type('Linear', (torch.nn.Module,), {'__module__': self.name})
+        layer = cls()
+        layer._is_quantized = True
+        layer.weight = torch.nn.Parameter(torch.ones(4, 4, dtype=torch.int8), requires_grad=False)
+        block.append(layer)
+        self.assertEqual(boost._int8_label([block]), ' | int8_fast_layers=1')
+        block[0].quant_format = 'int8_tensorwise'
+        block[0].weight._qdata = torch.ones(4, 4, dtype=torch.int8)
+        self.assertEqual(boost._int8_label([block]), ' | int8_fast_layers=1 | int8_native_layers=1')
+        layer._is_quantized = False
+        self.assertEqual(boost._int8_label([block]), ' | int8_native_layers=1')
+
+    def test_fast_norm_must_be_registered_and_inherit_without_overrides(self):
+        base = torch.nn.LayerNorm
+        norm = self.fast.LayerNorm = type('LayerNorm', (base,), {'__module__': self.name})
+        self.assertTrue(boost._plain_norm_type(norm, (base,)))
+        other = type('LayerNorm', (base,), {'__module__': self.name})
+        self.assertFalse(boost._plain_norm_type(other, (base,)))
+        self.assertFalse(boost._plain_norm_type(norm, (torch.nn.Module,)))
+        with patch.object(norm, 'forward', Mock()):
+            self.assertFalse(boost._plain_norm_type(norm, (base,)))
+        instance = norm(2048, elementwise_affine=False)
+        block = SimpleNamespace(layer_norm_self_attn=instance, layer_norm_mlp=instance,
+                                layer_norm_cross_attn=instance)
+        self.assertTrue(boost._stock_norms(block, (base,)))
+        instance.forward_comfy_cast_weights = Mock()
+        self.assertFalse(boost._stock_norms(block, (base,)))
+
+    def test_fast_convrot_lora_checks_mode_owner_scale_and_unquantized_projections(self):
+        layer = self.fast.Linear()
+        layer.weight_lowvram_function = self.fast_patch
+        self.fast_patch.module, self.fast_patch.lora_mode = layer, 'None'
+        layer.comfy_cast_weights, layer._v, layer.bias = True, object(), None
+        layer._is_quantized = layer._is_per_row = layer._use_convrot = True
+        layer._convrot_groupsize = 256
+        layer.weight_scale = torch.ones(2, 1)
+        layer.weight = layer._v_weight = torch.ones(2, 256, dtype=torch.int8)
+        layer._v_signature = b'a'
+        initial = cfg._lora_state([layer])
+        self.assertIsNotNone(initial)
+        for obj, name, invalid in ((self.fast, 'dynamic_lora', True), (self.fast, 'lora_mode', 'Stochastic'),
+                                   (self.fast_patch, 'module', object()), (self.fast_patch, 'lora_mode', 'Dynamic'),
+                                   (layer, '_is_per_row', False), (layer, '_use_convrot', False),
+                                   (layer, 'lora_patches', [object()]), (layer, 'weight_scale', None),
+                                   (layer, 'weight_lowvram_function', self.native_patch)):
+            with self.subTest(name=name), patch.object(obj, name, invalid, create=True):
+                self.assertIsNone(cfg._lora_state([layer]))
+        layer.weight_scale = layer.weight_scale.clone()
+        self.assertNotEqual(initial, cfg._lora_state([layer]))
+        layer.weight = layer._v_weight = layer.weight.bfloat16()
+        layer._is_quantized = False
+        self.assertFalse(cfg._stock_lora(layer))
+        layer.weight_lowvram_function = self.native_patch
+        self.assertIsNotNone(cfg._lora_state([layer]))
+
+    def test_native_requires_recognized_quantization_and_stable_resident_data(self):
+        cls = type('Linear', (torch.nn.Module, self.ops.MixedPrecisionOp), {
+            '__module__': 'comfy.ops', '__qualname__': 'mixed_precision_ops.<locals>.MixedPrecisionOps.Linear'})
+        layer = cls()
+        layer.comfy_cast_weights, layer._v, layer.bias = True, object(), None
+        layer.weight_lowvram_function = self.native_patch
+        layer._v_signature = b'a'
+        layer.quant_format = 'int8_tensorwise'
+
+        def weight():
+            w = self.ops.QuantizedTensor(torch.empty(2, 256, dtype=torch.bfloat16))
+            w._qdata = torch.zeros(2, 256, dtype=torch.int8)
+            w._params = SimpleNamespace(convrot=True, convrot_groupsize=256, scale=torch.ones(2, 1))
+            return w
+
+        layer.weight, layer._v_weight = weight(), weight()
+        initial = cfg._lora_state([layer])
+        self.assertIsNotNone(initial)
+        for obj, name, invalid in ((layer, 'quant_format', 'nvfp4'), (layer, '_combined_linear', object()),
+                                   (layer, 'pre_quant_scale', torch.ones(1)), (layer.weight._params, 'convrot', False),
+                                   (layer._v_weight._params, 'scale', None), (layer, '_v_weight', torch.zeros(1))):
+            with self.subTest(name=name), patch.object(obj, name, invalid, create=True):
+                self.assertIsNone(cfg._lora_state([layer]))
+        layer._v_weight._qdata = layer._v_weight._qdata.clone()
+        self.assertNotEqual(initial, cfg._lora_state([layer]))
+        layer.quant_format = None
+        layer.weight = layer._v_weight = torch.zeros(2, 256, dtype=torch.bfloat16)
+        self.assertIsNotNone(cfg._lora_state([layer]))
+
+
 class CosmosBudgetTests(unittest.TestCase):
     @torch.inference_mode()
     def test_two_row_probe_does_not_spend_the_text_cache_reserve(self):

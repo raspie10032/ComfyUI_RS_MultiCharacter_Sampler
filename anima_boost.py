@@ -15,6 +15,7 @@ from .anima_boost_blackwell import (
     AdaFeedForward, BlackwellBlockBoost, RegionalTextAttention, can_pack_key_norm, resolve_mma_tie,
 )
 from .anima_boost_cuda import supports_bundled_cuda_platform
+from .anima_boost_cfg import int8_fast_ops
 from .anima_boost_log import SAMPLE_LOG, SampleLog, attention_label
 from .anima_boost_text import COMPACT_REFERENCE, TEXT_KV_KEY, TextKV, UncachedText, sample_text_kv
 from .anima_boost_token import TOKEN_BOOST_KEY, supports_image_tokens
@@ -43,6 +44,25 @@ def _backend(device):
         return None
 
 
+def _int8_label(blocks):
+    # BF16 describes the activations. Inspect stored parameters without
+    # invoking cast, patch or dequantization functions on the live model.
+    fast = native = 0
+    for block in blocks:
+        for layer in block.modules():
+            attrs = vars(layer)
+            weight = attrs.get('_parameters', {}).get('weight')
+            if weight is None:
+                continue
+            if (attrs.get('_is_quantized') and getattr(weight, 'dtype', None) == torch.int8
+                    and type(layer) is getattr(int8_fast_ops(type(layer)), 'Linear', None)):
+                fast += 1
+            elif (attrs.get('quant_format') == 'int8_tensorwise'
+                  and getattr(getattr(weight, '_qdata', None), 'dtype', None) == torch.int8):
+                native += 1
+    return (f' | int8_fast_layers={fast}' if fast else '') + (f' | int8_native_layers={native}' if native else '')
+
+
 def _sample_boost(executor, guider, sigmas, extra_args, *args, device_label, **kwargs):
     options = extra_args['model_options']['transformer_options']
     if not log.isEnabledFor(logging.INFO) or SAMPLE_LOG in options:
@@ -56,7 +76,9 @@ def _sample_boost(executor, guider, sigmas, extra_args, *args, device_label, **k
         result = sample_text_kv(executor, guider, sigmas, extra_args, *args, **kwargs)
     finally:
         options.pop(SAMPLE_LOG, None)
-    log.info('[RS Anima Boost] %s BF16 | default_attn=%s | %s', device_label, backend, report.summary())
+    net = getattr(guider.inner_model, 'diffusion_model', None)
+    weights = _int8_label(getattr(net, 'blocks', ()))
+    log.info('[RS Anima Boost] %s BF16 | default_attn=%s%s | %s', device_label, backend, weights, report.summary())
     return result
 
 
@@ -79,10 +101,19 @@ def _mark_diffusion_call(executor, *args, **kwargs):
     return executor(*args, **kwargs)
 
 
+def _plain_norm_type(cls, norm_types):
+    if cls in norm_types:
+        return True
+    # INT8 Fast wraps manual_cast.LayerNorm in an empty subclass.
+    return (cls is getattr(int8_fast_ops(cls), 'LayerNorm', None) and cls.__bases__ == (norm_types[-1],)
+            and vars(cls).keys() <= {'__module__', '__doc__', '__firstlineno__', '__static_attributes__'})
+
+
 def _stock_norms(block, norm_types):
     norms = (block.layer_norm_self_attn, block.layer_norm_cross_attn, block.layer_norm_mlp)
     return all(
-        type(norm) in norm_types and "forward" not in vars(norm)
+        _plain_norm_type(type(norm), norm_types)
+        and "forward" not in vars(norm) and "forward_comfy_cast_weights" not in vars(norm)
         and not norm.elementwise_affine and norm.normalized_shape == (2048,)
         and norm.weight is None and norm.bias is None
         and not (norm._forward_hooks or norm._forward_pre_hooks)

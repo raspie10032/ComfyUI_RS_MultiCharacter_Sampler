@@ -52,8 +52,13 @@ short prompts even with one conditioning input. See the
 
 ## When Boost can share CFG work
 
-With PyTorch attention, the example's two empty prompts often produce
-identical BF16 conditioning. For an eligible two-row CFG batch, RS compares
+Boost can check for duplicate rows when ComfyUI uses PyTorch or its built-in
+Comfy Kitchen INT8 attention by default. With Kitchen enabled, look for
+`default_attn=comfy_kitchen_int8` in the summary. Both the original calculation
+and the trial use the same backend. A per-model attention override skips the check.
+
+The example's two empty prompts often produce identical BF16 conditioning.
+For an eligible two-row CFG batch, RS compares
 both frames, the text, the timestep embedding and the AdaLN offset byte for
 byte. The first call checks each block against the original two-row result.
 A failed check keeps that block on the original path for this layout.
@@ -65,7 +70,11 @@ The size of the speedup depends on how often the two rows match.
 
 The CFG check has a separate memory allowance, so it can run even when
 there is no room for a persistent text K/V cache. With dynamic VRAM, RS
-also checks standard ComfyUI LoRA patches on BF16 linear layers. A block
+checks standard LoRAs on BF16 projections and compatible INT8 ConvRot
+projections, including models that mix both. For ComfyUI-INT8-Fast, use
+the default LoRA mode `None` with the standard LoRA loader. The loader
+still applies the LoRA. The CFG check skips unsupported dynamic patches
+such as INT8 Fast's stochastic and dynamic LoRA modes. A block
 uses the original calculation if its weight signature is unavailable or
 changes after verification. Custom weight callbacks disable sharing.
 
@@ -90,10 +99,11 @@ projections. Zero hits can coexist with successful CFG sharing.
 
 | Message | Meaning |
 | --- | --- |
+| `int8_native_layers` / `int8_fast_layers` | Number of recognized INT8 projections inside the blocks for ComfyUI or INT8 Fast. BF16 describes the activations. Kitchen INT8 attention also works with BF16 weights. |
 | `batch=paired` / `batch=split` | The two conditions ran together / in separate model calls. |
 | `conditioning differs` | The conditioning tensors differed, even if the prompt strings looked identical. |
 | `low VRAM` | Free memory did not exceed the displayed threshold for the sharing check. |
-| `unsupported default attention` | The Cosmos default attention backend did not pass the PyTorch check. |
+| `unsupported default attention` | Boost could not identify the Cosmos default as PyTorch or the registered Comfy Kitchen INT8 backend. |
 | `attention override` | A per-model override was present. The default can still read `pytorch`. |
 | `LoRA changed` | A weight or residency check invalidated sharing after verification. |
 | `CFG n/a` | No recognized Cosmos reference or only one condition, as with Turbo at CFG 1. |
@@ -128,13 +138,20 @@ RS Universal Model Boost → KSampler** 순서로 연결합니다. 원고를 VAE
 두 방식은 하나만 선택하세요. 원고 크기와 샘플러 해상도를 맞추고 한 번에 한 장씩
 처리합니다. 점진 해상도에서는 RS 내장 방식을 사용하세요.
 
+ComfyUI의 기본 어텐션이 PyTorch 또는 내장 Comfy Kitchen INT8일 때 CFG 공유를
+검사합니다. Kitchen을 쓰면 요약에 `default_attn=comfy_kitchen_int8`이 표시되고,
+원래 계산과 검증 모두 Kitchen을 사용합니다. 모델에 별도 어텐션을 지정하면 검사를 건너뜁니다.
+
 채색 예제처럼 두 프롬프트가 비어 있으면 KSampler가 긍정·부정 조건을 한 배치로
-처리할 때 계산을 공유할 수 있습니다. 두 행의 입력이 비트 단위로 같고 첫 블록별
-검사가 통과한 경우에만 적용합니다. 프롬프트가 다르거나 CFG가 1인 경우,
+처리할 때 계산을 공유할 수 있습니다. 두 행의 입력이 비트 단위로 같고 각 블록이
+첫 검증을 통과한 경우에만 적용합니다. 프롬프트가 다르거나 CFG가 1인 경우,
 영역별 채색을 쓰는 경우에는 이 부분의 가속을 기대하기 어렵습니다.
 
 텍스트 K/V 캐시를 저장할 여유가 없어도 CFG 공유 검사는 따로 실행할 수 있습니다.
-동적 VRAM에서는 ComfyUI 기본 BF16 선형 레이어의 표준 LoRA도 검사합니다.
+동적 VRAM에서는 BF16 레이어와 지원 대상 INT8 ConvRot 레이어에 적용한 표준 LoRA도
+검사합니다. 두 형식을 섞은 모델도 가능합니다. ComfyUI-INT8-Fast에서는 기본
+LoRA 모드 `None`을 쓰고 일반 LoRA 로더를 연결하세요. 이 설정에서도 LoRA가
+적용됩니다. Stochastic이나 Dynamic 방식의 가중치 패치가 있으면 공유를 건너뜁니다.
 가중치 상태를 확인할 수 없거나 검증 후 상태가 바뀌면 해당 블록은 원래 계산을
 사용합니다. 사용자 지정 가중치 함수가 있으면 공유하지 않습니다.
 
@@ -146,6 +163,9 @@ Anima Boost를 거친 샘플링이 끝나면 ComfyUI 콘솔에 `[RS Anima Boost]
 검증하고 나머지 532회에서 계산을 공유했다는 뜻입니다. 커널 호출 수에는
 검증도 포함됩니다. 텍스트 KV 캐시 적중이 0회여도 CFG 공유는 가능합니다.
 
+- `BF16`은 연산에 쓰는 활성값의 형식입니다. `int8_native_layers`와
+  `int8_fast_layers`는 각각 ComfyUI 기본 로더와 INT8 Fast로 읽은 블록 안에서
+  확인한 INT8 레이어 수입니다. BF16 가중치로도 Kitchen INT8 어텐션을 쓸 수 있습니다.
 - `batch=paired`는 긍정·부정 조건을 함께 처리했고, `batch=split`은 두 조건을
   따로 처리했다는 뜻입니다. `conditioning differs`는 입력 텐서가 다른 경우입니다.
 - `low VRAM` 뒤에는 공유 검사 시점의 가용 메모리와 기준값이 나옵니다.

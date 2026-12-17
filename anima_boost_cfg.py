@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Share the expensive part of duplicate Cosmos CFG rows within one block."""
 
+import sys
+
 import torch
 
 from .anima_attention import sdpa_configuration
@@ -9,6 +11,62 @@ from .anima_boost_log import cfg_skip
 from .anima_cosmos import COSMOS, EXTERNAL
 
 _CONDITION = 'rs_cosmos_cfg_condition'
+
+
+def int8_fast_ops(cls):
+    """Identify an already loaded INT8 Fast extension without importing custom nodes."""
+    if (cls.__module__ or '').endswith('.int8_quant'):
+        return getattr(sys.modules.get(cls.__module__), 'Int8TensorwiseOps', None)
+
+
+def _native_convrot(weight):
+    params = getattr(weight, '_params', None)
+    data = getattr(weight, '_qdata', None)
+    return (isinstance(data, torch.Tensor) and data.dtype == torch.int8
+            and getattr(params, 'convrot', False) and isinstance(getattr(params, 'scale', None), torch.Tensor)
+            and isinstance(getattr(params, 'convrot_groupsize', None), int) and params.convrot_groupsize > 0)
+
+
+def _convrot_lora(layer, patch, ops):
+    # Only the original projection may interpret or repack quantized weights.
+    # The same checkpoint can contain ordinary BF16 projections as well.
+    cls = type(layer)
+    fast = int8_fast_ops(cls)
+    if fast is not None and cls is getattr(fast, 'Linear', None):
+        if (getattr(fast, 'lora_mode', None) != 'None' or getattr(fast, 'dynamic_lora', True)
+                or getattr(layer, 'lora_patches', None)):
+            return False
+        if not hasattr(layer, '_is_quantized'):
+            return False
+        if not layer._is_quantized:
+            return _dynamic_lora(layer)
+        return (type(patch) is getattr(sys.modules.get(cls.__module__), 'INT8LowVramPatch', None)
+                and getattr(patch, 'module', None) is layer and getattr(patch, 'lora_mode', None) == 'None'
+                and getattr(layer, '_is_per_row', False) and getattr(layer, '_use_convrot', False)
+                and getattr(layer, 'comfy_cast_weights', False) and getattr(layer, '_v', None) is not None
+                and not getattr(layer, 'bias_lowvram_function', None) and layer.bias is None
+                and type(layer.weight) in (torch.Tensor, torch.nn.Parameter)
+                and layer.weight.device.type == 'cpu' and layer.weight.dtype == torch.int8
+                and isinstance(getattr(layer, 'weight_scale', None), torch.Tensor))
+
+    # ComfyUI creates a distinct MixedPrecisionOps.Linear class for each loader.
+    if (cls.__module__ != 'comfy.ops' or cls.__qualname__ != 'mixed_precision_ops.<locals>.MixedPrecisionOps.Linear'
+            or cls.__bases__ != (torch.nn.Module, getattr(ops, 'MixedPrecisionOp', None))
+            or getattr(layer, '_combined_linear', None) is not None or getattr(layer, 'pre_quant_scale', None) is not None):
+        return False
+    if not hasattr(layer, 'quant_format'):
+        return False
+    if layer.quant_format is None:
+        return _dynamic_lora(layer)
+    try:
+        from comfy.model_patcher import LowVramPatch
+    except ImportError:
+        return False
+    return (layer.quant_format == 'int8_tensorwise' and type(patch) is LowVramPatch
+            and type(layer.weight) is getattr(ops, 'QuantizedTensor', None) and _native_convrot(layer.weight)
+            and getattr(layer, 'comfy_cast_weights', False) and getattr(layer, '_v', None) is not None
+            and not getattr(layer, 'bias_lowvram_function', None) and layer.bias is None
+            and layer.weight.device.type == 'cpu' and layer.weight.dtype == torch.bfloat16)
 
 
 def _stock_lora(layer):
@@ -20,8 +78,12 @@ def _stock_lora(layer):
     except ImportError:
         return False
     patch = getattr(layer, 'weight_lowvram_function', None)
-    if (patch is None or type(layer) not in (ops.disable_weight_init.Linear, ops.manual_cast.Linear)
-            or not _dynamic_lora(layer)):
+    if patch is None:
+        return False
+    if type(layer) in (ops.disable_weight_init.Linear, ops.manual_cast.Linear):
+        if not _dynamic_lora(layer):
+            return False
+    elif not _convrot_lora(layer, patch, ops):
         return False
     if getattr(patch, 'convert_func', None) is not None or getattr(patch, 'set_func', None) is not None:
         return False
@@ -35,7 +97,7 @@ def _stock_lora(layer):
 
 
 def _lora_state(layers):
-    """Track resident BF16 weights by their ComfyUI signatures without holding tensors."""
+    """Track resident weights by their ComfyUI signatures without holding tensors."""
     state = []
     for layer in layers:
         prefetch = getattr(layer, '_prefetch', None)
@@ -43,7 +105,8 @@ def _lora_state(layers):
         weight = getattr(layer, '_v_weight', None)
         # A transfer buffer without a signature can still hold an in-place
         # patch. Never call that linear a second time on the same prefetch.
-        if (signature is None or not isinstance(weight, torch.Tensor) or weight.dtype != torch.bfloat16
+        dtype = torch.int8 if getattr(layer, '_is_quantized', False) else torch.bfloat16
+        if (signature is None or not isinstance(weight, torch.Tensor) or weight.dtype != dtype
                 or not _stock_lora(layer) or getattr(layer, 'weight_function', None)
                 or getattr(layer, 'bias_function', None)
                 or (prefetch is not None and (not isinstance(prefetch, dict) or not prefetch.get('resident')
@@ -57,7 +120,14 @@ def _lora_state(layers):
             return None
         patch = layer.weight_lowvram_function
         entries = tuple((a, id(adapter), b) for a, adapter, b, _, _ in patch.patches[patch.key])
-        state.append((id(patch), patch.key, entries, stamp, id(weight)))
+        quant = None
+        if weight.dtype == torch.int8:
+            quant = (id(layer.weight_scale), getattr(layer, '_convrot_groupsize', None))
+        elif getattr(layer, 'quant_format', None) == 'int8_tensorwise':
+            if type(weight) is not type(layer.weight) or not _native_convrot(weight):
+                return None
+            quant = (id(weight._qdata), id(weight._params.scale), weight._params.convrot_groupsize)
+        state.append((id(patch), patch.key, entries, stamp, id(weight), quant))
     return tuple(state)
 
 
@@ -71,8 +141,16 @@ def stock_cosmos(net, options):
     from comfy.ldm.cosmos import predict2
     from comfy.ldm.modules import attention
 
-    if getattr(predict2, 'optimized_attention', None) is not attention.attention_pytorch:
-        return cfg_skip(options, 'unsupported default attention')
+    backend = getattr(predict2, 'optimized_attention', None)
+    if backend is not attention.attention_pytorch:
+        # Cosmos passes Q/K/V containers. A patched container handler can
+        # change the computation without changing the registered wrapper.
+        kitchen = getattr(attention, 'attention_comfy_kitchen_int8', None)
+        containers = getattr(attention, '_attention_comfy_kitchen_int8_containers', None)
+        registry = getattr(attention, 'REGISTERED_ATTENTION_FUNCTIONS', {})
+        if (backend is not kitchen or containers is None or registry.get('comfy_kitchen_int8') is not kitchen
+                or getattr(backend, 'container_function', None) is not containers):
+            return cfg_skip(options, 'unsupported default attention')
     for block in net.blocks:
         if not getattr(block.forward, 'rs_anima_boost', False):
             return cfg_skip(options, 'unpatched block')
@@ -88,7 +166,8 @@ def stock_cosmos(net, options):
                     or getattr(layer, 'comfy_force_forward', False) or getattr(layer, 'weight_function', None)
                     or getattr(layer, 'bias_function', None) or getattr(layer, 'bias_lowvram_function', None)):
                 return cfg_skip(options, 'custom layer or weight function')
-            if getattr(layer, 'weight_lowvram_function', None) is not None and not _stock_lora(layer):
+            if (getattr(layer, 'lora_patches', None)
+                    or (getattr(layer, 'weight_lowvram_function', None) is not None and not _stock_lora(layer))):
                 return cfg_skip(options, 'unsupported dynamic weight patch')
     return True
 
