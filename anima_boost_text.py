@@ -5,6 +5,7 @@ from functools import partial
 
 import torch
 
+from .anima_boost_log import SAMPLE_LOG, cfg_skip
 from .token_lora import TokenRegionalLora
 
 
@@ -26,18 +27,30 @@ def sample_text_kv(executor, guider, sigmas, extra_args, callback, noise, *args,
     patcher = guider.model_patcher
     conditions = guider.conds.values()
     net = getattr(guider.inner_model, 'diffusion_model', None)
-    if (not callable(getattr(patcher, 'get_free_memory', None))
-            or options.get(TEXT_KV_KEY) is False or len(sigmas) < 3
-            or not noise.is_cuda or not torch.is_inference_mode_enabled()
-            or model_options.get('model_function_wrapper') or model_options.get('context_handler')
-            or 'multigpu_clones' in model_options
-            or any(cond.get('hooks') or cond.get('control') for group in conditions for cond in group)
-            or getattr(patcher, 'forced_hooks', None)
-            or patcher.get_all_callbacks(CallbacksMP.ON_PREPARE_STATE)
-            or patcher.get_all_callbacks(CallbacksMP.ON_APPLY_HOOKS)
-            # A hook on a sibling layer can write through .data without
-            # changing the projection weight's version counter.
-            or (net is not None and any(_has_hooks(layer) for layer in net.modules()))):
+    reason = None
+    if not callable(getattr(patcher, 'get_free_memory', None)):
+        reason = 'memory API unavailable'
+    elif options.get(TEXT_KV_KEY) is False:
+        reason = 'text cache disabled'
+    elif len(sigmas) < 3:
+        reason = 'single step'
+    elif not noise.is_cuda or not torch.is_inference_mode_enabled():
+        reason = 'requires CUDA inference'
+    elif model_options.get('model_function_wrapper') or model_options.get('context_handler'):
+        reason = 'model wrapper or context handler'
+    elif 'multigpu_clones' in model_options:
+        reason = 'multi-GPU clones'
+    elif any(cond.get('hooks') or cond.get('control') for group in conditions for cond in group):
+        reason = 'conditioning hooks or control'
+    elif (getattr(patcher, 'forced_hooks', None)
+          or patcher.get_all_callbacks(CallbacksMP.ON_PREPARE_STATE)
+          or patcher.get_all_callbacks(CallbacksMP.ON_APPLY_HOOKS)
+          # A hook on a sibling layer can write through .data without
+          # changing the projection weight's version counter.
+          or (net is not None and any(_has_hooks(layer) for layer in net.modules()))):
+        reason = 'model hooks'
+    if reason:
+        cfg_skip(options, reason)
         return executor(guider, sigmas, extra_args, callback, noise, *args, **kwargs)
 
     # Comfy packs compatible conditions according to available VRAM. Leave space
@@ -54,14 +67,21 @@ def sample_text_kv(executor, guider, sigmas, extra_args, callback, noise, *args,
     # A two-row Cosmos probe only needs temporary space for the extra row.
     # Keep the larger reserve for projections that survive across steps.
     from .anima_boost_cfg import CosmosCFG, stock_cosmos
-    probe = budget > 0 or (len(batch_shape) == 5 and batch_shape[:3] == (2, 16, 2)
-                           and noise.shape[0] == 1 and available > 1.15 * packed_memory)
+    pair = len(batch_shape) == 5 and batch_shape[:3] == (2, 16, 2) and noise.shape[0] == 1
+    probe = budget > 0 or (pair and available > 1.15 * packed_memory)
+    if not probe and SAMPLE_LOG in options:
+        free = (available + _BATCH_HEADROOM) / 2**20
+        threshold = ((1.15 if pair else 1.5) * packed_memory + _BATCH_HEADROOM) / 2**20
+        cfg_skip(options, f'low VRAM, free {free:.1f} MiB, need >{threshold:.1f} MiB')
     share = probe and stock_cosmos(net, options)
     if budget <= 0 and not short_text and not share:
         return executor(guider, sigmas, extra_args, callback, noise, *args, **kwargs)
     audit = options.get(TEXT_KV_AUDIT)
     if audit is not None:
         audit = audit()
+    report = options.get(SAMPLE_LOG)
+    if report is not None:
+        audit = report.observe(audit)
     cache = TextKV(audit, max(0, budget), block_count)
     if share:
         cache.cosmos_cfg = CosmosCFG(audit, last_block=net.blocks[-1], blocks=net.blocks)
@@ -70,6 +90,8 @@ def sample_text_kv(executor, guider, sigmas, extra_args, callback, noise, *args,
         return executor(guider, sigmas, extra_args, callback, noise, *args, **kwargs)
     finally:
         options.pop(TEXT_KV_KEY, None)
+        if report is not None:
+            report.reserved = cache.reserved
         cache.entries.clear()
 
 

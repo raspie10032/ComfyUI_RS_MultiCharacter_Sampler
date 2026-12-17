@@ -4,6 +4,8 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.5 Hangeul](docs/release-1.2.5.md)** では、サンプリング終了後に ComfyUI コンソールの `[RS Anima Boost]` の行で、実際に使われた高速化機能や Cosmos が CFG 計算を共有できなかった理由を確認できます。
+
 **[1.2.4 Hangeul](docs/release-1.2.4.md)** では、動的 VRAM と標準 LoRA を併用する場合でも、Anima Cosmos の CFG 入力が一致すればテキストキャッシュなしで計算を共有できます。RTX 4070 Ti SUPER で両方のプロンプトを空にして 1278 × 1600 の原稿を着色したところ、20 ステップのサンプリング時間が v1.2.3 の 33.82 秒から 18.80 秒に短縮されました。
 
 **[1.2.3 Hangeul](docs/release-1.2.3.md)** では NVIDIA Ada GPU 向けに Anima の BF16 演算を最適化しました。RTX 4070 Ti SUPER で動的 VRAM と着色 LoRA を有効にし、空または短いプロンプトで測定したところ、Anima Turbo の処理速度が v1.2.2 比で 4.4～5.5% 向上しました。

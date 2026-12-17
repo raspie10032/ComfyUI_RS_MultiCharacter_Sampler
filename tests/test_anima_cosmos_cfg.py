@@ -41,6 +41,10 @@ class CosmosBudgetTests(unittest.TestCase):
         with (patch.dict(sys.modules, {'comfy.patcher_extension': host}),
               patch.object(cfg, 'stock_cosmos', return_value=True) as stock):
             self.assertIsNone(run(1406))
+            report = options[boost.SAMPLE_LOG] = boost.SampleLog(options)
+            self.assertIsNone(run(1406))
+            self.assertIn('low VRAM, free 1406.0 MiB, need >1406.0 MiB', report.reasons)
+            del options[boost.SAMPLE_LOG]
             self.assertIsNone(run(1406, short=True).cosmos_cfg)
             stock.assert_not_called()
             for free in (1407, 1756, 1757):
@@ -226,3 +230,18 @@ class CosmosCFGTests(unittest.TestCase):
             self.assertIs(self.compute.call_args.args[0], self.x)
         self.native.assert_not_called()
         self.assertEqual(self.cache.verified, {})
+
+    def test_condition_mismatch_and_probe_failure_have_separate_diagnostics(self):
+        self.options['wrappers'] = {'diffusion_model': {cfg.COSMOS: [object()]}}
+        report = self.options[boost.SAMPLE_LOG] = boost.SampleLog(self.options)
+        report.observe(self.audit)
+        report.forward(self.options)
+        self.caption[1, 0, 0] = 1
+        self.apply()
+        report.blocks = 1
+        self.assertIn('(conditioning differs)', report.summary())
+        self.caption[1, 0, 0] = 0
+        self.compute.side_effect = torch.OutOfMemoryError('probe')
+        self.apply(options={'cond_or_uncond': [0, 1], boost.SAMPLE_LOG: report})
+        report.blocks += 1
+        self.assertIn('(conditioning differs, probe OOM=1)', report.summary())

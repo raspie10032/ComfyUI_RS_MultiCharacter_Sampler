@@ -73,6 +73,35 @@ The same check runs on NVIDIA CUDA with `RS_BOOST_TORCH_ONLY=1` when the
 Cosmos node is connected before Boost. This option disables bundled RS kernels.
 To compare results, use the same GPU and attention backend for both runs.
 
+## Reading the console
+
+Look for `[RS Anima Boost]` in the ComfyUI console at INFO level. Each
+completed sampler call that runs through Anima Boost prints one summary.
+An example from a 20-step Base run with 28 blocks follows.
+
+```text
+[RS Anima Boost] SM89 BF16 | default_attn=pytorch | CFG 532/560 shared, 28 verified | batch=paired | AdaLN=1680 FFN(up/down)=560/0 short-text=559 (+1 check) KV=0 hits (0.0 MiB reserved)
+```
+
+The first 28 block calls verified the result. The next 532 shared work.
+The denominator counts all calls to wrapped blocks, including fallbacks.
+Kernel counts include verification work. KV hits count reuse of text
+projections. Zero hits can coexist with successful CFG sharing.
+
+| Message | Meaning |
+| --- | --- |
+| `batch=paired` / `batch=split` | The two conditions ran together / in separate model calls. |
+| `conditioning differs` | The conditioning tensors differed, even if the prompt strings looked identical. |
+| `low VRAM` | Free memory did not exceed the displayed threshold for the sharing check. |
+| `unsupported default attention` | The Cosmos default attention backend did not pass the PyTorch check. |
+| `attention override` | A per-model override was present. The default can still read `pytorch`. |
+| `LoRA changed` | A weight or residency check invalidated sharing after verification. |
+| `CFG n/a` | No recognized Cosmos reference or only one condition, as with Turbo at CFG 1. |
+
+If the summary is missing, check the console log level, any
+`skipped at setup` message and the MODEL connection to the sampler.
+The summary excludes prompts, file paths and image data.
+
 ## Limits
 
 - RS samples one page at a time. Queue one job per page. KSampler accepts a
@@ -108,3 +137,22 @@ RS Universal Model Boost → KSampler** 순서로 연결합니다. 원고를 VAE
 동적 VRAM에서는 ComfyUI 기본 BF16 선형 레이어의 표준 LoRA도 검사합니다.
 가중치 상태를 확인할 수 없거나 검증 후 상태가 바뀌면 해당 블록은 원래 계산을
 사용합니다. 사용자 지정 가중치 함수가 있으면 공유하지 않습니다.
+
+## 콘솔에서 가속 여부 확인하기
+
+Anima Boost를 거친 샘플링이 끝나면 ComfyUI 콘솔에 `[RS Anima Boost]`로
+시작하는 요약이 INFO 수준으로 한 줄씩 표시됩니다. 위 예시의
+`CFG 532/560 shared, 28 verified`는 블록 호출 560회 중 28회에서 결과를
+검증하고 나머지 532회에서 계산을 공유했다는 뜻입니다. 커널 호출 수에는
+검증도 포함됩니다. 텍스트 KV 캐시 적중이 0회여도 CFG 공유는 가능합니다.
+
+- `batch=paired`는 긍정·부정 조건을 함께 처리했고, `batch=split`은 두 조건을
+  따로 처리했다는 뜻입니다. `conditioning differs`는 입력 텐서가 다른 경우입니다.
+- `low VRAM` 뒤에는 공유 검사 시점의 가용 메모리와 기준값이 나옵니다.
+- `default_attn`은 기본 어텐션입니다. `attention override`가 보이면
+  모델에 별도 설정이 적용됐습니다. 로그만으로 해당 노드를 특정할 수는 없습니다.
+- `LoRA changed`는 검증 후 가중치 상태가 바뀐 경우입니다. Cosmos를 쓰지
+  않거나 Turbo CFG 1처럼 한쪽 조건만 처리하면 `CFG n/a`가 표시됩니다.
+
+요약이 없다면 콘솔 로그 수준, `skipped at setup` 메시지, 샘플러의 MODEL
+연결을 확인하세요. 요약에는 프롬프트, 파일 경로, 이미지가 들어가지 않습니다.

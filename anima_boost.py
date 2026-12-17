@@ -15,6 +15,7 @@ from .anima_boost_blackwell import (
     AdaFeedForward, BlackwellBlockBoost, RegionalTextAttention, can_pack_key_norm, resolve_mma_tie,
 )
 from .anima_boost_cuda import supports_bundled_cuda_platform
+from .anima_boost_log import SAMPLE_LOG, SampleLog, attention_label
 from .anima_boost_text import COMPACT_REFERENCE, TEXT_KV_KEY, TextKV, UncachedText, sample_text_kv
 from .anima_boost_token import TOKEN_BOOST_KEY, supports_image_tokens
 
@@ -42,9 +43,37 @@ def _backend(device):
         return None
 
 
+def _sample_boost(executor, guider, sigmas, extra_args, *args, device_label, **kwargs):
+    options = extra_args['model_options']['transformer_options']
+    if not log.isEnabledFor(logging.INFO) or SAMPLE_LOG in options:
+        return sample_text_kv(executor, guider, sigmas, extra_args, *args, **kwargs)
+    from comfy.ldm.cosmos import predict2
+    from comfy.ldm.modules import attention
+
+    backend = attention_label(predict2, attention)
+    report = options[SAMPLE_LOG] = SampleLog(options)
+    try:
+        result = sample_text_kv(executor, guider, sigmas, extra_args, *args, **kwargs)
+    finally:
+        options.pop(SAMPLE_LOG, None)
+    log.info('[RS Anima Boost] %s BF16 | default_attn=%s | %s', device_label, backend, report.summary())
+    return result
+
+
 def _mark_diffusion_call(executor, *args, **kwargs):
     options = kwargs.get("transformer_options") or {}
     kwargs["transformer_options"] = {**options, BOOST_KEY: True}
+    report = options.get(SAMPLE_LOG)
+    if report is not None:
+        report.forward(options)
+        original = options.get(COUNT_BLACKWELL)
+        if original is None:
+            kwargs['transformer_options'][COUNT_BLACKWELL] = report.kernel
+        else:
+            def count(kernel, tokens):
+                report.kernel(kernel, tokens)
+                original(kernel, tokens)
+            kwargs['transformer_options'][COUNT_BLACKWELL] = count
     if isinstance(options.get(TEXT_KV_KEY), TextKV):
         kwargs['transformer_options'][_TEXT_FRAME] = []
     return executor(*args, **kwargs)
@@ -101,6 +130,9 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
         cache = options.get(TEXT_KV_KEY) if options else None
         cfg = cache.cosmos_cfg if isinstance(cache, TextKV) else None
         shared = cfg is not None and cfg.shared_view(x)
+        report = options.get(SAMPLE_LOG) if options else None
+        if report is not None:
+            report.blocks += 1
 
         def native():
             return original(x.contiguous() if shared else x, emb, context, rope_emb, adaln, extra_pos,
@@ -117,6 +149,9 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
                 or torch.is_autocast_enabled() or torch.compiler.is_compiling()
                 or nn_module._global_forward_hooks or nn_module._global_forward_pre_hooks
                 or not _stock_norms(block, norm_types)):
+            if cfg is not None and report is not None and override is None and not (
+                    options.get('patches') or options.get('patches_replace')):
+                report.reasons.add('incompatible block or input')
             return native()
 
         # Cosmos Reference appends frames to one sample. Only share modulation
@@ -126,6 +161,8 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
             shared_offset = not block.use_adaln_lora or (
                 adaln is not None and adaln.shape == (x.shape[0], 1, 3 * x.shape[-1]))
             if not shared_timestep or not shared_offset or options.get(TOKEN_BOOST_KEY) is not None:
+                if cfg is not None and report is not None:
+                    report.reasons.add('frame modulation')
                 return native()
 
         normalize = _backend(x.device) if bundled and x.device not in _failed_adaln_devices else None
@@ -138,6 +175,8 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
                 return run_block(inputs, emb, caption, rope_emb, adaln, options, shared_timestep, normalize, padded)
 
             return cfg.run(compute, native, block, x, emb, context, adaln, options, normalize is not None)
+        if cfg is not None and report is not None:
+            report.reasons.add('unsupported block layout')
         # The PyTorch-only reference route can still amortize text projection.
         # Retain the same residual math and call every live adapter projection.
         if shared or (normalize is None and not (token_compatible and isinstance(cache, TextKV)
@@ -148,6 +187,7 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
 
     def run_block(x, emb, context, rope_emb, adaln, options, shared_timestep, normalize, padded=False):
         override = options.get("optimized_attention_override")
+        report = options.get(SAMPLE_LOG)
         # Keep the stage order and submodule calls of ComfyUI's Cosmos Block.
         # Fuse each residual update with the following adaptive LayerNorm.
         def modulation(module):
@@ -183,6 +223,8 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
                     _failed_adaln_devices.add(residual.device)
                     log.warning('RS Anima Boost: using native AdaLN on %s (%s)', residual.device, error)
                 else:
+                    if report is not None:
+                        report.adaln += 1
                     if count := options.get(COUNT_ADALN):
                         count()
                     return result
@@ -360,11 +402,15 @@ def patch_anima_boost(model, *, clone=True):
         return model
 
     diffusion = model.get_model_object("diffusion_model")
-    if (type(diffusion) is not Anima or model.model_dtype() != torch.bfloat16
-            or model.get_wrappers(WrappersMP.DIFFUSION_MODEL, BOOST_KEY)):
+    if type(diffusion) is not Anima or model.get_wrappers(WrappersMP.DIFFUSION_MODEL, BOOST_KEY):
+        return model
+    dtype = model.model_dtype()
+    if dtype != torch.bfloat16:
+        log.info('[RS Anima Boost] skipped at setup (requires BF16, got %s)', dtype)
         return model
     if len(diffusion.blocks) not in (28, 40, 52) or any(type(block) is not predict2.Block or block.x_dim != 2048
                                                        for block in diffusion.blocks):
+        log.info('[RS Anima Boost] skipped at setup (unsupported block layout)')
         return model
 
     norm_types = (torch.nn.LayerNorm, ops.disable_weight_init.LayerNorm, ops.manual_cast.LayerNorm)
@@ -391,12 +437,15 @@ def patch_anima_boost(model, *, clone=True):
             forwards[path] = _boosted_block(block, original, norm_types, predict2, token_compatible, blackwell, ada,
                                              bundled=capability is not None, ada_text=ada_text)
     if not forwards:
+        log.info('[RS Anima Boost] skipped at setup (all block forwards already replaced)')
         return model
     patched = model.clone() if clone else model
     for path, forward in forwards.items():
         patched.add_object_patch(path, forward)
     patched.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, BOOST_KEY, _mark_diffusion_call)
-    sample = partial(sample_text_kv, block_count=len(diffusion.blocks), short_text=ada_text is not None)
+    label = f'SM{capability[0]}{capability[1]}' if capability else 'PyTorch only'
+    sample = partial(_sample_boost, block_count=len(diffusion.blocks), short_text=ada_text is not None,
+                     device_label=label)
     patched.add_wrapper_with_key(WrappersMP.SAMPLER_SAMPLE, BOOST_KEY, sample)
     patched.add_callback_with_key(CallbacksMP.ON_CLONE, BOOST_KEY, _remove_boost_from_delegate)
     return patched

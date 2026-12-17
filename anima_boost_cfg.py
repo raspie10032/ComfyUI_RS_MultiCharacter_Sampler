@@ -5,6 +5,7 @@ import torch
 
 from .anima_attention import sdpa_configuration
 from .anima_boost_blackwell import _dynamic_lora
+from .anima_boost_log import cfg_skip
 from .anima_cosmos import COSMOS, EXTERNAL
 
 _CONDITION = 'rs_cosmos_cfg_condition'
@@ -66,28 +67,29 @@ def stock_cosmos(net, options):
     if (net is None or not hasattr(net, 'blocks')
             or set(wrappers) not in ({COSMOS, 'rs_anima_boost'}, {EXTERNAL, 'rs_anima_boost'})
             or any(len(w) != 1 for w in wrappers.values())):
-        return False
+        return cfg_skip(options, 'incompatible diffusion wrappers or model')
     from comfy.ldm.cosmos import predict2
     from comfy.ldm.modules import attention
 
     if getattr(predict2, 'optimized_attention', None) is not attention.attention_pytorch:
-        return False
+        return cfg_skip(options, 'unsupported default attention')
     for block in net.blocks:
         if not getattr(block.forward, 'rs_anima_boost', False):
-            return False
+            return cfg_skip(options, 'unpatched block')
         for attn in (block.self_attn, block.cross_attn):
             if (type(attn) is not predict2.Attention or attn.attn_op is not predict2.torch_attention_op
                     or not hasattr(attn, 'comfy_attention') or getattr(attn.comfy_attention, 'function', None) is not None
                     or 'compute_qkv' in vars(attn) or 'compute_attention' in vars(attn)):
-                return False
+                return cfg_skip(options, 'custom attention module')
         for layer in block.modules():
             if layer is block:
                 continue
             if (any(k in vars(layer) for k in ('forward', 'forward_comfy_cast_weights', 'cast_weight'))
                     or getattr(layer, 'comfy_force_forward', False) or getattr(layer, 'weight_function', None)
-                    or getattr(layer, 'bias_function', None) or getattr(layer, 'bias_lowvram_function', None)
-                    or (getattr(layer, 'weight_lowvram_function', None) is not None and not _stock_lora(layer))):
-                return False
+                    or getattr(layer, 'bias_function', None) or getattr(layer, 'bias_lowvram_function', None)):
+                return cfg_skip(options, 'custom layer or weight function')
+            if getattr(layer, 'weight_lowvram_function', None) is not None and not _stock_lora(layer):
+                return cfg_skip(options, 'unsupported dynamic weight patch')
     return True
 
 
@@ -121,15 +123,20 @@ class CosmosCFG:
 
     def run(self, compute, native, block, x, emb, context, offset, options, bundled):
         if (x.shape[:2] != (2, 2) or emb.shape != (2, 1, 2048)
-                or tuple(options.get('cond_or_uncond', ())) not in ((0, 1), (1, 0))
-                or options.get('rs_reference_frame') or options.get('optimized_attention_override') is not None
-                or not isinstance(context, torch.Tensor) or context.ndim != 3 or context.shape[0] != 2
+                or tuple(options.get('cond_or_uncond', ())) not in ((0, 1), (1, 0))):
+            cfg_skip(options, 'no two-row CFG pair')
+            return compute(x, context)
+        if options.get('rs_reference_frame') or options.get('optimized_attention_override') is not None:
+            cfg_skip(options, 'reference frame patch' if options.get('rs_reference_frame') else 'attention override')
+            return compute(x, context)
+        if (not isinstance(context, torch.Tensor) or context.ndim != 3 or context.shape[0] != 2
                 or offset is None or offset.shape != (2, 1, 6144)
                 or x.dtype != torch.bfloat16 or x.is_neg() or not (x.is_contiguous() or self.shared_view(x))
                 or any(t.dtype != torch.bfloat16 or t.device != x.device or not t.is_contiguous() or t.is_neg()
                        for t in (context, emb, offset))
                 or (x.is_cuda and (torch.cuda.current_device() != x.device.index
                                    or torch.cuda.is_current_stream_capturing()))):
+            cfg_skip(options, 'incompatible tensor layout or CUDA state')
             return compute(x, context)
 
         # The unpatched block stack reads the same three conditioning tensors
@@ -144,6 +151,7 @@ class CosmosCFG:
         else:
             caption = condition[3]
         if caption is None:
+            cfg_skip(options, 'conditioning differs')
             return compute(x, context)
 
         key = (block, x.device, x.shape, context.shape, bundled, sdpa_configuration(),
@@ -153,6 +161,7 @@ class CosmosCFG:
         if checked is False:
             return native()
         if x.stride(0) and not torch.equal(x[0].view(torch.int16), x[1].view(torch.int16)):
+            cfg_skip(options, 'image rows differ')
             return compute(x, context)
 
         # Both frames stay together. On the first call return the unmodified
@@ -195,6 +204,8 @@ class CosmosCFG:
                 matches = state == _lora_state(layers)
                 if matches:
                     self.lora_states[key] = state
+                else:
+                    cfg_skip(options, 'LoRA changed during probe')
             self.verified[key] = "padded" if matches and padded else matches
             self._count('cosmos_cfg_verified' if matches else 'cosmos_cfg_rejected')
             return expected
