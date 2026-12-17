@@ -4,6 +4,8 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
+**[1.2.4 Hangeul](docs/release-1.2.4.md)** 在同时使用动态显存和标准 LoRA 时，如果两路 CFG 输入完全相同，Anima Cosmos 即使没有文本缓存也能共享计算。在 RTX 4070 Ti SUPER 上将正负提示词都留空，为 1278 × 1600 的漫画上色时，20 步采样耗时从 v1.2.3 的 33.82 秒降至 18.80 秒。
+
 **[1.2.3 Hangeul](docs/release-1.2.3.md)** 针对 NVIDIA Ada GPU 优化了 Anima 的 BF16 运算。在 RTX 4070 Ti SUPER 上启用动态显存和上色 LoRA，使用空提示词或短提示词时，Anima Turbo 的处理速度比 v1.2.2 提高了 4.4% 至 5.5%。
 
 **[1.2.2 Hangeul](docs/release-1.2.2.md)** 支持在 KSampler 和两种 RS 采样器中使用 [Anima Cosmos 参考](docs/anima-cosmos.md) 为漫画上色。模型加速可在两个 CFG 输入相同时减少重复计算。此版本还优化了 SnapRef、Role K/V 和 Reference Frame。

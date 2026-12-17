@@ -63,6 +63,12 @@ Both frames always remain in the attention sequence. Different conditioning,
 CFG 1, split batches and the RS regional workflow do not get this saving.
 The size of the speedup depends on how often the two rows match.
 
+The CFG check has a separate memory allowance, so it can run even when
+there is no room for a persistent text K/V cache. With dynamic VRAM, RS
+also checks standard ComfyUI LoRA patches on BF16 linear layers. A block
+uses the original calculation if its weight signature is unavailable or
+changes after verification. Custom weight callbacks disable sharing.
+
 The same check runs on NVIDIA CUDA with `RS_BOOST_TORCH_ONLY=1` when the
 Cosmos node is connected before Boost. This option disables bundled RS kernels.
 To compare results, use the same GPU and attention backend for both runs.
@@ -97,3 +103,8 @@ RS Universal Model Boost → KSampler** 순서로 연결합니다. 원고를 VAE
 처리할 때 계산을 공유할 수 있습니다. 두 행의 입력이 비트 단위로 같고 첫 블록별
 검사가 통과한 경우에만 적용합니다. 프롬프트가 다르거나 CFG가 1인 경우,
 영역별 채색을 쓰는 경우에는 이 부분의 가속을 기대하기 어렵습니다.
+
+텍스트 K/V 캐시를 저장할 여유가 없어도 CFG 공유 검사는 따로 실행할 수 있습니다.
+동적 VRAM에서는 ComfyUI 기본 BF16 선형 레이어의 표준 LoRA도 검사합니다.
+가중치 상태를 확인할 수 없거나 검증 후 상태가 바뀌면 해당 블록은 원래 계산을
+사용합니다. 사용자 지정 가중치 함수가 있으면 공유하지 않습니다.

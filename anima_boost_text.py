@@ -44,23 +44,27 @@ def sample_text_kv(executor, guider, sigmas, extra_args, callback, noise, *args,
     # for its largest batch at the input resolution, including Progressive's last stage.
     from .anima_cosmos import denoiser_shape
     batch_shape = denoiser_shape((noise.shape[0] * sum(map(len, conditions)), *noise.shape[1:]), options)
-    packed_memory = 1.5 * guider.inner_model.memory_required(batch_shape)
-    budget = min(_MAX_BYTES, patcher.get_free_memory(noise.device) - packed_memory - _BATCH_HEADROOM)
+    packed_memory = guider.inner_model.memory_required(batch_shape)
+    available = patcher.get_free_memory(noise.device) - _BATCH_HEADROOM
+    budget = min(_MAX_BYTES, available - 1.5 * packed_memory)
     # SnapRef also keeps reference banks and spatial masks resident. Use the
     # validated padding compression path before keeping a large dense cache.
     if options.get(COMPACT_REFERENCE):
         budget = min(budget, _COMPACT_BYTES)
-    if budget <= 0 and not short_text:
+    # A two-row Cosmos probe only needs temporary space for the extra row.
+    # Keep the larger reserve for projections that survive across steps.
+    from .anima_boost_cfg import CosmosCFG, stock_cosmos
+    probe = budget > 0 or (len(batch_shape) == 5 and batch_shape[:3] == (2, 16, 2)
+                           and noise.shape[0] == 1 and available > 1.15 * packed_memory)
+    share = probe and stock_cosmos(net, options)
+    if budget <= 0 and not short_text and not share:
         return executor(guider, sigmas, extra_args, callback, noise, *args, **kwargs)
     audit = options.get(TEXT_KV_AUDIT)
     if audit is not None:
         audit = audit()
-    from .anima_boost_cfg import CosmosCFG, stock_cosmos
-    # Without cache space the SM89 path can still test live K/V for zero
-    # padding. Do not retain any tensors or enable CFG sharing in that case.
     cache = TextKV(audit, max(0, budget), block_count)
-    if budget > 0 and stock_cosmos(net, options):
-        cache.cosmos_cfg = CosmosCFG(audit, last_block=net.blocks[-1])
+    if share:
+        cache.cosmos_cfg = CosmosCFG(audit, last_block=net.blocks[-1], blocks=net.blocks)
     options[TEXT_KV_KEY] = cache
     try:
         return executor(guider, sigmas, extra_args, callback, noise, *args, **kwargs)
