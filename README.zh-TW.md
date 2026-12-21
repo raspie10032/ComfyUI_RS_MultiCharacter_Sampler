@@ -4,6 +4,8 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [詳細文件](docs/README.md) · [更新記錄](CHANGELOG.md) · [釋出版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
+**[1.2.9 Hangeul](docs/release-1.2.9.md)** 在具備 NVIDIA SM120 與 Triton 的環境中也能加速 MOSS Image BF16 生成。在現有工作流程中啟用 Model Boost 即可。
+
 **[1.2.8 Hangeul](docs/release-1.2.8.md)** 可加速最多 10 個欄位的 Anima 詞元 LoRA，支援混合秩與 SnapRef。未啟用參考圖的舊工作流程無須提供 SnapRef 圖片。
 
 **[1.2.7 Hangeul](docs/release-1.2.7.md)** 在 Anima Cosmos 的 CFG 共用檢查失敗後，若同時計算兩組條件的結果與原始輸出逐位一致，仍可繼續使用 Boost。支援的 LoRA 設定也可重複使用文字 K/V，包括 INT8 Fast 的 Stochastic 模式。

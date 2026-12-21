@@ -4,6 +4,8 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.9 한글](docs/release-1.2.9.md)**에서는 NVIDIA SM120과 Triton을 사용하는 환경에서 MOSS Image BF16 생성도 가속합니다. 기존 워크플로우에서 모델 부스트를 켜세요.
+
 **[1.2.8 한글](docs/release-1.2.8.md)**에서는 Anima 토큰 LoRA를 최대 10개 슬롯까지 가속합니다. 서로 다른 랭크와 SnapRef를 함께 쓸 수 있으며, 참조를 사용하지 않는 기존 워크플로우도 이미지 없이 실행됩니다.
 
 **[1.2.7 한글](docs/release-1.2.7.md)**에서는 Anima Cosmos가 CFG 공유 검증에 실패해도 두 조건을 함께 계산한 결과가 원본과 비트 단위로 일치하면 Boost를 유지합니다. INT8 Fast Stochastic 등 지원하는 LoRA 환경에서 텍스트 K/V도 다시 사용할 수 있습니다.

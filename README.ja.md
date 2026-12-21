@@ -4,6 +4,8 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.2.9 Hangeul](docs/release-1.2.9.md)** では NVIDIA SM120 と Triton の環境で MOSS Image BF16 の生成も高速化します。既存のワークフローで Model Boost を有効にしてください。
+
 **[1.2.8 Hangeul](docs/release-1.2.8.md)** では、異なるランクや SnapRef を組み合わせた Anima のトークン LoRA を最大 10 スロットまで高速化します。参照を使わない旧ワークフローも参照画像なしで実行できます。
 
 **[1.2.7 Hangeul](docs/release-1.2.7.md)** では、Anima Cosmos の CFG 共有チェックに失敗しても、両方の条件を計算した結果が元の出力とビット単位で一致すれば Boost を継続できます。INT8 Fast の Stochastic モードなど、対応する LoRA 環境でテキスト K/V を再利用できます。

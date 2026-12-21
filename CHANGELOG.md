@@ -6,6 +6,7 @@ versions and downloadable assets, see [GitHub Releases](https://github.com/raspi
 
 | Version | Main change | Details |
 | --- | --- | --- |
+| **1.2.9 Hangeul** | Add checked BF16 projection and SiTU kernels for MOSS Image on NVIDIA SM120. | [Compatibility and validation](docs/release-1.2.9.md) |
 | **1.2.8 Hangeul** | Accelerate mixed-rank Anima token LoRAs, reuse large regional masks and restore legacy SnapRef controls. | [Compatibility and measurements](docs/release-1.2.8.md) |
 | **1.2.7 Hangeul** | Keep verified two-row Boost when Anima Cosmos CFG sharing fails and reuse text K/V with supported LoRAs. | [Console counters, timings and checks](docs/release-1.2.7.md) |
 | **1.2.6 Hangeul** | Share matching Anima Cosmos CFG inputs with Comfy Kitchen INT8 attention and support compatible INT8 ConvRot models. | [Loader settings, timings and validation](docs/release-1.2.6.md) |

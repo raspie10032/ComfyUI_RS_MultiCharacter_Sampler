@@ -28,9 +28,23 @@ def _tables(device):
     return gate, hidden, ready
 
 
+def _native_situ(ops):
+    # inspect.getsource follows __wrapped__. Keep extension hooks on the native route.
+    if getattr(ops, "INPUT_ACT_EAGER", {}).get("situ") is not getattr(ops, "_situ_eager", None):
+        return False
+    for name, signature in (("_situ_eager", "3f8348a85e31e1182f8cecb3"),
+                            ("_eager_input_act", "7eb9c88e46e5a02f295345db"),
+                            ("linear_input_act", "f372639604975aeefc434aad")):
+        fn = getattr(ops, name, None)
+        if type(fn) is not FunctionType or hasattr(fn, "__wrapped__") or _source_signature(fn) != signature:
+            return False
+    return True
+
+
 class MossSiTU:
     def __init__(self, audit):
         self.checked = {}
+        self.devices = {}
         self.audit = audit
 
     def apply(self, linear, x, op):
@@ -43,10 +57,7 @@ class MossSiTU:
                 or torch.is_autocast_enabled("cuda") or ops.comfy.model_management.in_training
                 or type(getattr(linear, "weight", None)) not in (torch.nn.Parameter, torch.Tensor)
                 or linear.weight.dtype != torch.bfloat16 or isinstance(linear, getattr(ops, "CombinedLinear", ()))
-                or getattr(ops, "INPUT_ACT_EAGER", {}).get("situ") is not getattr(ops, "_situ_eager", None)
-                or _source_signature(getattr(ops, "_situ_eager", None)) != "3f8348a85e31e1182f8cecb3"
-                or _source_signature(getattr(ops, "_eager_input_act", None)) != "7eb9c88e46e5a02f295345db"
-                or _source_signature(native) != "f372639604975aeefc434aad"):
+                or not _native_situ(ops)):
             return native(linear, x, op)
         key = x.device, tuple(x.shape)
         verified = self.checked.get(key)
@@ -95,8 +106,7 @@ def build_moss_situ_forward(module, fusion=None, original=None):
     if fusion is None:
         return original
 
-    # Preserve the installed forward (including reference paths, callbacks and
-    # attention selection). Substitute only this block's linear_input_act call.
+    # SiTU-only fallback for reference paths, callbacks and other devices.
     local_ops = SimpleNamespace(ops=SimpleNamespace(linear_input_act=fusion.apply))
     env = {**fn.__globals__, "comfy": local_ops}
     patched = MethodType(FunctionType(fn.__code__, env, fn.__name__, fn.__defaults__), module)
@@ -107,6 +117,10 @@ def build_moss_situ_forward(module, fusion=None, original=None):
         if (module.training or any(fn.__globals__[name] is not env[name] for name in helpers)
                 or torch.compiler.is_compiling()):
             return original(*args, **kwargs)
+        from .moss_blackwell import dense_forward
+        result = dense_forward(fusion, moss, module, *args, **kwargs)
+        if result is not None:
+            return result
         return patched(*args, **kwargs)
 
     return forward

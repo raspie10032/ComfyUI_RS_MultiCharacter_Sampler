@@ -281,6 +281,13 @@ def _block(original, block, residual_projection, *, native_routing=None):
         options = transformer_options if transformer_options is not None else {}
         if routing.state is not None:
             routing.state.pop("moss_rotated_qk", None)
+        if (native_routing is None and boost.active
+                and type(block.proj["ffn_down"].weight) in (torch.Tensor, torch.nn.Parameter)
+                and block.proj["ffn_down"].weight.dtype == torch.bfloat16):
+            from .moss_blackwell import dense_forward
+            result = dense_forward(None, model, block, x, mod, pe, options, regional=boost)
+            if result is not None:
+                return result
         qkv = _project_input(x, block.norm1, mod, 0, block.proj["qkv"], boost, routing,
                              (block.q_norm, block.k_norm, pe))
         if qkv is None:

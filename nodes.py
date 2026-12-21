@@ -726,6 +726,11 @@ class RSMultiCharacterSampler:
         if anima_boost:
             with audit_generic_boost() as gate_calls, audit_universal_boost() as shared_calls:
                 samples = self._sample_latent(work, latent, settings, positive, negative, audit)
+            if family == 'MOSS' and not regions_only:
+                for key in ('up_situ_calls', 'gated_residual_calls', 'unmasked_flash_calls'):
+                    count = gate_calls.pop('moss_bf16_' + key, 0)
+                    if count:
+                        boost[key] = boost.get(key, 0) + count
             audit['generic_gate_calls'] = dict(gate_calls)
             audit['universal_boost'] = dict(shared_calls)
         else:
@@ -778,6 +783,7 @@ class RSMultiCharacterSampler:
                       ('masked_flash_calls', 'masked Flash Attention'), ('unmasked_flash_calls', 'Flash Attention'),
                       ('shared_kv_calls', 'shared K/V'), ('fitq_out_residual_calls', 'FITQ output residual'),
                       ('fitq_ffn_residual_calls', 'FITQ FFN residual'),
+                      ('up_situ_calls', 'BF16 FFN + SiTU'), ('gated_residual_calls', 'BF16 projection + residual'),
                       ('fused_ada_calls', 'adaptive normalization'), ('qkv_rope_calls', 'Q/K/V + RoPE'),
                       ('residual_calls', 'gated residual'), ('vector_situ_calls', 'SiTU')) if boost.get(key)]
             reason = boost.get('fallback_reason', 'kernel unavailable for this run')
