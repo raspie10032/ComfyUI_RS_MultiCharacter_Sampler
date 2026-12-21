@@ -59,6 +59,73 @@ class JointSharedTests(unittest.TestCase):
         module = SimpleNamespace(attention_pytorch=SimpleNamespace(__wrapped__=native))
         return patch.dict(sys.modules, {"comfy.ldm.modules.attention": module})
 
+    def test_large_masks_cache_rows_only_and_restore_native_layout(self):
+        for family in ("FLUX2", "Krea2", "MOSS"):
+            for boxes in (False, True):
+                with self.subTest(family=family, boxes=boxes):
+                    routing = self.make_routing(family)
+                    masks = torch.zeros(2, 8, 16)
+                    masks[0, :, :10 if boxes else 8] = 1.
+                    masks[1, :, 6 if boxes else 8:] = 1.
+                    groups = joint.token_groups(masks, 8, 16, boxes=boxes)
+                    state = routing.state
+                    state['torch_regions'] = state.pop('shared')
+                    state.update(lengths=[2, 3, 4], groups=groups, image_tokens=128)
+                    x = torch.arange(137 * 64, dtype=torch.float32).reshape(1, 137, 64)
+                    seen = []
+
+                    def native(q, k, v, heads, mask=None, **kwargs):
+                        if mask is not None:
+                            self.assertTrue(mask.is_contiguous())
+                            seen.append((mask.clone(), k.clone(), v.clone()))
+                        return q
+
+                    with (self.backend(native), boost.audit_universal_boost() as audit,
+                          patch.object(joint, "MAX_CACHED_BIAS_BYTES", 32768)):
+                        for index, budget in enumerate((0, 65536, 65536)):
+                            seen.clear()
+                            state['torch_regions'].budget = budget
+                            routing.attention(native, x, x, x, 1, transformer_options={"block_index": index})
+                            if index == 0:
+                                self.assertFalse(state['attention_plans'])
+                                self.assertTrue(seen)
+                                expected = list(seen)
+                            else:
+                                self.assertEqual(len(expected), len(seen))
+                                for actual, prior in zip(seen, expected):
+                                    for a, b in zip(actual, prior):
+                                        self.assertBits(a, b)
+                                for _, _, bias, _ in state['attention_plans'][True][1]:
+                                    if bias is not None:
+                                        self.assertEqual(bias.stride(0), 0)
+                        self.assertEqual(audit['joint_plan_hits'], 1)
+
+    def test_row_verification_reuses_only_byte_identical_layouts(self):
+        x = torch.zeros(1, 3, 8)
+        bias = torch.zeros(1, 3).expand(3, -1)
+        for case in ("match", "signed_zero", "unsupported"):
+            with self.subTest(case=case), boost.audit_universal_boost() as audit:
+                runtime = boost.Runtime(65536, None)
+                layouts = []
+
+                def attend(q, k, v, heads, mask=None, **kwargs):
+                    layouts.append(mask.is_contiguous())
+                    if not mask.is_contiguous():
+                        if case == "unsupported":
+                            raise RuntimeError("unsupported mask stride")
+                        if case == "signed_zero":
+                            return -q
+                    return q
+
+                for scale in (1., 1., .5):
+                    actual = joint._checked_row_attention(runtime, attend, x, x, x, 1, bias, {"scale": scale})
+                    self.assertBits(actual, x)
+                self.assertEqual(layouts, [True, False, case != "match", True, False])
+                self.assertEqual(audit['joint_row_hits'], int(case == "match"))
+                self.assertEqual(audit['joint_row_rejected'], 0 if case == "match" else 2)
+                runtime.close()
+                self.assertFalse(runtime.joint_layouts)
+
     def test_external_flux_backend_cannot_corrupt_next_block_bias(self):
         routing = self.make_routing("FLUX2")
         x = torch.arange(72, dtype=torch.float32).reshape(1, 9, 8)

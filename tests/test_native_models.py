@@ -326,6 +326,45 @@ class NativeModelTests(unittest.TestCase):
     def test_krea_native_refiners_joint_attention_and_negative(self): self.joint('Krea2')
     def test_moss_native_rope_joint_attention_and_negative(self): self.joint('MOSS')
 
+    def test_unused_snapref_controls_do_not_require_images(self):
+        from comfy import model_base
+        if not hasattr(model_base, 'Anima'):
+            self.skipTest('Requires native Anima')
+        nodes = importlib.import_module(PKG + '.nodes')
+        prog = importlib.import_module(PKG + '.progressive')
+        chars = importlib.import_module(PKG + '.characters')
+        refs = importlib.import_module(PKG + '.image_reference')
+        cosmos = importlib.import_module(PKG + '.anima_cosmos')
+        snap = importlib.import_module(PKG + '.anima_snapref')
+        pipe = chars.CharacterPipe((chars.Character('left'),))
+        model = SimpleNamespace(model=object.__new__(model_base.Anima), model_options={})
+        model.clone = lambda: model
+        for cls in (nodes.RSMultiCharacterSampler, prog.RSMultiCharacterProgressiveSampler):
+            self.assertIsNot(cls.VALIDATE_INPUTS('typo'), True)
+            for adapter in ('', 'auto', 'v3_fp8'):
+                self.assertIs(cls.VALIDATE_INPUTS(adapter), True)
+                with self.subTest(node=cls.__name__, adapter=adapter), \
+                        patch.object(cosmos, 'prepare_sampler', return_value=(model, None, None)) as prepare, \
+                        patch.object(snap, 'select_snapref') as select, \
+                        patch.object(refs, 'prepare_model_references', side_effect=RuntimeError('past SnapRef')):
+                    with self.assertRaisesRegex(RuntimeError, 'past SnapRef'):
+                        cls().generate(model=model, clip=None, vae=None, character_pipe=pipe,
+                                       prompt='test', negative_prompt='', snapref_adapter=adapter,
+                                       snapref_two_characters=True)
+                    self.assertFalse(prepare.call_args.kwargs['other_reference'])
+                    select.assert_not_called()
+
+        model.get_wrappers = lambda *args: []
+        style = refs.SnapRefImageReference(bytes(3), (1, 1), 512, .8, mode='style')
+        for cls in (nodes.RSMultiCharacterSampler, prog.RSMultiCharacterProgressiveSampler):
+            with self.subTest(node=cls.__name__, style_only=True), \
+                    patch.object(cosmos, 'prepare_sampler', return_value=(model, None, None)), \
+                    patch.object(snap, 'select_snapref', side_effect=RuntimeError('style only')) as select:
+                with self.assertRaisesRegex(RuntimeError, 'style only'):
+                    cls().generate(model=model, clip=None, vae=None, character_pipe=replace(pipe, snapref_style=style),
+                                   prompt='test', negative_prompt='', snapref_adapter='', snapref_two_characters=True)
+                select.assert_called_once_with('auto', False, [], style)
+
     def test_scene_pose_reference_conflicts_report_available_controls(self):
         from comfy import model_base
         if not all(hasattr(model_base, name) for name in ('Krea2', 'MOSSImage')):

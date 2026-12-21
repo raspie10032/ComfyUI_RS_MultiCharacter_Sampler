@@ -26,6 +26,28 @@ class Node {
 }
 (async()=>{
     await extension.beforeRegisterNodeDef(Node,{name:'RSMultiCharacterSampler'});
+    const legacy=new Node();
+    const i=legacy.widgets.length;
+    const adapter=legacy.addWidget('combo','snapref_adapter','');
+    const pair=legacy.addWidget('toggle','snapref_two_characters','auto');
+    legacy.onNodeCreated();
+    legacy.onConfigure({widgets_values_named:{background_prompt:'',snapref_adapter:'auto',snapref_two_characters:false}});
+    assert.deepEqual([adapter.value,pair.value],['auto',false]);
+    legacy.onConfigure({widgets_values_named:{background_prompt:'sky',snapref_adapter:'v3',snapref_two_characters:true}});
+    assert.deepEqual([adapter.value,pair.value],['v3',true]);
+    legacy.onConfigure({widgets_values:[...Array(i),'sky','v3_fp8',true]});
+    assert.deepEqual([adapter.value,pair.value],['v3_fp8',true]);
+    legacy.onConfigure({widgets_values:[...Array(i),'v3_fp8',true]});
+    assert.deepEqual([adapter.value,pair.value],['v3_fp8',true]);
+    legacy.onConfigure({widgets_values_named:{snapref_adapter:'',snapref_two_characters:'auto'}});
+    assert.deepEqual([adapter.value,pair.value],['auto',false]);
+    legacy.onConfigure({widgets_values_named:{snapref_adapter:'v3',snapref_two_characters:true},
+                        widgets_values:[...Array(i),'auto',false]});
+    assert.deepEqual([adapter.value,pair.value],['v3',true]);
+    legacy.onConfigure({widgets_values_named:{snapref_adapter:'sky',snapref_two_characters:'v3_fp8'}});
+    assert.deepEqual([adapter.value,pair.value],['v3_fp8',false]);
+    legacy.onConfigure({widgets_values:[...Array(i),'auto',false]});
+    assert.deepEqual([adapter.value,pair.value],['auto',false]);
     const a=new Node(), original=a.values(), order=a.widgets.map(w=>w.name); a.onNodeCreated();
     const other=new Node();other.onNodeCreated();
     a.choose('moss_8step'); assert.deepEqual(a.values(),original,'selection alone must not mutate controls');

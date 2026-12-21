@@ -156,7 +156,8 @@ class AnimaRouting:
         actual_grid = [s // model.patch_spatial for s in x.shape[-2:]]
         token_boost = None if self.cosmos else self.token_boost
         if (token_boost is not None and (options.get('patches') or options.get('patches_replace')
-                or options.get('optimized_attention_override') or snapref is not None or korean_pass)):
+                or options.get('optimized_attention_override') or korean_pass
+                or (snapref is not None and not token_boost.regional))):
             token_boost = None
         if token_boost is not None:
             from .anima_boost_token import TOKEN_BOOST_KEY
@@ -269,13 +270,16 @@ class AnimaRouting:
                                      len(self.groups), self.pose['strength'], weights, gain, self.pose.get('bank_ids'))
             else:
                 text_boost = self.attention_boost.text_attention if (
-                    self.attention_boost is not None and token_boost is None
+                    self.attention_boost is not None and (token_boost is None or token_boost.regional)
                     and self.role_kv_runtime is None
                     and not any(options.get(key) for key in ('patches', 'patches_replace', 'optimized_attention_override'))
                 ) else None
-                result = route_cross(q, k, v, self.groups, lengths, kinds,
-                                     include_common=self.mode != "cross_exclusive", weights=weights, character_gain=gain,
-                                     attend=text_boost.attend if text_boost is not None else None)
+                result = (text_boost.route(q, k, v, self.groups, lengths, kinds, weights, gain)
+                          if text_boost is not None and not self.cosmos and reference_q is None else None)
+                if result is None:
+                    result = route_cross(q, k, v, self.groups, lengths, kinds,
+                                         include_common=self.mode != "cross_exclusive", weights=weights, character_gain=gain,
+                                         attend=text_boost.attend if text_boost is not None else None)
             self.audit["cross_calls"] += 1
             record["cross_blocks"].append(transformer_options["block_index"])
             if reference_q is not None:
@@ -425,6 +429,8 @@ class AnimaRouting:
         actual_lengths = [self.common_tokens, *self.audit.get('character_text_tokens', lengths[1:])]
         with installed_ops(model.blocks, cross, spatial if self.mode == "cross_self" or weak_spatial else None), \
                 routing_scope(self, model, actual_grid, kinds, lengths, actual_lengths):
+            if token_boost is not None and token_boost.router.active is not None:
+                token_boost.router.active['slot_boost'] = token_boost
             if snapref is None:
                 result = executor(x, timesteps, joined, *args, **kwargs)
             else:

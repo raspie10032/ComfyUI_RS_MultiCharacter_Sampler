@@ -52,11 +52,45 @@ const transient = w => {
     return w;
 };
 
+function restoreSnapRef(node, data) {
+    const adapter = widget(node, "snapref_adapter"), pair = widget(node, "snapref_two_characters");
+    if (!adapter || !pair) return;
+    const named = data?.widgets_values_named;
+    const values = data?.widgets_values;
+    const index = node.widgets.filter(w => w.serialize !== false && w.options?.serialize !== false).indexOf(adapter);
+    const adapters = ["auto", "v3", "v3_fp8"];
+    let choice = named?.snapref_adapter, two = named?.snapref_two_characters;
+    if (choice === undefined && Array.isArray(values) && index >= 0) {
+        // Some older graphs stored background_prompt just before these controls.
+        const offset = adapters.includes(values[index + 1]) ? index + 1 : index;
+        choice = values[offset];
+        two ??= values[offset + 1];
+    }
+    if (adapters.includes(two)) {
+        // A positional shift can also be copied into the named values on resave.
+        choice = two;
+        two = false;
+    }
+    if (choice !== undefined || two !== undefined) {
+        adapter.value = choice || "auto";
+        pair.value = two === true;
+    } else if (adapter.value == null || adapter.value === "") {
+        adapter.value = "auto";
+        pair.value = false;
+    }
+}
+
 let catalog;
 app.registerExtension({
     name: "RS.MultiCharacter.Presets",
     async beforeRegisterNodeDef(nodeType, nodeData) {
         if (!["RSMultiCharacterSampler", "RSMultiCharacterProgressiveSampler"].includes(nodeData.name)) return;
+        const configured = nodeType.prototype.onConfigure;
+        nodeType.prototype.onConfigure = function (data) {
+            const result = configured?.apply(this, arguments);
+            restoreSnapRef(this, data);
+            return result;
+        };
         // Fetch once from this extension's static assets. No model auto-detection or execution override.
         try {
             catalog ??= fetch(new URL("./model_presets.json", import.meta.url)).then(r => {

@@ -278,7 +278,10 @@ class TokenRegionalLora:
         if q.shape[1] != math.prod(grid):
             raise ValueError("Token LoRA image grid does not match attention.")
         positive = state['positive']
-        if len(positive) != q.shape[0]:
+        if len(positive) == 1 and self.family == "Anima" and affinity is not caption_affinity:
+            row = slice(positive[0], positive[0] + 1)
+            q, k = q[row], k[row]
+        elif len(positive) != q.shape[0]:
             q, k = q[list(positive)], k[list(positive)]
         cache = state.get('affinity_constants')
         constants = None
@@ -371,8 +374,15 @@ class TokenRegionalLora:
         return self.coefficients(name, 'text', None, caption_view).reshape(length, 1, 1)
 
     def linear(self, original, adapters, role, parent, x, *args, **kwargs):
-        base = original(x, *args, **kwargs)
         state = self.active
+        if state is not None and role == 'image' and not args and not kwargs:
+            pending = state.get('hooked_projection')
+            if pending is not None and getattr(original, '__self__', None) is pending[0]:
+                layer, boost, kind = pending
+                output = boost.project(layer, x, kind, inside_forward=True)
+                if output is not None:
+                    return output
+        base = original(x, *args, **kwargs)
         if state is None:
             return base
         rows = None
@@ -390,6 +400,13 @@ class TokenRegionalLora:
                 x, base = x[index:index+1], base[index:index+1]
             else:
                 x, base = x[list(rows)], base[list(rows)]
+        boost = state.get('slot_boost')
+        if boost is not None and len(adapters) > 2 and not args and not kwargs:
+            updated = boost.slot_delta(adapters, role, parent, x, base)
+            if updated is not None:
+                self.audit['adapter_calls'] += len(adapters)
+                base = updated
+                adapters = ()
         for name, adapter in adapters:
             if role == 'text_taps':
                 weights = self.coefficients(name, 'text', parent, x[:, :, 0]).unsqueeze(2)

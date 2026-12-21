@@ -20,8 +20,8 @@ from triton.experimental.gluon._runtime import GluonASTSource
 
 from attention import _MMA16, _async_attention, _masked_attention, _reduction, _split_mma
 from blackwell_projection import gemm, norm_projection, runtime_ffn
-from blackwell_text import check_text_tiles, cross_zero_tiles, flash_pad, flash_reduction
-from projection import _project
+from blackwell_text import check_text_tiles, cross_indexed, cross_zero_tiles, flash_pad, flash_reduction
+from projection import _project, _slot_updates
 
 
 _pointer = ct.c_void_p
@@ -86,7 +86,7 @@ def compile_triton(fn, target, signature, constants, *, aligned=(), warps, stage
         options["ptx_version"] = 87
     kernel = triton.compile(source, target=target, options=options)
 
-    if fn in (_masked_attention, cross_zero_tiles) and target.arch == 120:
+    if fn in (_masked_attention, cross_zero_tiles, cross_indexed) and target.arch == 120:
         # Match the eight-element BF16 accumulation order of efficient SDPA on SM 12.0.
         ptx, count = _MMA16.subn(_split_mma, kernel.asm["ptx"])
         if not count:
@@ -179,6 +179,22 @@ def ada_ffn_kernels(target):
         )
 
 
+def indexed_kernels(target):
+    if target.arch not in (89, 120):
+        return
+    yield "text-index-flags", compile_triton(
+        check_text_tiles, target, ("*bf16", "*bf16", "*i32", "i32", "i32"),
+        dict(PARTS=0), aligned=(("K", 16), ("V", 16), ("KS", 8), ("VS", 8)), warps=4, stages=1,
+    )
+    warps = 4
+    constants = dict(WARPS=warps, ORDER=_reduction(interleaved=True),
+                     CONSTRAINTS=",".join(["=f"] * 32 + ["f"] * 64))
+    yield "text-indexed", compile_triton(
+        cross_indexed, target, ("*bf16",) * 5 + ("*i32", "*i32", "i32"), constants,
+        aligned=[(arg, 16) for arg in ("Q", "K", "V", "Mask", "O")], warps=warps, stages=1,
+    )
+
+
 def text_kernels(target):
     if target.arch not in (80, 89, 120):
         return
@@ -244,6 +260,16 @@ def blackwell_runtime_ffn_kernels(target):
         )
 
 
+def slot_kernels(target):
+    if target.arch in (89, 120):
+        for name, mixed in (("slot-updates", False), ("slot-mixed", True)):
+            yield name, compile_triton(
+                _slot_updates, target, ("*bf16",) * 22 + ("i32",) * 3, dict(RM=64, RN=128, MIXED=mixed),
+                aligned=[(arg, 16) for arg in _slot_updates.arg_names[:22]] + [("N", 8)],
+                warps=4, stages=1,
+            )
+
+
 def main():
     if triton.__version__ != "3.8.0" or torch.version.cuda != "13.0":
         raise RuntimeError("Use Triton 3.8.0 and CUDA 13.0 to build the reference kernels")
@@ -257,8 +283,8 @@ def main():
                 target = GPUTarget("cuda", arch, 32)
                 kernels = manifest[str(arch)] = {}
                 bundle.writestr(f"{arch}/adaln.cubin", compile_adaln(arch))
-                for build in (attention_kernels, projection_kernels, ada_ffn_kernels, text_kernels,
-                              blackwell_kernels, blackwell_runtime_ffn_kernels):
+                for build in (attention_kernels, projection_kernels, ada_ffn_kernels, text_kernels, indexed_kernels,
+                              blackwell_kernels, blackwell_runtime_ffn_kernels, slot_kernels):
                     for name, (cubin, metadata) in build(target):
                         bundle.writestr(f"{arch}/{name}.cubin", cubin)
                         kernels[name] = metadata

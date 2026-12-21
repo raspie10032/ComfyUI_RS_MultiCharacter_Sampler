@@ -71,6 +71,15 @@ def validate_settings(settings):
 
 
 class RSMultiCharacterSampler:
+    SNAPREF_ADAPTERS = ("auto", "v3", "v3_fp8")
+
+    @classmethod
+    def VALIDATE_INPUTS(cls, snapref_adapter="auto"):
+        # Older graphs can send an empty background prompt in the adapter slot.
+        if snapref_adapter in (None, "") or snapref_adapter in cls.SNAPREF_ADAPTERS:
+            return True
+        return "Choose auto, v3 or v3_fp8 for the SnapRef adapter."
+
     @classmethod
     def INPUT_TYPES(cls):
         from comfy.samplers import KSampler
@@ -110,7 +119,7 @@ class RSMultiCharacterSampler:
                 "tooltip": "Anima only. Applies the Korean pack to active text boxes whose literal text contains Hangul. The beta pack downloads on first use."}),
             "anima_boost": ("BOOLEAN", {"default": False, "label_on": "Model Boost", "label_off": "Standard",
                 "tooltip": "Selects the boost for the connected model. Acceleration depends on your GPU, driver and workflow. If unavailable, generation uses standard sampling."}),
-            "snapref_adapter": (["auto", "v3", "v3_fp8"], {"default": "auto",
+            "snapref_adapter": (list(cls.SNAPREF_ADAPTERS), {"default": "auto",
                 "tooltip": "Anima SnapRef. Auto keeps v2a for character references, v2s for shared style and uses v3 BF16 for Two characters. Downloads only the selected adapter on first use. v3_fp8 is smaller and may give different results."}),
             "snapref_two_characters": ("BOOLEAN", {"default": False,
                 "tooltip": "Use the SnapRef v3 two-character branch with one or two active snapref or snapref_char images. An optional shared style image is separate. Describe the second person in the prompt when using one picture."}),
@@ -201,7 +210,7 @@ class RSMultiCharacterSampler:
         if family == 'Anima':
             from .anima_cosmos import prepare_sampler
             model, cosmos, page = prepare_sampler(model, cosmos_reference, settings,
-                other_reference=bool(refs or snap_style is not None or snapref_two_characters), pose=pose_control)
+                other_reference=bool(refs or snap_style is not None), pose=pose_control)
         model, pipe_pose_status = apply_pipe_pose(model, vae, pipe, family, settings['width'], settings['height'],
                                                   unique_id, cosmos=bool(cosmos))
         if pipe_pose_status and (action_tags := pipe_pose_status.get('action_tags')):
@@ -234,12 +243,16 @@ class RSMultiCharacterSampler:
             raise ValueError('SnapRef requires Anima and SnapRef on all active references. Disconnect the reference-frame adapter.')
         if use_snapref and model.get_wrappers(WrappersMP.DIFFUSION_MODEL, 'snapref'):
             raise ValueError('Disconnect the standalone SnapRef MODEL node to use RS SnapRef references.')
-        if use_snapref or snapref_two_characters:
+        if use_snapref:
             from .anima_snapref import select_snapref
-            if use_image_settings and use_snapref:
+            if use_image_settings:
                 snapref_adapter = stored.get('snapref_adapter', snapref_adapter)
                 if len(snap_refs) in (1, 2):
                     snapref_two_characters = stored.get('snapref_two_characters', snapref_two_characters)
+            if snapref_adapter in (None, ''):
+                snapref_adapter = 'auto'
+            if not snap_refs:
+                snapref_two_characters = False
             snap_asset, snap_refs = select_snapref(snapref_adapter, snapref_two_characters, snap_refs, snap_style)
             settings.update(snapref_adapter=snapref_adapter, snapref_two_characters=snapref_two_characters)
         if use_snapref or v2_refs:

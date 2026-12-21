@@ -195,10 +195,12 @@ class PackageTests(unittest.TestCase):
             for arch, entries in manifest.items():
                 self.assertIn('attention-full', entries)
                 self.assertIn('attention-tail', entries)
+                self.assertEqual('slot-updates' in entries, arch in ('89', '120'))
+                self.assertEqual('slot-mixed' in entries, arch in ('89', '120'))
                 self.assertEqual('attention-staged-padded' in entries, arch == '89')
                 for variant in ('full', 'padded-tail'):
                     self.assertEqual(f'attention-blackwell-{variant}' in entries, arch == '120')
-                for name in ('text-tile-flags-32', 'text-attention-masked'):
+                for name in ('text-tile-flags-32', 'text-attention-masked', 'text-index-flags', 'text-indexed'):
                     self.assertEqual(name in entries, arch in ('89', '120'))
                 for name in ('text-tile-flags-16', 'text-attention-flash'):
                     self.assertEqual(name in entries, arch in ('89', '120'))

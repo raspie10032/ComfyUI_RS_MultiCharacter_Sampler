@@ -21,6 +21,33 @@ from .routing import (token_groups, BoxGroups, sigma_progress, stepped_common_we
 MAX_CACHED_BIAS_BYTES = 64 * 1024**2
 
 
+def _checked_row_attention(runtime, original, q, k, v, heads, bias, kwargs):
+    """Verify a stride-zero mask against the dense SDPA layout once per sample."""
+    from .anima_attention import sdpa_configuration
+    from .universal_boost import count
+
+    layout = (q.device, heads, tuple((t.dtype, t.shape, t.stride()) for t in (q, k, v, bias)),
+              kwargs.get('scale'), kwargs.get('enable_gqa'), kwargs.get('skip_output_reshape'),
+              sdpa_configuration() if q.is_cuda else (), torch.are_deterministic_algorithms_enabled())
+    accepted = runtime.joint_layouts.get(layout)
+    if accepted:
+        count('joint_row_hits')
+        return original(q, k, v, heads, mask=bias, **kwargs)
+    expected = original(q, k, v, heads, mask=bias.contiguous(), **kwargs)
+    if accepted is False:
+        return expected
+    try:
+        candidate = original(q, k, v, heads, mask=bias, **kwargs)
+        accepted = (candidate.dtype == expected.dtype and candidate.shape == expected.shape
+                    and torch.equal(candidate.contiguous().view(torch.uint8),
+                                    expected.contiguous().view(torch.uint8)))
+    except RuntimeError:
+        accepted = False
+    runtime.joint_layouts[layout] = accepted
+    count('joint_row_verified' if accepted else 'joint_row_rejected')
+    return expected
+
+
 def _moss_caption_tables(device, dim, lengths):
     remaining = sum(lengths)
     omega = 10000. ** (-torch.arange(0, dim//4, 2, device=device, dtype=torch.float64)/(dim//4))
@@ -412,11 +439,22 @@ class JointRouting:
         limit = MAX_CACHED_BIAS_BYTES
         if regions is not None:
             limit = min(limit, regions.budget - regions.reserved)
-        if plans is not None and bias_bytes <= limit:
-            layout = (q.device, q.dtype, compact)
+        # If the dense mask exceeds the cache, keep just one bias row per cell.
+        # Never bypass the model-specific compact or grouped attention paths.
+        stream_rows = False
+        if plans is not None and joint and not compact and not grouped and not redux and bias_bytes > limit:
+            runtime = state.get('shared') or regions
+            if runtime is not None:
+                cells = len(groups.cells) if isinstance(groups, BoxGroups) else len(groups)
+                # Bound the retained long indices, gain vectors and bias rows.
+                plan_bytes = (1 + len(groups) + cells) * n * (16 + 2 * q.element_size())
+                stream_rows = plan_bytes <= min(limit, runtime.budget - runtime.reserved)
+        if plans is not None and (bias_bytes <= limit or stream_rows):
+            layout = (q.device, q.dtype, compact, stream_rows)
             if joint not in plans or plans[joint][0] != layout:
                 with self.pause_malloc_graph():
-                    plans[joint] = layout, tuple(self.attention_calls(state, q, joint, image_start, text_start, compact))
+                    plans[joint] = layout, tuple(self.attention_calls(
+                        state, q, joint, image_start, text_start, compact or stream_rows))
             elif state.get('shared') is not None or regions is not None:
                 from .universal_boost import count
                 count('joint_plan_hits')
@@ -483,12 +521,21 @@ class JointRouting:
             if result is None:
                 if compact_moss and bias is not None and bias.stride(0) == 0:
                     result = boost.attention(original, route_q, route_k, values, heads, bias, **kwargs)
+                elif stream_rows and bias is not None and not bias.is_contiguous():
+                    if regions is not None or (q.is_cuda and torch.cuda.is_current_stream_capturing()):
+                        result = original(route_q, route_k, values, heads, mask=bias.contiguous(), **kwargs)
+                    else:
+                        result = _checked_row_attention(runtime, original, route_q, route_k, values, heads, bias, kwargs)
                 elif grouped or (compact_krea and bias is not None):
                     result = krea_boost.regional_attention(original, route_q, route_k, values, heads, bias,
                                                            grouped=grouped, compact_bias=compact_krea, **kwargs)
                 else:
                     result = original(route_q, route_k, values, heads, mask=bias, **kwargs)
             out.index_copy_(out_dim, queries, result)
+            # Drop the previous cell before allocating the next packed Q/K/V.
+            del result, route_q, route_k, values
+            if reuse:
+                shared_keys = shared_kv = None
         if joint:
             state['record']['joint_calls'] += 1
             self.audit['cross_calls'] += 1

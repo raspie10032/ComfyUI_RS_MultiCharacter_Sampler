@@ -23,16 +23,40 @@ def check_text_tiles(K, V, Flags, KS, VS, PARTS: tl.constexpr):
     k = tl.load(K + row * KS + col)
     v = tl.load(V + row * VS + col)
     nonzero = tl.sum(((k != 0) | (v != 0)).to(tl.int32), 0)
-    tl.store(Flags + head * PARTS + piece, nonzero)
+    if PARTS == 0:
+        tl.store(Flags + piece * 16 + head, nonzero)
+    else:
+        tl.store(Flags + head * PARTS + piece, nonzero)
 
 
 @g.jit
 def cross_zero_tiles(Q, K, V, Mask, O, Flags, N, QS, KS, VS,
                      ORDER: gl.constexpr, CONSTRAINTS: gl.constexpr, WARPS: gl.constexpr):
+    _cross(Q, K, V, Mask, O, Flags, None, N, QS, KS, VS, ORDER, CONSTRAINTS, WARPS, False)
+
+
+@g.jit
+def cross_indexed(Q, K, V, Mask, O, Flags, Plan, N,
+                  ORDER: gl.constexpr, CONSTRAINTS: gl.constexpr, WARPS: gl.constexpr):
+    _cross(Q, K, V, Mask, O, Flags, Plan, N, 2048, 2048, 2048, ORDER, CONSTRAINTS, WARPS, True)
+
+
+@g.jit
+def _cross(Q, K, V, Mask, O, Flags, Plan, N, QS, KS, VS,
+           ORDER: gl.constexpr, CONSTRAINTS: gl.constexpr, WARPS: gl.constexpr, INDEXED: gl.constexpr):
     head = gl.program_id(1)
     rows: gl.constexpr = 16 * WARPS
     width: gl.constexpr = 128
-    W: gl.constexpr = 1024
+    if INDEXED:
+        # Each block owns one disjoint group of image rows and one or two
+        # character banks. Bank 0 is always the shared caption.
+        plan = Plan + gl.program_id(0) * (rows + 2)
+        first_bank = gl.load(plan + rows)
+        second = gl.load(plan + rows + 1)
+        tiles = gl.where(second == 0, 8, 12)
+        Mask = Mask + gl.where(second == 0, 0, 1024)
+    else:
+        tiles = 8
     mma: gl.constexpr = gl.NVMMADistributedLayout(version=[2, 0], warps_per_cta=[WARPS, 1],
                                                  instr_shape=[16, 8])
     dot_a: gl.constexpr = gl.DotOperandLayout(0, mma, 2)
@@ -54,6 +78,8 @@ def cross_zero_tiles(Q, K, V, Mask, O, Flags, N, QS, KS, VS,
     kd = gl.arange(0, 64, layout=gl.SliceLayout(1, key))
     vi = gl.arange(0, 64, layout=gl.SliceLayout(1, image))
     cols = gl.arange(0, 128, layout=gl.SliceLayout(0, order))
+    if INDEXED:
+        qi = gl.load(plan + gl.arange(0, rows, layout=gl.SliceLayout(1, image)))
     q = gl.load(Q + head * 128 + qi[:, None] * QS + qd[None, :], qi[:, None] < N, 0)
     q0, q1 = _split_columns(gl.convert_layout(q, order), rows, 128)
     q0, q1 = gl.convert_layout(q0, dot_a), gl.convert_layout(q1, dot_a)
@@ -63,17 +89,23 @@ def cross_zero_tiles(Q, K, V, Mask, O, Flags, N, QS, KS, VS,
     numerator = zeros
     denominator = gl.full((rows,), 0.0, gl.float32, row_layout)
     previous = gl.full((rows,), float("-inf"), gl.float32, row_layout)
-    for tile in range(W // 128):
-        start = tile * 128
-        flag = Flags + head * (W // 32) + tile * 4
-        active = (gl.load(flag) | gl.load(flag + 1) | gl.load(flag + 2) | gl.load(flag + 3)) != 0
+    for tile in range(tiles):
+        if INDEXED:
+            bank = gl.where(tile < 4, 0, gl.where(tile < 8, first_bank, second))
+            start = bank * 512 + (tile % 4) * 128
+            flag = Flags + head + (start // 32) * 16
+            active = (gl.load(flag) | gl.load(flag + 16) | gl.load(flag + 32) | gl.load(flag + 48)) != 0
+        else:
+            start = tile * 128
+            flag = Flags + head * 32 + tile * 4
+            active = (gl.load(flag) | gl.load(flag + 1) | gl.load(flag + 2) | gl.load(flag + 3)) != 0
         logits = gl.full((rows, width), 0.0, gl.float32, order)
         if active:
             k0 = gl.convert_layout(gl.load(keys + start * KS), dot_b)
             k1 = gl.convert_layout(gl.load(keys + start * KS + 64), dot_b)
             dots = mma_v2(q1, k1, mma_v2(q0, k0, zeros))
             logits = gl.convert_layout(dots, order) * 0.08838834764831845
-        bias = gl.load(Mask + start + cols).to(gl.float32)
+        bias = gl.load(Mask + tile * 128 + cols).to(gl.float32)
         logits = (logits + bias[None, :]) * 1.4426950408889634
         maximum = gl.maximum(previous, gl.max(logits, 1))
         working_max = gl.where(maximum == float("-inf"), 0.0, maximum)

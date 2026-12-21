@@ -280,3 +280,34 @@ def project(x, w, *, kind, capability, table=None, factors=(), positive=0, resid
         kernel = _load_kernel(x.device, arch, name)
         kernel(grid, torch.cuda.current_stream(x.device).cuda_stream, arguments)
     return out
+
+
+_slot_args = Struct("@22Q3i2Q")
+
+
+def slot_updates(base, factors):
+    """Sum 3–10 ordered BF16 updates without materializing full-size deltas."""
+    count = len(factors)
+    n = base.shape[-1]
+    m = base.numel() // max(1, n)
+    ranks = [up.shape[-1] for _, up in factors]
+    if (not base.is_cuda or n not in (2048, 8192) or not 0 < m <= 16384 or not 3 <= count <= 10
+            or any(rank not in (32, 64, 128) or low.shape != (*base.shape[:-1], rank) or up.shape != (n, rank)
+                   for (low, up), rank in zip(factors, ranks))):
+        raise ValueError("Invalid Anima slot update geometry")
+    buffers = [base, *(v for pair in factors for v in pair)]
+    if any(t.device != base.device or t.dtype != torch.bfloat16 or t.is_neg()
+           or not t.is_contiguous() or t.data_ptr() % 16 for t in buffers):
+        raise ValueError("Expected aligned contiguous BF16 slot operands")
+    with torch.cuda.device(base.device):
+        name, layout = "slot-updates", count
+        if max(ranks) > 32:
+            name = "slot-mixed"
+            layout = sum((rank // 32) << (3 * i) for i, rank in enumerate(ranks))
+        kernel = _load_kernel(base.device, _arch(base.device), name)
+        output = torch.empty_like(base)
+        pointers = [t.data_ptr() for t in buffers[1:]]
+        arguments = _slot_args.pack(base.data_ptr(), output.data_ptr(), *pointers,
+                                    *([0] * (20 - len(pointers))), m, n, layout, 0, 0)
+        kernel(((m + 63) // 64, n // 128, 1), torch.cuda.current_stream(base.device).cuda_stream, arguments)
+    return output

@@ -2,6 +2,7 @@
 """Fused image projections and replayable caption affinity for one RS job."""
 
 import logging
+import math
 from functools import partial
 
 import torch
@@ -22,11 +23,23 @@ def supports_image_tokens(tokens):
     return 3072 <= tokens <= 4608 and tokens % 16 == 0
 
 
+def _short_affinity(q, k, groups, *, out):
+    if k.shape[1] > 128:
+        return selected_caption_affinity(q, k, groups, out=out)
+    keys = k.transpose(1, 2).float().transpose(-1, -2)
+    logits = (q.transpose(1, 2).float() @ keys) * (1 / math.sqrt(q.shape[-1]))
+    exp = (logits - logits.amax(dim=-1, keepdim=True)).exp()
+    # Keep the original projection geometry for each 256-query reduction.
+    mass = torch.cat([part.contiguous() @ groups for part in exp.split(256, dim=2)], dim=2)
+    return torch.mean(mass / mass.sum(-1, keepdim=True).clamp_min(1e-12), 1, out=out)
+
+
 class TokenBoost:
     def __init__(self, router, capability, audit):
         self.router = router
         self.capability = capability
         self.audit = audit
+        self.regional = capability in ((8, 9), (12, 0))
         self.verified = {}
         self.graphs = {}
         self.gelu = None
@@ -69,11 +82,151 @@ class TokenBoost:
             weights = self.router.coefficients(name, role, parent, image)
             up, down, alpha = prepared.weights[:3]
             scale = 1. if alpha is None else alpha / down.shape[0]
-            hidden = F.linear(image, down) * (weights * scale)
-            factors.append((hidden, up))
-        return tuple(factors), positive
+            factors.append((down, weights * scale, up))
+        projections = self._down_projections(image, [down for down, _, _ in factors])
+        return tuple((low * scale, up) for low, (_, scale, up) in zip(projections, factors)), positive
 
-    def project(self, layer, x, kind, *, activation=None, residual=None, gate=None):
+    def _slot_down(self, x, matrices, key):
+        # Wider GEMMs can select a different reduction. Keep unfamiliar
+        # geometries separate and verify each new grouping before reuse.
+        width = x.shape[-1]
+        group = 1
+        if x.numel() // width == 4096 and width in (2048, 8192):
+            if self.capability == (8, 9):
+                group = 8 if width == 2048 else 4
+            elif width == 2048:
+                group = 10
+        if group == 1:
+            return [F.linear(x, w) for w in matrices]
+        lows = []
+        for i in range(0, len(matrices), group):
+            chunk = matrices[i:i + group]
+            if len(chunk) == 1:
+                lows.append(F.linear(x, chunk[0]))
+            else:
+                lows.extend(F.linear(x, torch.cat(chunk)).chunk(len(chunk), dim=-1))
+        if key not in self.verified:
+            separate = torch.cat([F.linear(x, w) for w in matrices], dim=-1)
+            if not torch.equal(torch.cat(lows, dim=-1).view(torch.int16), separate.view(torch.int16)):
+                raise RuntimeError('BF16 grouped down projection differs from native operators')
+        return lows
+
+    def slot_delta(self, adapters, role, parent, x, base):
+        """Apply the positive row's updates in order, before any post-hooks."""
+        if (not self.regional or not 3 <= len(adapters) <= 10 or role not in ('image', 'text')
+                or not x.is_cuda or x.dtype != torch.bfloat16 or base.dtype != x.dtype
+                or x.device != base.device or x.shape[0] != 1 or not x.is_contiguous()
+                or x.data_ptr() % 16 or x.is_neg() or torch.is_grad_enabled()
+                or torch.is_autocast_enabled('cuda') or torch.compiler.is_compiling()
+                or x.shape[-1] not in (1024, 2048, 8192) or base.shape[-1] not in (2048, 8192)
+                or base.shape[:-1] != x.shape[:-1] or not base.is_contiguous()
+                or not 0 < x.numel() // x.shape[-1] <= 16384):
+            return None
+        ranks = tuple(adapter.weights[1].shape[0] for _, adapter in adapters
+                      if not getattr(adapter, 'rs_mc_is_lokr', False)
+                      and getattr(adapter, 'rs_mc_offset', None) is None
+                      and adapter.weights[1].ndim == 2)
+        if len(ranks) != len(adapters) or any(r not in (8, 16, 32, 64, 128) for r in ranks):
+            return None
+        # Tiny GEMVs and SM120 rank-64 wide FFNs can use a different
+        # native reduction. Avoid relying on a zero first update to detect it.
+        if max(ranks) > 32 and x.numel() // x.shape[-1] < 16:
+            return None
+        # Split around native rank-64 updates on SM120 instead of discarding
+        # all eligible neighbours. Never reorder the additions.
+        split = self.capability == (12, 0) and 64 in ranks and base.shape[-1] == 8192
+        if split and not any(64 not in ranks[i:i+3] for i in range(len(ranks) - 2)):
+            return None
+        key = ('slots', role, x.device, x.shape, base.shape, ranks,
+               torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction)
+        if self.verified.get(key) is False:
+            return None
+        from .anima_boost_cuda import slot_updates
+
+        with torch.cuda.device(x.device):
+            if torch.cuda.is_current_stream_capturing():
+                return None
+        parts = []
+        for (name, adapter), rank in zip(adapters, ranks):
+            if (adapter.weights[0].shape != (base.shape[-1], rank)
+                    or adapter.weights[1].shape != (rank, x.shape[-1])):
+                return None
+            ident = (id(adapter), x.device, x.dtype)
+            prepared = self.router.prepared.get(ident)
+            if prepared is None:
+                prepared = self.router.prepared[ident] = prepare_factors(adapter, x)
+            up, down, alpha = prepared.weights[:3]
+            if not down.is_contiguous() or down.data_ptr() % 16 or down.is_neg():
+                return None
+            weights = self.router.coefficients(name, role, parent, x)
+            parts.append((down, weights * (1. if alpha is None else alpha / rank), up))
+        try:
+            # Only rank-32 downs have a verified grouped reduction.
+            matrices = [down for down, _, _ in parts if down.shape[0] == 32]
+            grouped = iter(self._slot_down(x, matrices, key) if matrices else ())
+            factors = []
+            for down, scale, up in parts:
+                low = next(grouped) if down.shape[0] == 32 else F.linear(x, down)
+                factors.append((low * scale, up))
+            # Apply alpha at native rank. Pad only the operands of the up
+            # projection and keep the original factors for the reference.
+            inputs = factors
+            if min(ranks) < 32:
+                inputs = [(F.pad(h, (0, 32 - rank)), F.pad(w, (0, 32 - rank))) if rank < 32 else (h, w)
+                          for (h, w), rank in zip(factors, ranks)]
+            if split:
+                result, start, calls, wide = base, 0, 0, 0
+                for i, rank in enumerate((*ranks, None)):
+                    if rank not in (64, None):
+                        continue
+                    if i - start >= 3:
+                        result = slot_updates(result, inputs[start:i])
+                        calls += 1
+                        wide += int(128 in ranks[start:i])
+                    else:
+                        for hidden, up in factors[start:i]:
+                            result = result + F.linear(hidden, up)
+                    if rank == 64:
+                        result = result + F.linear(*factors[i])
+                    start = i + 1
+            else:
+                result = slot_updates(base, inputs)
+                calls, wide = 1, int(max(ranks) > 32)
+            if key not in self.verified:
+                expected = base
+                for hidden, up in factors:
+                    expected = expected + F.linear(hidden, up)
+                if not torch.equal(result.view(torch.int16), expected.view(torch.int16)):
+                    raise RuntimeError('BF16 slot update differs from native operators')
+                self.verified[key] = True
+        except (RuntimeError, ValueError, KeyError, OSError) as error:
+            self.verified[key] = False
+            log.warning('RS Anima Boost: using native slot updates for %s (%s)', key, error)
+            return None
+        self.audit['slot_update_calls'] = self.audit.get('slot_update_calls', 0) + calls
+        if wide:
+            self.audit['slot_wide_calls'] = self.audit.get('slot_wide_calls', 0) + wide
+        return result
+
+    def _down_projections(self, image, matrices):
+        # Keep the wide SM120 FFN projection on the original reduction path.
+        if (len(matrices) == 2 and self.regional
+                and (self.capability == (8, 9) or image.shape[-1] == 2048)
+                and all(w.is_contiguous() and w.data_ptr() % 16 == 0 for w in matrices)):
+            key = ('paired', image.device, image.shape, torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction)
+            if self.verified.get(key) is not False:
+                pair = F.linear(image, torch.cat(matrices)).chunk(2, dim=-1)
+                if key not in self.verified:
+                    expected = tuple(F.linear(image, w) for w in matrices)
+                    self.verified[key] = all(torch.equal(a.view(torch.int16), b.view(torch.int16))
+                                             for a, b in zip(expected, pair))
+                    if not self.verified[key]:
+                        return expected
+                self.audit['paired_down_calls'] = self.audit.get('paired_down_calls', 0) + 1
+                return pair
+        return tuple(F.linear(image, w) for w in matrices)
+
+    def project(self, layer, x, kind, *, activation=None, residual=None, gate=None, inside_forward=False):
         from comfy import ops
 
         out_width, in_width = _PROJECTION_SHAPES[kind]
@@ -81,7 +234,7 @@ class TokenBoost:
         if (not x.is_cuda or x.dtype != torch.bfloat16 or not x.is_contiguous() or x.data_ptr() % 16
                 or x.shape[-1] != in_width or not supports_image_tokens(tokens)
                 or type(layer) not in (ops.disable_weight_init.Linear, ops.manual_cast.Linear)
-                or layer._forward_hooks or layer._forward_pre_hooks
+                or (layer._forward_hooks and not inside_forward) or layer._forward_pre_hooks
                 or layer.weight_function or layer.bias_function
                 or (residual is not None and (residual.shape != (*x.shape[:-1], out_width)
                     or not residual.is_contiguous() or residual.dtype != x.dtype or gate.dtype != x.dtype
@@ -95,6 +248,8 @@ class TokenBoost:
         if self.verified.get(key) is False:
             return None
 
+        if adapter_count > 2:
+            return None
         ops.run_every_op()
         with ops.CastBiasWeightContext(layer, x, offloadable=True) as (weight, bias):
             if (bias is not None or weight is None or weight.device != x.device
@@ -142,6 +297,17 @@ class TokenBoost:
             return module(x, context, rope_emb=rope, transformer_options=options)
 
         def project(layer, inputs, kind='qkv'):
+            if self.regional and layer._forward_hooks and not layer._forward_pre_hooks:
+                # SnapRef adds its delta in a post-hook. Let Module.__call__
+                # run that hook once, after TokenRegionalLora.linear.
+                state = self.router.active
+                if 'hooked_projection' in state:
+                    return layer(inputs)
+                state['hooked_projection'] = (layer, self, kind)
+                try:
+                    return layer(inputs)
+                finally:
+                    del state['hooked_projection']
             output = self.project(layer, inputs, kind)
             return layer(inputs) if output is None else output
 
@@ -205,14 +371,15 @@ class TokenBoost:
                     torch.index_select(q, 2, heads, out=query)
                     torch.index_select(k, 1, indices, out=selected)
                     torch.index_select(selected, 2, heads, out=keys)
+                    compute = _short_affinity if self.regional else selected_caption_affinity
                     capture_stream = torch.cuda.Stream(device=q.device)
                     capture_stream.wait_stream(stream)
                     with torch.cuda.stream(capture_stream):
-                        selected_caption_affinity(query, keys, groups, out=value)
+                        compute(query, keys, groups, out=value)
                     stream.wait_stream(capture_stream)
                     graph = torch.cuda.CUDAGraph()
                     with torch.cuda.graph(graph, stream=capture_stream, capture_error_mode='thread_local'):
-                        selected_caption_affinity(query, keys, groups, out=value)
+                        compute(query, keys, groups, out=value)
                     graph.replay()
                     expected = caption_affinity(q, k, lengths, spans, constants)
                     if not torch.equal(value.view(torch.int32), expected.view(torch.int32)):

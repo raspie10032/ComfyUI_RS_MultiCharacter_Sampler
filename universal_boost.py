@@ -93,6 +93,7 @@ class Runtime:
         self.reference = None
         self.reference_keys = set()
         self.reference_layouts = {}
+        self.joint_layouts = {}
         self.buffers = {}
         self.graphs = {}
         self.deferred = None
@@ -255,6 +256,7 @@ class Runtime:
         self.graphs.clear()
         self.buffers.clear()
         self.reference_layouts.clear()
+        self.joint_layouts.clear()
         self.reference_keys.clear()
         self.reference = None
         self.reserved = 0

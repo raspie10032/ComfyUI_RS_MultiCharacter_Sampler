@@ -62,3 +62,38 @@ def _project(
         residual = tl.load(Residual + row[:, None] * N + col[None, :], valid, 0).to(tl.float32)
         intermediate = tl.fma(gate, intermediate.to(tl.float32), residual).to(tl.bfloat16)
     tl.store(Y + row[:, None]*N + col[None, :], intermediate, (row[:, None] < row_end) & (col[None, :] < N))
+
+
+@triton.jit
+def _slot_updates(
+    Base, Out, A0, B0, A1, B1, A2, B2, A3, B3, A4, B4,
+    A5, B5, A6, B6, A7, B7, A8, B8, A9, B9, M, N, Layout,
+    RM: tl.constexpr, RN: tl.constexpr, MIXED: tl.constexpr,
+):
+    # Only the positive CFG row is supplied. The low-rank inputs already
+    # include the per-token coefficients, in the original adapter order.
+    row = tl.program_id(0) * RM + tl.arange(0, RM)
+    col = tl.program_id(1) * RN + tl.arange(0, RN)
+    rank = tl.arange(0, 32)
+    offset = row[:, None] * N + col[None, :]
+    value = tl.load(Base + offset, row[:, None] < M, other=0)
+    lows = (A0, A1, A2, A3, A4, A5, A6, A7, A8, A9)
+    ups = (B0, B1, B2, B3, B4, B5, B6, B7, B8, B9)
+    for i in tl.static_range(10):
+        # Mixed layouts store a 3-bit count of 32-wide tiles per slot.
+        blocks = ((Layout >> (3 * i)) & 7) if MIXED else 1
+        if (blocks != 0 if MIXED else i < Layout):
+            a = tl.load(lows[i] + row[:, None] * (32 * blocks) + rank[None, :], row[:, None] < M, other=0)
+            b = tl.load(ups[i] + col[None, :] * (32 * blocks) + rank[:, None])
+            accum = tl.dot(a, b)
+            if MIXED:
+                # Keep one FP32 accumulator until the entire adapter is complete.
+                for tile in range(1, blocks):
+                    k = tile * 32 + rank
+                    a = tl.load(lows[i] + row[:, None] * (32 * blocks) + k[None, :], row[:, None] < M, other=0)
+                    b = tl.load(ups[i] + col[None, :] * (32 * blocks) + k[:, None])
+                    accum = tl.dot(a, b, accum)
+            # Round the delta and each sum separately, exactly like linear + add.
+            delta = accum.to(tl.bfloat16)
+            value = (value.to(tl.float32) + delta.to(tl.float32)).to(tl.bfloat16)
+    tl.store(Out + offset, value, row[:, None] < M)

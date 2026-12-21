@@ -12,7 +12,7 @@ from torch.nn.modules import module as nn_module
 
 from . import anima_boost_cuda as cuda, portable_cuda
 from .anima_attention import sdpa_configuration
-from .routing import sdpa
+from .routing import _caption_bias, route_cross, sdpa
 
 log = logging.getLogger(__name__)
 TOKENS = (1849, 2809, 4096)
@@ -22,6 +22,7 @@ _ffn_args = Struct("<6Q")
 _runtime_ffn_args = Struct("<4Qi4x2Q")
 _rope_args = Struct("<5Q")
 _flags_args = Struct("<3Q2i2Q")
+_indexed_args = Struct("<7Qi4x2Q")
 _masked_args = Struct("<6Q4i2Q")
 _flash_args = Struct("<4Q4i2Q")
 
@@ -361,6 +362,40 @@ class AdaFeedForward:
         return out
 
 
+def _index_plan(q, k, v, groups):
+    """Pack image row IDs and two 1-based bank IDs per CTA. N pads the last tile."""
+    cells = getattr(groups, "cells", None)
+    if cells is None:
+        cells = [((i,), ids) for i, ids in enumerate(groups)]
+    rows = q.shape[1]
+    if (not cells or any(len(slots) > 2 or any(not 0 <= slot < len(groups) for slot in slots)
+                         or ids.device != q.device or ids.dtype != torch.long or ids.ndim != 1 or not len(ids)
+                         for slots, ids in cells)):
+        return False
+    # Validate the complete partition once before handing indices to CUDA.
+    ids = torch.cat([ids for _, ids in cells])
+    if len(ids) != rows or not torch.equal(ids.sort().values, torch.arange(rows, device=q.device)):
+        return False
+    tiles = []
+    background = None
+    for slots, ids in cells:
+        if not slots:
+            if background is not None:
+                return False
+            background = ids
+            continue
+        width = (1 + len(slots)) * 512
+        probe = [q[:1, :len(ids)], k[:1, :width], v[:1, :width]]
+        if torch._fused_sdp_choice(*(t.transpose(1, 2) for t in probe), attn_mask=q.new_zeros((1, width))) != 2:
+            return False
+        tile = torch.empty(((len(ids) + 63) // 64, 66), device=q.device, dtype=torch.int32)
+        tile[:, :64] = F.pad(ids, (0, -len(ids) % 64), value=rows).reshape(-1, 64)
+        tile[:, 64] = slots[0] + 1
+        tile[:, 65] = slots[1] + 1 if len(slots) == 2 else 0
+        tiles.append(tile)
+    return (torch.cat(tiles), background) if tiles else False
+
+
 class RegionalTextAttention:
     def __init__(self, device, audit):
         self.device = device
@@ -369,9 +404,91 @@ class RegionalTextAttention:
         self.audit = audit
         self.verified = {}
         self.padding = {}
+        self.clear()
 
     def clear(self):
         self.padding.clear()
+        self.partition = self.layout = self.plan = None
+        self.bias_key = self.bias = None
+        self.checked = False
+
+    def route(self, q, k, v, groups, lengths, kinds, weights, gain):
+        """Read caption banks directly and write disjoint cells into the final output."""
+        if (self.arch not in ("89", "120") or self.portable or portable_cuda.prefer_ptx()
+                or not 1. <= gain <= 3. or weights is None or len(weights) != 2 or weights[1] != 1.
+                or not 0. <= weights[0] <= 1. or tuple(kinds) not in ((0,), (0, 1), (1, 0))
+                or not 2 <= len(groups) <= 10 or tuple(lengths) != (512,) * (len(groups) + 1)
+                or not q.is_cuda or q.device != self.device or q.ndim != 4 or q.shape[0] != len(kinds)
+                or not 1 <= q.shape[1] <= 16384 or q.shape[2:] != (16, 128)
+                or k.shape != (len(kinds), sum(lengths), 16, 128) or v.shape != k.shape
+                or any(type(t) is not torch.Tensor or not _bf16(t, q, t.shape) for t in (q, k, v))
+                or not torch.is_inference_mode_enabled() or torch.is_autocast_enabled()
+                or torch.compiler.is_compiling() or torch.cuda.is_current_stream_capturing()
+                or not torch.backends.cuda.mem_efficient_sdp_enabled()):
+            return None
+        stream = torch.cuda.current_stream(q.device)
+        key = (stream, q.shape, tuple(kinds), sdpa_configuration(), torch.are_deterministic_algorithms_enabled())
+        # AnimaRouting replaces the groups object whenever the token grid changes.
+        if self.partition is not groups or self.layout != key:
+            self.partition, self.layout = groups, key
+            self.plan = None
+            self.bias_key = self.bias = None
+        if self.plan is False:
+            return None
+        try:
+            with torch.cuda.device(q.device):
+                if self.plan is None:
+                    self.plan = _index_plan(q, k, v, groups)
+                    if self.plan is False:
+                        return None
+                    self.checked = False
+                if self.bias_key != tuple(weights):
+                    self.bias = torch.cat([_caption_bias(q, weights, 512, (512,) * n, None)
+                                           for n in (1, 2)], 1)
+                    self.bias_key = tuple(weights)
+                out = self._indexed(q, k, v, kinds, stream.cuda_stream, gain)
+                if not self.checked:
+                    expected = route_cross(q, k, v, groups, lengths, kinds, weights=weights,
+                                           character_gain=gain, attend=self.attend)
+                    if not _same(out, expected):
+                        self.plan = False
+                        log.warning('RS Anima Boost: indexed text attention mismatch, using cell routing')
+                        return expected
+                    self.checked = True
+                    out = expected
+                self.audit['text_indexed_calls'] = self.audit.get('text_indexed_calls', 0) + 1
+                return out
+        except torch.cuda.OutOfMemoryError:
+            raise
+        except _LOAD_ERRORS as error:
+            self.plan = False
+            log.warning('RS Anima Boost: using cell routing (%s)', error)
+            return None
+
+    def _indexed(self, q, k, v, kinds, stream, gain):
+        plan, background = self.plan
+        pos = kinds.index(0)
+        rows = q.shape[1]
+        out = q.new_empty((len(kinds), rows, 2048))
+        qb, kb, vb, dst = (t[pos:pos+1] for t in (q, k, v, out))
+        if gain != 1.:
+            # Match route_cross's BF16 rounding once per bank, even in overlaps.
+            scaled = torch.empty_like(vb)
+            scaled[:, :512].copy_(vb[:, :512])
+            torch.mul(vb[:, 512:], gain, out=scaled[:, 512:])
+            vb = scaled
+        parts = kb.shape[1] // 32
+        flags = torch.empty((parts, 16), dtype=torch.int32, device=q.device)
+        args = _flags_args.pack(kb.data_ptr(), vb.data_ptr(), flags.data_ptr(), 2048, 2048, 0, 0)
+        cuda._load_kernel(q.device, self.arch, 'text-index-flags')((parts, 16, 1), stream, args)
+        args = _indexed_args.pack(*(t.data_ptr() for t in (qb, kb, vb, self.bias, dst, flags, plan)), rows, 0, 0)
+        cuda._load_kernel(q.device, self.arch, 'text-indexed')((len(plan), 16, 1), stream, args)
+        if background is not None:
+            dst[:, background] = sdpa(qb[:, background], kb[:, :512], vb[:, :512])
+        if len(kinds) == 2:
+            neg = 1 - pos
+            out[neg:neg+1] = self.attend(q[neg:neg+1], k[neg:neg+1, :512], v[neg:neg+1, :512])
+        return out
 
     def _flags(self, k, v, stream):
         parts = k.shape[1] // 32
