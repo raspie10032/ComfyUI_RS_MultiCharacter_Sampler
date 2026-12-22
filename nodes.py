@@ -122,6 +122,7 @@ class RSMultiCharacterSampler:
                 "tooltip": "Anima SnapRef. Auto keeps v2a for character references, v2s for shared style and uses v3 BF16 for Two characters. Downloads only the selected adapter on first use. v3_fp8 is smaller and may give different results."}),
             "snapref_two_characters": ("BOOLEAN", {"default": False,
                 "tooltip": "Use the SnapRef v3 two-character branch with one or two active snapref or snapref_char images. An optional shared style image is separate. Describe the second person in the prompt when using one picture."}),
+            "snapref_guidance": ("RS_SNAPREF_GUIDANCE",),
             "cosmos_reference": ("LATENT", {"tooltip": "Anima only. Encode one page at the final size for both the initial latent and the clean reference. Leave other image references disconnected."}),
             "variation_strength": ("FLOAT", {"default": 0., "min": 0., "max": 1., "step": .01,
                 "tooltip": "0 keeps the main noise. 1 uses the second noise. Later steps keep the main seed."}),
@@ -146,7 +147,7 @@ class RSMultiCharacterSampler:
                  boundary_hold_steps=3, boundary_decrement=.2, workflow_prompt=None, unique_id=None,
                  layout_method="auto", flux_guidance=3.5, korean_text_pack="Off", anima_boost=False,
                  snapref_adapter="auto", snapref_two_characters=False, cosmos_reference=None,
-                 variation_seed=0, variation_strength=0., variation_method="slerp"):
+                 variation_seed=0, variation_strength=0., variation_method="slerp", snapref_guidance=None):
         import comfy.model_management
         import comfy.sample
         import comfy.utils
@@ -587,14 +588,21 @@ class RSMultiCharacterSampler:
             path = _verified_adapter(snap_asset, unique_id)
             snap_label = _adapter_label(snap_asset) + (' · Two characters' if snapref_two_characters else '')
             snap_inputs = snap_refs if snap_style is None else [*snap_refs, (None, snap_style)]
-            latents = encode_role_references(snap_inputs, vae, work.get_model_object('process_latent_in'))
-            routing.snapref_runtime = SnapRefRuntime(snap_inputs, latents, encode('')[0], path, len(masks), audit)
+            from .snapref_controls import Guidance
+            guidance = snapref_guidance or Guidance()
+            keyed = [(key, pic) for slot, ref in snap_inputs
+                     for key, pic in [(slot, ref), *(((slot, i), r) for i, r in enumerate(ref.additional))]]
+            latents = encode_role_references(keyed, vae, work.get_model_object('process_latent_in'))
+            condition = encode(guidance.ref_caption.strip(), converted=True)[0]
+            routing.snapref_runtime = SnapRefRuntime(snap_inputs, latents, condition, path, len(masks), audit)
+            routing.snapref_runtime.negative_scale = guidance.negative_scale
+            if guidance.ref_guidance_on:
+                work.set_model_sampler_post_cfg_function(guidance.post_cfg)
         if moss_snap_refs:
             from .moss_snapref import MossSnapRefRuntime, Reference
             from .reference_assets import _verified_adapter
             process = work.get_model_object('process_latent_in')
-            prepared = [Reference.encode(slot, ref, vae, process) for slot, ref in moss_snap_refs]
-            active_refs = [ref for ref in prepared if ref is not None]
+            active_refs = Reference.encode_groups(moss_snap_refs, vae, process)
             if not active_refs:
                 raise ValueError('SnapRef Moss has no visible reference tokens. Keep more of the reference image by reducing the mask. / '
                                  'SnapRef Moss에서 참조할 영역이 없습니다. 이미지가 더 많이 보이도록 마스크를 줄여 주세요.')

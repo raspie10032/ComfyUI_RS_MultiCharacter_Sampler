@@ -75,6 +75,40 @@ For a kernel-free comparison, start ComfyUI with
 bundled RS kernels while retaining eligible PyTorch optimizations. Compare
 with Boost off on the same GPU, seed, sampler and attention backend.
 
+### SnapRef Mix and Guidance
+
+In the ComfyUI graph, insert **RS SnapRef Mix** before the character pipe
+is finalized. Chain one node per character ID. A new group replaces the
+previous group for that ID. Zero weights skip encoding. With batch enabled
+every picture in a batch counts toward the limit and shares its input weight.
+
+- **anima** accepts eight pictures per node. Assign each picture a role.
+  Use `char` for identity, `cs` for identity and style, and `style` for
+  shared style. To replace only the shared group select **style**.
+  Each picture contributes `strength × weight × exp(anima_log_strength)`.
+  Stitch joins pictures of one role at the first picture's height and resets
+  individual weights to one. For v3 Two characters use separate groups,
+  one character picture per ID.
+- **moss** accepts four pictures on inputs 1–4. Weights balance pictures
+  within the character's attention. Strength scales the combined result.
+  Auto uses a supplied mask, alpha or optional CPU onnxruntime with
+  [isnetis](https://huggingface.co/skytnt/anime-seg) (first use may download
+  170 MB). Set SNAPREF_MOSS_NO_DOWNLOAD=1 to prevent that download. Auto
+  falls back to all tokens if unavailable. Remove requires a mask or working
+  segmentation. Keep skips segmentation. An empty foreground reads all tokens.
+
+Connect **RS SnapRef Guidance** to `snapref_guidance` on either RS sampler
+for Anima. Caption describes the references. Negative attention receives
+1 − fidelity unless ref_in_uncond or ref_guidance_on enables full attention.
+With guidance enabled, ref_end stops the extra reference-free prediction.
+APG or Rescale continues. A guidance value of one skips the extra prediction.
+Keep the graph to reproduce these controls and reconnect the original images.
+
+**한국어** 캐릭터 파이프를 완성하기 전에 **RS SnapRef 믹스**를 번호별로 연결합니다.
+Anima는 노드당 8장, MOSS는 4장까지 받습니다. 그림체는 화면 전체에 적용됩니다.
+**RS SnapRef 가이던스**는 일반 또는 Progressive 샘플러의 `snapref_guidance`에 연결합니다.
+`ref_end` 이후에도 기본 참조와 보정은 유지됩니다.
+
 ### SnapRef v3
 
 Keep your numbered **RS Image Reference** nodes and optional **RS SnapRef Style

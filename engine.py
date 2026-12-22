@@ -151,7 +151,8 @@ class AnimaRouting:
         if self.role_kv_runtime is not None:
             self.role_kv_runtime.prepare_grid(model, x)
         snapref = self.snapref_runtime
-        if snapref is not None:
+        no_ref = options.get('rs_no_snapref', False)
+        if snapref is not None and not no_ref:
             snapref.prepare_grid(model, x, kinds)
         actual_grid = [s // model.patch_spatial for s in x.shape[-2:]]
         token_boost = None if self.cosmos else self.token_boost
@@ -412,7 +413,7 @@ class AnimaRouting:
                         return sdpa(qi, ki, vi, self.spatial_bias)
 
                     result = snapref.attention(q, k, v, self.groups, self.spatial_bias,
-                                               kinds, transformer_options['block_index'], negative=negative)
+                                               kinds, transformer_options['block_index'], negative=negative, disabled=no_ref)
                 elif reference_slots:
                     from .anima_ref_frame import route_character_references
                     result = route_character_references(q, k, v, self.groups,
@@ -434,7 +435,9 @@ class AnimaRouting:
             if snapref is None:
                 result = executor(x, timesteps, joined, *args, **kwargs)
             else:
-                with snapref.lora('tgt', kinds=kinds):
+                # The base target LoRA stays active even on guidance's reference-free pass.
+                reads = () if no_ref else ([0] * len(kinds) if snapref.negative_scale else kinds)
+                with snapref.lora('tgt', kinds=reads):
                     result = executor(x, timesteps, joined, *args, **kwargs)
         self.audit["restored_forwards"] += 1
         return result

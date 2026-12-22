@@ -31,6 +31,8 @@ def select_snapref(adapter, two_characters, refs, style):
     if type(two_characters) is not bool:
         raise ValueError('SnapRef Two characters must be on or off.')
     if two_characters:
+        if any(ref.additional or ref.stitched for _, ref in refs):
+            raise ValueError('SnapRef Two characters needs one separate picture per character.')
         if len(refs) not in (1, 2):
             raise ValueError('SnapRef Two characters needs one or two active snapref or snapref_char images. / '
                              'SnapRef 2인 모드에는 활성화된 캐릭터 참조 이미지 1~2장이 필요합니다.')
@@ -121,9 +123,12 @@ def _snapshot(path, digest, audit):
 
 
 class SnapRefRuntime:
+    negative_scale = 0.
+
     def __init__(self, refs, latents, condition, path, slot_count, audit):
         self.refs, self.latents, self.condition, self.path = refs, latents, condition, path
-        self.style = dict(refs).get(None)
+        self.by_slot = dict(refs)
+        self.style = self.by_slot.get(None)
         self.duo = any(ref.mode in _DUO_MODES.values() for _, ref in refs)
         self.style_start = 0
         self.weights = None
@@ -281,29 +286,47 @@ class SnapRefRuntime:
             from .universal_boost import regional_cache
             self.regional = regional_cache(x) is not None
             self.load(net)
-        if 0 not in kinds:
+        if 0 not in kinds and not self.negative_scale:
             return
         grid = tuple(n // net.patch_spatial for n in x.shape[-2:])
-        key = (grid, x.device, x.dtype)
-        if self.grid == key:
+        grid_key = (id(net), grid, x.device, x.dtype)
+        if self.grid == grid_key:
             return
+        self.grid = None
         self.banks.clear()
         cross, meta = self.condition
         context = net.preprocess_text_embeds(cross.to(x), meta['t5xxl_ids'].unsqueeze(0).to(x.device),
             meta['t5xxl_weights'].unsqueeze(0).unsqueeze(-1).to(x))
+        # encode_role_references shares the latent object for identical pictures.
+        # Distinct adapter modes still require separate reference passes.
+        unique = {}
         for slot, ref in self.refs:
-            self.banks[slot] = self.prefill(net, self.latents[slot].to(x), context, grid, ref.mode)
-            self.audit['cache_builds'] += 1
+            for i, pic in enumerate((ref, *ref.additional)):
+                key = slot if i == 0 else (slot, i - 1)
+                latent = self.latents[key]
+                identity = id(latent), pic.mode
+                if identity not in unique:
+                    unique[identity] = self.prefill(net, latent.to(x), context, grid, pic.mode)
+                    self.audit['cache_builds'] += 1
+                self.banks[key] = unique[identity]
         self.audit['grid_changes'].append(list(grid))
-        self.audit['cache_bytes'] = sum(t.numel() * t.element_size() for bank in self.banks.values()
+        self.audit['cache_bytes'] = sum(t.numel() * t.element_size() for bank in unique.values()
                                         for pair in bank if pair is not None for t in pair)
-        self.grid = key
+        self.grid = grid_key
 
-    def attention(self, q, k, v, groups, target_bias, kinds, block, *, negative=None):
+    def attention(self, q, k, v, groups, target_bias, kinds, block, *, negative=None, disabled=False):
         banks = [None] * len(groups)
         shared = None
-        for slot, bank in self.banks.items():
-            if slot is not None:
+        extras = {}
+        active = not disabled and (0 in kinds or self.negative_scale)
+        for slot, bank in self.banks.items() if active else ():
+            if isinstance(slot, tuple):
+                owner, index = slot
+                if owner is None and block < self.style_start:
+                    continue
+                pic = self.by_slot[owner].additional[index]
+                extras.setdefault(owner, []).append((tuple(t.to(q) for t in bank[block]), pic.strength))
+            elif slot is not None:
                 banks[slot] = tuple(t.to(q) for t in bank[block])
             elif block >= self.style_start:
                 shared = (tuple(t.to(q) for t in bank[block]), self.style.strength)
@@ -311,8 +334,9 @@ class SnapRefRuntime:
             def negative(qi, ki, vi):
                 return sdpa(qi, ki, vi, target_bias)
         return torch.cat([
-            regional_cached_attention(q[i:i+1], k[i:i+1], v[i:i+1], groups, target_bias, banks, self.strengths, shared=shared)
-            if kind == 0 else negative(q[i:i+1], k[i:i+1], v[i:i+1])
+            regional_cached_attention(q[i:i+1], k[i:i+1], v[i:i+1], groups, target_bias, banks, self.strengths,
+                                      shared=shared, extras=extras, scale=self.negative_scale if kind else 1.)
+            if not disabled and (kind == 0 or self.negative_scale) else negative(q[i:i+1], k[i:i+1], v[i:i+1])
             for i, kind in enumerate(kinds)
         ])
 

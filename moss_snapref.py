@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Regional read of the Apache-2.0 SnapRef Moss PRE1 adapter (TA wiring)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 
+import logging
+import math
 import numpy as np
 from PIL import Image
 import torch
@@ -39,28 +41,72 @@ class Reference:
     keep: torch.Tensor | None
     strength: float
     fidelity: float
+    weight: float = 1.
+
+    @staticmethod
+    def foreground(rgb, ref, geom):
+        from . import snapref_imaging as im
+        if ref.background == 'keep':
+            return None
+        if ref.foreground is not None:
+            alpha = np.frombuffer(ref.foreground, dtype=np.uint8).reshape(ref.size[::-1])
+            mask = im.fit_mask(alpha, geom[:2], geom[2:])
+        else:
+            import folder_paths
+            from pathlib import Path
+            from . import snapref_matting as matting
+            matting.search_dirs = [str(Path(folder_paths.models_dir) / d) for d in ('snapref_moss', 'onnx')]
+            try:
+                mask = matting.isnetis_mask(rgb)
+            except matting.Unavailable as exc:
+                if ref.background == 'remove':
+                    raise ValueError(str(exc)) from exc
+                logging.warning('SnapRef Moss: keeping background. %s', exc)
+                return None
+        ids = np.flatnonzero(im.token_mask_from_pixels(mask))
+        return torch.from_numpy(ids) if len(ids) else None
+
+    @classmethod
+    def encode_groups(cls, groups, vae, process):
+        cache, result = {}, []
+        for slot, group in groups:
+            for pic in (group, *group.additional):
+                key = pic.source, pic.size, pic.background
+                if key not in cache:
+                    cache[key] = cls.encode(slot, pic, vae, process)
+                ref = cache[key]
+                if ref is not None:
+                    result.append(replace(ref, slot=slot, weight=pic.weight,
+                                          strength=pic.strength, fidelity=pic.fidelity))
+        return result
 
     @classmethod
     def encode(cls, slot, ref, vae, process):
-        w, h = ref.size
-        scale = min(1., (524288 / (w * h)) ** .5)
-        size = max(16, int(w * scale) // 16 * 16), max(16, int(h * scale) // 16 * 16)
-        rgb = ref.image().resize(size, Image.Resampling.LANCZOS)
-        width, height = size
-        grid = height // 16, width // 16
-        keep = None
-        if ref.foreground is not None:
-            mask = Image.frombytes('L', ref.size, ref.foreground).resize(size, Image.Resampling.LANCZOS)
-            rgb = Image.composite(rgb, Image.new('RGB', size, 'white'), mask)
-            coverage = np.asarray(mask).reshape(grid[0], 16, grid[1], 16).mean((1, 3))
-            keep = torch.from_numpy(np.flatnonzero(coverage >= 127.5))
-        if keep is not None and not len(keep):
-            return None
+        if ref.background != 'legacy':
+            from . import snapref_imaging as im
+            rgb, geom = im.fit_ref(ref.image())
+            grid = im.grid(*rgb.size)
+            keep = cls.foreground(rgb, ref, geom)
+        else:
+            w, h = ref.size
+            scale = min(1., (524288 / (w * h)) ** .5)
+            size = max(16, int(w * scale) // 16 * 16), max(16, int(h * scale) // 16 * 16)
+            rgb = ref.image().resize(size, Image.Resampling.LANCZOS)
+            width, height = size
+            grid = height // 16, width // 16
+            keep = None
+            if ref.foreground is not None:
+                mask = Image.frombytes('L', ref.size, ref.foreground).resize(size, Image.Resampling.LANCZOS)
+                rgb = Image.composite(rgb, Image.new('RGB', size, 'white'), mask)
+                coverage = np.asarray(mask).reshape(grid[0], 16, grid[1], 16).mean((1, 3))
+                keep = torch.from_numpy(np.flatnonzero(coverage >= 127.5))
+            if keep is not None and not len(keep):
+                return None
         pixels = torch.from_numpy(np.array(rgb)).float().div_(255)[None]
         latent = process(vae.encode(pixels)).detach().cpu()
         if latent.shape != (1, 128, *grid):
             raise ValueError('SnapRef Moss requires a MOSS-compatible Flux2 VAE.')
-        return cls(slot, latent, keep, ref.strength, ref.fidelity)
+        return cls(slot, latent, keep, ref.strength, ref.fidelity, ref.weight)
 
 
 class MossSnapRefRuntime:
@@ -70,7 +116,7 @@ class MossSnapRefRuntime:
         self.dm, self.refs, self.masks, self.boxes = dm, refs, masks, boxes
         self.token_lora = token_lora
         self.audit = audit['moss_snapref'] = {
-            'adapter': 'SnapRef Moss PRE1', 'slots': [ref.slot + 1 for ref in refs],
+            'adapter': 'SnapRef Moss PRE1', 'slots': list(dict.fromkeys(ref.slot + 1 for ref in refs)),
             'reference_encodes': 0, 'blocks': 0, 'tokens_per_reference': [],
         }
         self.device_weights = self.banks = self.shift = None
@@ -141,8 +187,48 @@ class MossSnapRefRuntime:
         encode_options = {key: value for key, value in options.items()
                           if key not in ('optimized_attention_override', 'cond_or_uncond', 'uuids',
                                          'patches_replace', 'block_index', 'rope_options')}
-        banks = []
+        banks, jobs, copies = [], {}, []
+        grouped = {}
         for ref in self.refs:
+            grouped.setdefault(ref.slot, []).append(ref)
+        for refs in grouped.values():
+            sizes = [len(r.keep) if r.keep is not None else math.prod(r.latent.shape[-2:]) for r in refs]
+            bank = x.new_empty((len(dm.layers), 1, 2, sum(sizes), vec.shape[-1]))
+            offset = 0
+            for ref, count in zip(refs, sizes):
+                dest = bank[:, :, :, offset:offset+count]
+                key = id(ref.latent), id(ref.keep)
+                if key in jobs:
+                    copies.append((dest, jobs[key][1]))
+                else:
+                    jobs[key] = ref, dest
+                offset += count
+            bias = self.key_bias(refs, sizes, device, dtype)
+            banks.append((refs[0], bank, bias))
+        self.encode_banks(jobs.values(), x, mod, encode_options)
+        for dest, source in copies:
+            dest.copy_(source)
+        self.audit['reference_encodes'] += len(jobs)
+        self.audit['tokens_per_reference'] = [len(r.keep) if r.keep is not None else math.prod(r.latent.shape[-2:]) for r in self.refs]
+        self.draw_scales.clear()
+        self.device_weights = (device, dtype, draw, lam)
+        self.banks = [(ref, bank, self.key_slices(bank), bias) for ref, bank, bias in banks]
+        self.shift = None
+
+    @staticmethod
+    def key_bias(refs, sizes, device, dtype):
+        if all(r.weight == refs[0].weight for r in refs):
+            return None
+        return torch.cat([torch.full((n,), math.log(r.weight), dtype=torch.float32)
+                          for r, n in zip(refs, sizes)]).to(device, dtype)[None, None, None, :]
+
+    def encode_banks(self, jobs, x, mod, encode_options):
+        import comfy.model_management
+        import comfy.model_prefetch
+        dm, device, dtype = self.dm, x.device, x.dtype
+        # Layer-major order reuses offloaded model blocks and adapter transfers.
+        states = []
+        for ref, bank in jobs:
             comfy.model_management.throw_exception_if_processing_interrupted()
             latent = ref.latent.to(device, dtype)
             # The color/depth pose adapter widens the image projection. Reference
@@ -152,38 +238,34 @@ class MossSnapRefRuntime:
             pe = dm.rope(0, 0, 0, device, encode_options, [latent.shape[-2:]])
             tokens = dm.video_embedder(latent.flatten(2).transpose(1, 2))
             keep = ref.keep.to(device) if ref.keep is not None else None
-            count = tokens.shape[1] if keep is None else len(keep)
-            bank = tokens.new_empty((len(dm.layers), 1, 2, count, tokens.shape[-1]))
-            scratch = None if keep is None else tokens.new_empty((1, 2, *tokens.shape[1:]))
-            queue = comfy.model_prefetch.make_prefetch_queue(list(dm.layers), device, encode_options)
-            try:
-                for i, block in enumerate(dm.layers):
-                    comfy.model_prefetch.prefetch_queue_pop(queue, device, block, dtype)
-                    weights = self.factors(self.weights, 'read', i, READ_TARGETS, device, dtype)
-                    dst = bank[i] if scratch is None else scratch
+            states.append((tokens, pe, keep, bank))
+        queue = comfy.model_prefetch.make_prefetch_queue(list(dm.layers), device, encode_options)
+        try:
+            for i, block in enumerate(dm.layers):
+                comfy.model_prefetch.prefetch_queue_pop(queue, device, block, dtype)
+                weights = self.factors(self.weights, 'read', i, READ_TARGETS, device, dtype)
+                for j, (tokens, pe, keep, bank) in enumerate(states):
+                    comfy.model_management.throw_exception_if_processing_interrupted()
+                    dst = bank[i] if keep is None else tokens.new_empty((1, 2, *tokens.shape[1:]))
                     tokens = self.encode_block(block, tokens, mod, pe, encode_options, weights, dst)
                     if keep is not None:
                         torch.index_select(dst, 2, keep, out=bank[i])
-            finally:
-                comfy.model_prefetch.prefetch_queue_pop(queue, device, None)
-            keys = bank[:, :, 0].unflatten(-1, (dm.layers[0].num_heads, -1))
-            dim = keys.shape[-1]
-            f = dim // 8
-            unrotated = (keys[..., f:2*f].clone(), keys[..., dim//2+f:dim//2+2*f].clone())
-            banks.append((ref, bank, unrotated))
-        self.audit['reference_encodes'] += len(banks)
-        self.audit['tokens_per_reference'] = [bank.shape[-2] for _, bank, _ in banks]
-        self.draw_scales.clear()
-        self.device_weights = (device, dtype, draw, lam)
-        self.banks = banks
-        self.shift = None
+                    states[j] = tokens, pe, keep, bank
+        finally:
+            comfy.model_prefetch.prefetch_queue_pop(queue, device, None)
+
+    def key_slices(self, bank):
+        keys = bank[:, :, 0].unflatten(-1, (self.dm.layers[0].num_heads, -1))
+        dim = keys.shape[-1]
+        f = dim // 8
+        return keys[..., f:2*f].clone(), keys[..., dim//2+f:dim//2+2*f].clone()
 
     def rotate_keys(self, shift):
         if shift == self.shift:
             return
         from .universal_boost import regional_cache
         heads = self.dm.layers[0].num_heads
-        for _, bank, (a, b) in self.banks:
+        for _, bank, (a, b), _ in self.banks:
             keys = bank[:, :, 0].unflatten(-1, (heads, -1))
             half, f = keys.shape[-1] // 2, a.shape[-1]
             angle = shift * 10000. ** (-torch.arange(f, dtype=torch.float64, device='cpu') / f)
@@ -220,8 +302,8 @@ class MossSnapRefRuntime:
             groups = token_groups(self.masks, h, w, x.device, boxes=self.boxes)
             # Overlapping boxes average the residuals of their owners. Background reads no bank.
             counts = x.new_zeros(h * w)
-            for ref in self.refs:
-                counts[groups[ref.slot]] += 1
+            for slot in {ref.slot for ref in self.refs}:
+                counts[groups[slot]] += 1
             self.groups_by_grid[key] = groups, counts.clamp_min_(1)
         text_bias = kwargs.get('context_attention_bias')
         if text_bias is not None:
@@ -284,14 +366,14 @@ class MossSnapRefRuntime:
         from .universal_boost import regional_cache
         runtime = regional_cache(out)
         residual = torch.zeros_like(out[:, :image_tokens])
-        for ref, bank, _ in self.banks:
+        for ref, bank, _, bias in self.banks:
             group = groups[ref.slot]
             if not len(group) or (0 not in kinds and ref.fidelity == 1.):
                 continue
             keys, values = (head_view(t, block.num_heads) for t in bank[index].unbind(1))
             result = F.scaled_dot_product_attention(read_q.index_select(2, group),
                                                     keys.expand(read_q.shape[0], -1, -1, -1),
-                                                    values.expand(read_q.shape[0], -1, -1, -1))
+                                                    values.expand(read_q.shape[0], -1, -1, -1), attn_mask=bias)
             def cfg_scale():
                 scales = [1. if kind == 0 else 1. - ref.fidelity for kind in kinds]
                 return result.new_tensor(scales).repeat_interleave(result.shape[0] // len(kinds))

@@ -13,7 +13,7 @@ from .routing import route_cross, token_groups, sdpa
 from .reference_spatial import CompactBias, checked_reference_attention
 
 
-def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths,*,shared=None):
+def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths,*,shared=None,extras=None,scale=1.):
     """Generated tokens can read only their own reference banks before softmax.
 
     q/k/v use [B,token,head,dim]. Cache banks use upstream [B,head,token,dim].
@@ -41,9 +41,12 @@ def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths,*,s
         # Broadcast a single row across all query tokens in this region.
         bias_rows = 1 if target_bias is None or compact else len(ids)
         priors = []
-        for slot in (*owners, *shared_slot):
-            pair=cache_banks[slot]
-            strength=strengths[slot]
+        reads = [(cache_banks[slot], strengths[slot]) for slot in (*owners, *shared_slot)]
+        if extras:
+            for slot in (*owners, None):
+                reads.extend(extras.get(slot, ()))
+        for pair, strength in reads:
+            strength *= scale
             if pair is None or strength==0:continue
             if not math.isfinite(strength) or strength<0:raise ValueError('Invalid reference strength')
             rk,rv=pair

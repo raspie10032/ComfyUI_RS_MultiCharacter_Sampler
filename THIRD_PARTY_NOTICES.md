@@ -227,3 +227,12 @@ The AdaLN and SiTU kernels in `tools/moss_boost/` adapt NVIDIA CUDA device primi
 ## Krea 2 Boost
 
 The optional Krea 2 forward paths follow the ComfyUI Krea 2 model and mixed-precision linear implementations. The original model and runtime are credited to Krea and ComfyUI contributors. The package includes CUDA source and cubins built using NVIDIA nvcc. [ComfyUI Krea 2 model](https://github.com/Comfy-Org/ComfyUI/blob/a277b5bf213e8a44fa34817b7770b54f86ef4cea/comfy/ldm/krea2/model.py) · [ComfyUI mixed-precision operators](https://github.com/Comfy-Org/ComfyUI/blob/a277b5bf213e8a44fa34817b7770b54f86ef4cea/comfy/ops.py)
+
+## SnapRef advanced controls
+
+[snapref_imaging.py and snapref_matting.py](https://github.com/ArcAnima/SnapRef/tree/17f91ee/comfyui_nodes/snapref_moss/core)
+are upstream imaging.py and matting.py. The regional weighting, guidance and
+correction code adapts [ArcAnima SnapRef](https://github.com/ArcAnima/SnapRef/tree/17f91ee/comfyui_nodes/snapref)
+including the ElectronGirl/ComfyUI-Anima-Ref-Adapter correction formulas.
+Apache-2.0, see [license](ANIMA-REF-ADAPTER-LICENSE). Optional isnetis weights
+come separately from [skytnt/anime-seg](https://huggingface.co/skytnt/anime-seg).

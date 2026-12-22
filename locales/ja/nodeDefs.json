@@ -1794,5 +1794,13 @@
         "tooltip": "ページの着色や編集用に参照フレームを追加します。KSampler で着色する場合、同じ VAE Encode 出力を latent_image にも接続してください。"
       }
     }
+  },
+  "RSSnapRefMix": {
+    "display_name": "RS SnapRef ミックス (Anima / MOSS)",
+    "description": "キャラクターごとに Anima は8枚、MOSS は4枚まで。style は画面全体に適用します。"
+  },
+  "RSSnapRefGuidance": {
+    "display_name": "RS SnapRef ガイダンス (Anima)",
+    "description": "参照の説明、忠実度、独立ガイダンスと APG または Rescale 補正を設定します。"
   }
 }

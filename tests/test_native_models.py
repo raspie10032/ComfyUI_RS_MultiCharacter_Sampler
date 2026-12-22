@@ -77,7 +77,7 @@ class NativeModelTests(unittest.TestCase):
         runtime = snapref.MossSnapRefRuntime.__new__(snapref.MossSnapRefRuntime)
         runtime.dm, runtime.audit = dm, {'blocks': 0}
         runtime.banks = [(ref, torch.stack((torch.zeros(1, 1, 32),
-                          torch.full((1, 1, 32), value)), 1).unsqueeze(0), None)
+                          torch.full((1, 1, 32), value)), 1).unsqueeze(0), None, None)
                          for ref, value in zip(refs, (2., 8.))]
         factors = (torch.zeros(1, 32), torch.zeros(32, 1))
         runtime.device_weights = ('cpu', torch.float32, [dict(q=factors, o=factors)], torch.ones(1, 2))

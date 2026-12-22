@@ -19,7 +19,7 @@ def encode_role_references(refs, vae, process_latent):
     cache, result = {}, {}
     for slot, ref in refs:
         check_interrupted()
-        key = (ref.source, ref.resolution)
+        key = (ref.source, ref.size, ref.resolution)
         if key not in cache:
             image = ref.image()
             size = tuple(max(16, v // 16 * 16) for v in image.size)

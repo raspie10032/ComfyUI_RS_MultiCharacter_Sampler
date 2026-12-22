@@ -41,12 +41,17 @@ class RoleKVImageReference(ImageReference):
 @dataclass(frozen=True)
 class SnapRefImageReference(ImageReference):
     mode: str = 'cs'
+    additional: tuple = ()
+    stitched: bool = False
 
 
 @dataclass(frozen=True)
 class MossSnapRefImageReference(ImageReference):
     foreground: bytes | None = field(default=None, repr=False)
     fidelity: float = 1.
+    weight: float = 1.
+    background: str = 'legacy'
+    additional: tuple = ()
 
     @property
     def source(self):

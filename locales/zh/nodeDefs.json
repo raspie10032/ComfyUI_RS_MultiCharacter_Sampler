@@ -2465,5 +2465,13 @@
         "tooltip": "添加参考帧以便为原稿上色或编辑。使用 KSampler 上色时，请将同一 VAE Encode 输出也连接到 latent_image。"
       }
     }
+  },
+  "RSSnapRefMix": {
+    "display_name": "RS SnapRef 混合 (Anima / MOSS)",
+    "description": "每个角色最多混合 8 张 Anima 或 4 张 MOSS 参考图。style 应用于全图。"
+  },
+  "RSSnapRefGuidance": {
+    "display_name": "RS SnapRef 引导 (Anima)",
+    "description": "设置参考描述、保真度、独立引导以及 APG 或 Rescale 校正。"
   }
 }

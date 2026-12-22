@@ -1794,5 +1794,13 @@
         "tooltip": "페이지 채색이나 편집에 쓸 참조 프레임을 추가합니다. KSampler로 채색할 때는 같은 VAE Encode 출력을 latent_image에도 연결하세요."
       }
     }
+  },
+  "RSSnapRefMix": {
+    "display_name": "RS SnapRef 믹스 (Anima / MOSS)",
+    "description": "캐릭터별로 Anima 8장 또는 MOSS 4장까지 혼합합니다. style은 화면 전체에 적용됩니다."
+  },
+  "RSSnapRefGuidance": {
+    "display_name": "RS SnapRef 가이던스 (Anima)",
+    "description": "참조 설명과 충실도, 독립 가이던스, APG 또는 Rescale 보정을 설정합니다."
   }
 }

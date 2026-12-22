@@ -12,6 +12,7 @@ from .detailer import RSMultiCharacterDetailer
 from .detector_bundle import RSMultiCharacterDetectionLoader
 from .wd_tagger import RSMultiCharacterTaggerLoader
 from .mask_drawing import RSMultiCharacterMaskDraw
+from .snapref_controls import RSSnapRefMix, RSSnapRefGuidance
 from .image_reference import RSMultiCharacterReference, RSAnimaSnapRefStyle
 from .camera_control import RSCameraControl, RSAtelierSphereCameraControl, RSAnimaCameraMultiLoRA, RSUnifiedCameraControl
 from .progressive import RSMultiCharacterProgressiveSampler
@@ -24,6 +25,8 @@ from .universal_boost import RSUniversalModelBoost
 from . import compression
 
 NODE_CLASS_MAPPINGS = {
+    "RSSnapRefMix": RSSnapRefMix,
+    "RSSnapRefGuidance": RSSnapRefGuidance,
     **compression.NODE_CLASS_MAPPINGS,
     "RSAnimaBoost": RSAnimaBoost,
     "RSAnimaCosmosReference": RSAnimaCosmosReference,
@@ -58,6 +61,8 @@ NODE_CLASS_MAPPINGS = {
     "RSMultiCharacterTaggerLoader": RSMultiCharacterTaggerLoader,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
+    "RSSnapRefMix": "RS SnapRef Mix (Anima / MOSS)",
+    "RSSnapRefGuidance": "RS SnapRef Guidance (Anima)",
     **compression.NODE_DISPLAY_NAME_MAPPINGS,
     "RSAnimaBoost": "RS Anima Boost",
     "RSAnimaCosmosReference": "RS Anima Cosmos Reference",
