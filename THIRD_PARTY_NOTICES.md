@@ -230,6 +230,10 @@ The optional Krea 2 forward paths follow the ComfyUI Krea 2 model and mixed-prec
 
 ## SnapRef advanced controls
 
+[snapref_attention.py](snapref_attention.py) adapts attention reduction and CFG batch slicing from
+[ArcAnima/SnapRef 17f91ee](https://github.com/ArcAnima/SnapRef/tree/17f91ee/comfyui_nodes/snapref)
+under [Apache-2.0](SNAPREF-CODE-LICENSE).
+
 [snapref_imaging.py and snapref_matting.py](https://github.com/ArcAnima/SnapRef/tree/17f91ee/comfyui_nodes/snapref_moss/core)
 are upstream imaging.py and matting.py. The regional weighting, guidance and
 correction code adapts [ArcAnima SnapRef](https://github.com/ArcAnima/SnapRef/tree/17f91ee/comfyui_nodes/snapref)

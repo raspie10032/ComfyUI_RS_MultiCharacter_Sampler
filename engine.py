@@ -117,6 +117,19 @@ class AnimaRouting:
         kinds = options.get("cond_or_uncond")
         if not kinds or x.shape[0] != len(kinds):
             raise ValueError("Spatial experiment supports image batch size 1 only")
+        # Match SnapRef's CFG batch shape. A joint GEMM can change the
+        # result even when the two attention rows are subsequently split.
+        if (self.snapref_runtime is not None and self.snapref_runtime.full_canvas
+                and not self.snapref_runtime.negative_scale
+                and 0 in kinds and any(kinds) and not options.get('rs_no_snapref')):
+            from .snapref_attention import _chunk_kwargs, _chunk_tensor
+            outputs = []
+            for i in range(len(kinds)):
+                sl = slice(i, i + 1)
+                kw = _chunk_kwargs(kwargs, sl, len(kinds), i, len(kinds))
+                extra = [_chunk_tensor(arg, sl, len(kinds)) for arg in args]
+                outputs.append(self.forward(executor, x[sl], timesteps[sl], context[sl], *extra, **kw))
+            return torch.cat(outputs)
         if self.cosmos:
             # The upstream Cosmos wrapper already appended one clean frame.
             # Retain its joint self-attention and reserve regional prompts for the target.
@@ -354,14 +367,23 @@ class AnimaRouting:
                     self.audit['self_calls'] += 1
                     record['self_blocks'].append(transformer_options['block_index'])
                     return result
-                if backend is None and self.attention_boost is not None and plain:
+                if backend is None and self.attention_boost is not None and plain and q.shape == k.shape:
                     boosted = self.attention_boost.attend(q, k, v, self.groups, separation, exclusive_separation, record)
                     if boosted is not None:
                         self.audit['self_calls'] += 1
                         record['self_blocks'].append(transformer_options['block_index'])
                         return boosted
                 from .universal_boost import regional_cache
-                if ((snapref is not None or reference_slots) and q.dtype == torch.bfloat16
+                if (snapref is not None and len(self.groups) == 1 and len(self.groups[0]) == q.shape[1]
+                        and not reference_slots and not options.get('rs_reference_frame')):
+                    # Every query owns every key. Preserve the masked SDPA path
+                    # without allocating a quadratic all-zero tensor.
+                    key = ('snapref_full', q.shape[1], q.device, q.dtype)
+                    if self.spatial_bias_separation != key:
+                        self.spatial_bias = q.new_zeros((1, q.shape[1])).expand(q.shape[1], -1)
+                        self.spatial_bias_separation = key
+                        self.snapref_dense = None
+                elif ((snapref is not None or reference_slots) and q.dtype == torch.bfloat16
                         and regional_cache(q) is not None):
                     # All generated queries with the same owners have identical
                     # key priors. The negative branch retains its original SDPA.
@@ -420,7 +442,11 @@ class AnimaRouting:
                         actual_grid[0]*actual_grid[1], self.spatial_bias, reference_slots,
                         options['rs_reference_strengths'])
                 else:
-                    result = sdpa(q, k, v, self.spatial_bias)
+                    # External SnapRef prepends its own reference K/V.
+                    bias = self.spatial_bias
+                    if k.shape[1] > q.shape[1]:
+                        bias = torch.nn.functional.pad(bias, (k.shape[1] - q.shape[1], 0))
+                    result = sdpa(q, k, v, bias)
             else:
                 result = route_self(q, k, v, self.groups)
             self.audit["self_calls"] += 1

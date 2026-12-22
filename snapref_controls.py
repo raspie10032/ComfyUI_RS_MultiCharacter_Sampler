@@ -30,9 +30,10 @@ class Guidance:
         sigma, model = args['sigma'], args['model']
         if self.ref_guidance != 1 and (self.ref_end >= 1 or
                 float(sigma.flatten()[0]) >= model.model_sampling.percent_to_sigma(self.ref_end) - 1e-5):
-            cond, ref = args['uncond'], args['uncond_denoised']
-            if cond is None:
+            if args['uncond'] is None:
                 cond, ref = args['cond'], pos
+            else:
+                cond, ref = args['uncond'], args['uncond_denoised']
             options = args['model_options'].copy()
             options['transformer_options'] = dict(options.get('transformer_options', {}), rs_no_snapref=True)
             base, = calc_cond_batch(model, [cond], args['input'], sigma, options)
@@ -157,8 +158,8 @@ class RSSnapRefMix:
             items = [(stitch(items), None, 1., items[0][3])]
         refs = []
         for image, mask, weight, role in items:
-            rgb = im.image_to_pil(image.numpy())
             if moss:
+                rgb = im.image_to_pil(image.numpy())
                 if mask is None and image.shape[-1] == 4:
                     mask = 1 - image[..., 3]
                 alpha, warning = im.alpha_from_mask(None if mask is None else mask.cpu().numpy(), rgb.size)
@@ -170,9 +171,11 @@ class RSSnapRefMix:
                     foreground=None if alpha is None else alpha.tobytes(), fidelity=moss_fidelity,
                     weight=weight, background=background)
             else:
+                # ComfyUI Lanczos truncates float RGB before resizing.
+                from PIL import Image
+                rgb = Image.fromarray((image[..., :3] * 255).byte().numpy())
                 scale = min(1., math.sqrt(ref_megapixels * 1024**2 / math.prod(rgb.size)))
                 size = tuple(max(16, int(n * scale) // 16 * 16) for n in rgb.size)
-                from PIL import Image
                 rgb = rgb.resize(size, Image.Resampling.LANCZOS)
                 ref = SnapRefImageReference(rgb.tobytes(), size, max(size), strength * weight,
                     None if target == 'style' or role == 'style' else character_id,

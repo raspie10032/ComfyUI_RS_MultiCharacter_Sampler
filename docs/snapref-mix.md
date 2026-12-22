@@ -1,5 +1,7 @@
 # SnapRef Mix · 두 장으로 한 캐릭터 만들기
 
+[1.4.1 · 1K·2K 측정 결과 / Benchmarks](release-1.4.1.md)
+
 [English instructions](#english) · [어댑터 설치와 모델별 호환성](image-reference.md)
 
 **한 캐릭터에 두 장을 섞으려면** Mix 하나에 두 이미지를 연결합니다. 두 명을 따로 그릴 때는 Mix 두 개를 직렬로 연결하고 각각 다른 `character_id`를 지정합니다.

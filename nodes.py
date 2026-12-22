@@ -592,10 +592,12 @@ class RSMultiCharacterSampler:
             guidance = snapref_guidance or Guidance()
             keyed = [(key, pic) for slot, ref in snap_inputs
                      for key, pic in [(slot, ref), *(((slot, i), r) for i, r in enumerate(ref.additional))]]
-            latents = encode_role_references(keyed, vae, work.get_model_object('process_latent_in'))
+            latents = encode_role_references(keyed, vae, work.get_model_object('process_latent_in'), snapref=True)
             condition = encode(guidance.ref_caption.strip(), converted=True)[0]
             routing.snapref_runtime = SnapRefRuntime(snap_inputs, latents, condition, path, len(masks), audit)
             routing.snapref_runtime.negative_scale = guidance.negative_scale
+            routing.snapref_runtime.fidelity_rows = (guidance.fidelity < 1 and not
+                                                      (guidance.ref_in_uncond or guidance.ref_guidance_on))
             if guidance.ref_guidance_on:
                 work.set_model_sampler_post_cfg_function(guidance.post_cfg)
         if moss_snap_refs:

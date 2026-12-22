@@ -4,8 +4,9 @@
 Reference prefill and adapter format follow ArcAnima's Apache-2.0 implementation.
 See THIRD_PARTY_NOTICES.md and ANIMA-REF-ADAPTER-LICENSE.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import replace
+import math
 import hashlib
 from threading import Lock
 import json
@@ -68,15 +69,14 @@ def _file_key(path):
 
 
 def _adapter_data(path, audit, *, regional=False):
-    from .universal_boost import current
-    if current() is not None or regional:
-        from .reference_assets import CATALOG
-        spec = next((s for name, s in CATALOG.items()
-                     if name.startswith('anima_snapref') and path.name == s['file']), None)
-        if spec is not None:
-            result = _snapshot(path, spec['sha256'], audit)
-            if result is not None:
-                return result
+    from .reference_assets import CATALOG
+    spec = next((s for name, s in CATALOG.items()
+                 if (name.startswith('anima_snapref') or name == 'moss_snapref')
+                 and path.name == s['file']), None)
+    if spec is not None:
+        result = _snapshot(path, spec['sha256'], audit)
+        if result is not None:
+            return result
     weights = load_file(str(path))
     with safe_open(path, framework='pt') as handle:
         return weights, handle.metadata() or {}
@@ -122,8 +122,14 @@ def _snapshot(path, digest, audit):
         return result
 
 
+class _BankComplete(Exception):
+    """Stop the clean stream once its final K/V have been captured."""
+
+
 class SnapRefRuntime:
     negative_scale = 0.
+    fidelity_rows = False
+    full_canvas = True
 
     def __init__(self, refs, latents, condition, path, slot_count, audit):
         self.refs, self.latents, self.condition, self.path = refs, latents, condition, path
@@ -136,6 +142,8 @@ class SnapRefRuntime:
         self.mode_embeddings = None
         self.grid = None
         self.banks = {}
+        self.row_biases = {}
+        self.full_canvas = slot_count == 1
         self.strengths = [0.] * slot_count
         for slot, ref in refs:
             if slot is not None:
@@ -215,7 +223,7 @@ class SnapRefRuntime:
 
         def project(x, weights):
             if weights[0].device != x.device or weights[0].dtype != x.dtype:
-                weights[:2] = [value.to(x) for value in weights[:2]]
+                weights[:2] = [value.to(x, non_blocking=True) for value in weights[:2]]
             projected = F.linear(F.linear(x, weights[0]), weights[1])
             if weights[2] == 1.0 and shared and projected.dtype == torch.bfloat16:
                 count('snapref_unit_scale')
@@ -257,7 +265,11 @@ class SnapRefRuntime:
             (rows, encoder.h_ntk_factor, encoder.dim_spatial_range),
             (cols, encoder.w_ntk_factor, encoder.dim_spatial_range),
         ):
-            angle = torch.outer(positions.flatten().float(), (10000. * factor) ** -span.to(latent.device))
+            # Preserve RS regional RoPE rounding. Upstream uses reciprocal powers.
+            exponent = span.to(latent.device)
+            freq = (1.0 / ((10000. * factor) ** exponent) if self.full_canvas
+                    else (10000. * factor) ** -exponent)
+            angle = torch.outer(positions.flatten().float(), freq)
             pieces.append(torch.stack((angle.cos(), -angle.sin(), angle.sin(), angle.cos()), -1))
         rope = torch.cat(pieces, -2).reshape(h * w, -1, 2, 2)[None, :, None]
         sinusoid = net.t_embedder[0](value.new_zeros(1, 1, dtype=torch.float32))
@@ -271,10 +283,12 @@ class SnapRefRuntime:
         def capture(q, k, v, **kwargs):
             q, k, v = (t if isinstance(t, torch.Tensor) else t.take() for t in (q, k, v))
             bank.append(None if len(bank) < first_block else (k.transpose(1, 2), v.transpose(1, 2)))
+            if len(bank) == len(net.blocks):
+                raise _BankComplete
             return sdpa(q, k, v)
 
         # No target routing, LLLite options, or target LoRA in the clean stream.
-        with self.lora('ref', mode=mode), installed_ops(net.blocks, None, capture):
+        with self.lora('ref', mode=mode), installed_ops(net.blocks, None, capture), suppress(_BankComplete):
             for block in net.blocks:
                 check_interrupted()
                 value = block.forward(value, emb, context, rope_emb_L_1_1_D=rope,
@@ -330,12 +344,47 @@ class SnapRefRuntime:
                 banks[slot] = tuple(t.to(q) for t in bank[block])
             elif block >= self.style_start:
                 shared = (tuple(t.to(q) for t in bank[block]), self.style.strength)
+        # With a single full-canvas owner there is no spatial penalty.
+        # Preserve the original fused log-sum-exp reduction for weighted
+        # references, including the separate Fidelity row bias.
+        if active and len(groups) == 1 and len(groups[0]) == q.shape[1]:
+            reads = [(banks[0], self.strengths[0]), *extras.get(0, ())]
+            if shared:
+                reads.append(shared)
+            reads.extend(extras.get(None, ()))
+            reads = [(pair, weight) for pair, weight in reads if pair is not None and weight]
+            if reads:
+                if not (self.fidelity_rows and any(kinds)) and all(w == 1. for _, w in reads):
+                    # Keep the broadcast zero bias to preserve SDPA kernel selection.
+                    def join(j, target):
+                        parts = [pair[j].transpose(1, 2).expand(len(kinds), -1, -1, -1)
+                                 for pair, _ in reads]
+                        return torch.cat([*parts, target], dim=1)
+                    key = join(0, k)
+                    return sdpa(q, key, join(1, v), q.new_zeros((1, key.shape[1])))
+                from .snapref_attention import _rows_attention, _weighted_attention
+                sizes = [pair[0].shape[2] for pair, _ in reads]
+                biases = [math.log(w) for _, w in reads]
+                kv = tuple(torch.cat([pair[j].transpose(1, 2) for pair, _ in reads], 1) for j in range(2))
+                if self.fidelity_rows and any(kinds):
+                    key = (tuple(kinds), q.device, self.negative_scale)
+                    if key not in self.row_biases:
+                        offset = math.log(max(self.negative_scale, 1e-6))
+                        offsets = [offset if kind else 0. for kind in kinds]
+                        self.row_biases[key] = (torch.arange(len(kinds), device=q.device),
+                                                torch.tensor(offsets, device=q.device, dtype=torch.float32)
+                                                .view(-1, 1, 1, 1), offsets)
+                    rows, offsets_t, offsets = self.row_biases[key]
+                    return _rows_attention(q, k, v, kv, sizes, biases, list(range(len(kinds))),
+                                           offsets, sel=rows, row_biases_t=offsets_t)
+                return _weighted_attention(q, k, v, kv, sizes, biases)
         if negative is None:
             def negative(qi, ki, vi):
                 return sdpa(qi, ki, vi, target_bias)
         return torch.cat([
             regional_cached_attention(q[i:i+1], k[i:i+1], v[i:i+1], groups, target_bias, banks, self.strengths,
-                                      shared=shared, extras=extras, scale=self.negative_scale if kind else 1.)
+                                      shared=shared, extras=extras, reference_first=self.full_canvas,
+                                      scale=self.negative_scale if kind else 1.)
             if not disabled and (kind == 0 or self.negative_scale) else negative(q[i:i+1], k[i:i+1], v[i:i+1])
             for i, kind in enumerate(kinds)
         ])
@@ -347,6 +396,7 @@ class SnapRefRuntime:
         finally:
             self.weights = self.grid = self.mode_embeddings = None
             self.regional = False
+            self.row_biases.clear()
             self.banks.clear()
             self.latents.clear()
             self.audit['cache_released'] = True

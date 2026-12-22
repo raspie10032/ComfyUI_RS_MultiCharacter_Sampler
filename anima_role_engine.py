@@ -13,7 +13,7 @@ from .routing import route_cross, token_groups, sdpa
 from .reference_spatial import CompactBias, checked_reference_attention
 
 
-def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths,*,shared=None,extras=None,scale=1.):
+def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths,*,shared=None,extras=None,scale=1.,reference_first=True):
     """Generated tokens can read only their own reference banks before softmax.
 
     q/k/v use [B,token,head,dim]. Cache banks use upstream [B,head,token,dim].
@@ -46,30 +46,38 @@ def regional_cached_attention(q,k,v,groups,target_bias,cache_banks,strengths,*,s
             for slot in (*owners, None):
                 reads.extend(extras.get(slot, ()))
         for pair, strength in reads:
-            strength *= scale
+            if not scale: continue
             if pair is None or strength==0:continue
             if not math.isfinite(strength) or strength<0:raise ValueError('Invalid reference strength')
             rk,rv=pair
             if rk.shape!=rv.shape or rk.shape[:2]!=(q.shape[0],q.shape[2]) or rk.shape[-1]!=q.shape[-1]:
                 raise ValueError('Reference cache shape mismatch')
             keys.append(rk.transpose(1,2));values.append(rv.transpose(1,2))
-            priors.append((rk.shape[2], math.log(strength)))
+            prior = math.log(strength) + math.log(scale) if reference_first else math.log(strength * scale)
+            priors.append((rk.shape[2], prior))
+
+        # SnapRef concatenates reference tokens before target tokens. Changing
+        # the reduction order changes the low bits even for zero log priors.
+        if reference_first and priors:
+            keys.append(keys.pop(0))
+            values.append(values.pop(0))
 
         def make_bias():
             if compact:
                 base = target_bias.rows[cell:cell+1]
             else:
                 base = q.new_zeros((bias_rows, k.shape[1])) if target_bias is None else target_bias[ids]
-            return torch.cat([base, *(q.new_full((bias_rows, n), prior) for n, prior in priors)], 1)
+            parts = [q.new_full((bias_rows, n), prior) for n, prior in priors]
+            return torch.cat([*parts, base] if reference_first else [base, *parts], 1)
 
         if runtime is None:
             mask = make_bias()
         elif target_bias is None:
-            mask = runtime.mask(('role', k.shape[1], tuple(priors), q.dtype, q.device), make_bias)
+            mask = runtime.mask(('role', reference_first, k.shape[1], tuple(priors), q.dtype, q.device), make_bias)
         else:
             # Ownership, reference lengths and priors can change at the
             # Style/Mix depth boundary even when the target grid is fixed.
-            mask = runtime.reference_mask(target_bias, (ids, tuple(priors), q.dtype, q.device), make_bias)
+            mask = runtime.reference_mask(target_bias, (ids, reference_first, tuple(priors), q.dtype, q.device), make_bias)
         if runtime is not None or compact:
             # Ownership cells have disjoint query IDs. No scatter reduction.
             key, value = (torch.cat(keys, 1), torch.cat(values, 1)) if len(keys) > 1 else (k.contiguous(), v.contiguous())
@@ -123,7 +131,7 @@ class RegionalRoleEngine(NativeEngine):
         own=(k,v)
         banks=ref if ref is not None else [None]*len(self.groups)
         o=regional_cached_attention(q.transpose(1,2),k.transpose(1,2),v.transpose(1,2),
-            self.groups,self.target_bias,banks,self.reference_strengths)
+            self.groups,self.target_bias,banks,self.reference_strengths,reference_first=False)
         h=h+gate*self.linear(block.self_attn.output_proj,o,i,"self_attn.output_proj")
         n,gate=self.norm(block,h,e,t,"cross_attn")
         a=block.cross_attn

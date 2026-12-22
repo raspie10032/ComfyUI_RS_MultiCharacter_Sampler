@@ -13,7 +13,7 @@ from .runtime_control import check_interrupted
 from .reference_assets import CATALOG
 
 
-def encode_role_references(refs, vae, process_latent):
+def encode_role_references(refs, vae, process_latent, *, snapref=False):
     """Keep the selected long edge, full frame and aspect; align to VAE patches."""
     from PIL import Image
     cache, result = {}, {}
@@ -25,7 +25,11 @@ def encode_role_references(refs, vae, process_latent):
             size = tuple(max(16, v // 16 * 16) for v in image.size)
             image = image.resize(size, Image.Resampling.LANCZOS)
             pixels = torch.from_numpy(np.asarray(image).copy()).float()[None] / 255.
-            latent = vae.encode(pixels)
+            if snapref:
+                from .snapref_vae import encode_reference
+                latent = encode_reference(vae, pixels)
+            else:
+                latent = vae.encode(pixels)
             if latent.ndim == 4:
                 latent = latent.unsqueeze(2)
             cache[key] = process_latent(latent).detach().cpu()

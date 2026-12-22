@@ -28,6 +28,29 @@ def head_view(tensor, heads):
     return tensor.unflatten(-1, (heads, -1)).transpose(1, 2)
 
 
+_scale_unavailable = False
+
+
+def scale_read(result, gain, scale):
+    global _scale_unavailable
+    if (not _scale_unavailable and result.is_cuda and not torch.version.hip and not torch.is_grad_enabled()
+            and result.dtype in (torch.bfloat16, torch.float16) and result.numel() >= 1048576):
+        try:
+            from .snapref_merge import scale_heads
+            merged = scale_heads(result, gain, scale)
+            if merged is not None:
+                return merged
+        except torch.cuda.OutOfMemoryError:
+            raise
+        except Exception:
+            logging.getLogger(__name__).warning("SnapRef scale unavailable, using Torch", exc_info=True)
+            _scale_unavailable = True
+    result = result * gain[None, :, None, None]
+    if scale is not None:
+        result = result * scale[:, None, None, None]
+    return result.transpose(1, 2).flatten(2)
+
+
 def project_qkv(block, x):
     if block.fused_qkv:
         return block.proj['qkv'](x).chunk(3, dim=-1)
@@ -71,7 +94,7 @@ class Reference:
         cache, result = {}, []
         for slot, group in groups:
             for pic in (group, *group.additional):
-                key = pic.source, pic.size, pic.background
+                key = pic.source, pic.size, pic.foreground, pic.background
                 if key not in cache:
                     cache[key] = cls.encode(slot, pic, vae, process)
                 ref = cache[key]
@@ -103,17 +126,43 @@ class Reference:
             if keep is not None and not len(keep):
                 return None
         pixels = torch.from_numpy(np.array(rgb)).float().div_(255)[None]
-        latent = process(vae.encode(pixels)).detach().cpu()
+        from .snapref_vae import encode_reference
+        latent = process(encode_reference(vae, pixels)).detach().cpu()
         if latent.shape != (1, 128, *grid):
             raise ValueError('SnapRef Moss requires a MOSS-compatible Flux2 VAE.')
         return cls(slot, latent, keep, ref.strength, ref.fidelity, ref.weight)
 
 
 class MossSnapRefRuntime:
+    fused_query = True
+
+    def query_rope(self, block, query, pe):
+        import comfy.model_management
+        import comfy.ops
+        import comfy.quant_ops
+        from comfy.ldm.moss_image import model as moss
+
+        query = query.unflatten(-1, (block.num_heads, -1))
+        kernel = getattr(getattr(comfy.quant_ops, 'ck', None), 'rms_rope_split_half1', None)
+        if self.fused_query and kernel is not None and not comfy.model_management.in_training:
+            norm = block.q_norm
+            weight, _, stream = comfy.ops.cast_bias_weight(norm, query, offloadable=True)
+            try:
+                return kernel(query, pe, weight, norm.eps)
+            except torch.cuda.OutOfMemoryError:
+                raise
+            except (RuntimeError, AttributeError, TypeError, ValueError, AssertionError, NotImplementedError):
+                self.fused_query = False
+            finally:
+                comfy.ops.uncast_bias_weight(norm, weight, None, stream)
+        return moss.rope_split_half(block.q_norm(query), pe)
+
     def __init__(self, dm, refs, path, masks, boxes, audit, token_lora=None):
-        from safetensors import safe_open
+        from .anima_snapref import _adapter_data
 
         self.dm, self.refs, self.masks, self.boxes = dm, refs, masks, boxes
+        # Regional RS uses the expanded text grid and separate RMS/RoPE rounding.
+        self.fused_query = len(masks) == 1
         self.token_lora = token_lora
         self.audit = audit['moss_snapref'] = {
             'adapter': 'SnapRef Moss PRE1', 'slots': list(dict.fromkeys(ref.slot + 1 for ref in refs)),
@@ -124,9 +173,7 @@ class MossSnapRefRuntime:
         self.draw_scales = {}
         if not (len(dm.layers) == 42 and dm.layers[0].num_heads == 24 and dm.latent_channels == 128):
             raise ValueError('SnapRef Moss PRE1 requires the 42-block MOSS-Image architecture.')
-        with safe_open(str(path), framework='pt', device='cpu') as f:
-            # The asset is hash-pinned to PRE1 BF16, whose alpha/rank is 1.
-            self.weights = {key: f.get_tensor(key) for key in f.keys()}
+        self.weights, _ = _adapter_data(path, self.audit)
 
     def install(self, work):
         from comfy.patcher_extension import WrappersMP
@@ -168,7 +215,7 @@ class MossSnapRefRuntime:
 
     @staticmethod
     def factors(weights, stream, index, targets, device, dtype):
-        return {name: tuple(weights[f'{stream}.layers.{index}.{name}.{side}'].to(device, dtype)
+        return {name: tuple(weights[f'{stream}.layers.{index}.{name}.{side}'].to(device, dtype, non_blocking=True)
                             for side in 'AB') for name in targets}
 
     def prepare(self, x, options):
@@ -247,7 +294,8 @@ class MossSnapRefRuntime:
                 for j, (tokens, pe, keep, bank) in enumerate(states):
                     comfy.model_management.throw_exception_if_processing_interrupted()
                     dst = bank[i] if keep is None else tokens.new_empty((1, 2, *tokens.shape[1:]))
-                    tokens = self.encode_block(block, tokens, mod, pe, encode_options, weights, dst)
+                    tokens = self.encode_block(block, tokens, mod, pe, encode_options, weights, dst,
+                                               last=i == len(dm.layers) - 1)
                     if keep is not None:
                         torch.index_select(dst, 2, keep, out=bank[i])
                     states[j] = tokens, pe, keep, bank
@@ -294,7 +342,9 @@ class MossSnapRefRuntime:
         if self.device_weights is None or self.device_weights[:2] != (x.device, x.dtype):
             with self.token_lora.suspended() if self.token_lora is not None else nullcontext():
                 self.prepare(x, options)
-        shift = context.shape[1] + options.get('rope_options', {}).get('shift_t', 0.)
+        shift = options.get('rs_snapref_text_length', context.shape[1])
+        if len(self.masks) > 1:
+            shift = context.shape[1] + options.get("rope_options", {}).get("shift_t", 0.)
         self.rotate_keys(shift)
         h, w = x.shape[-2:]
         key = (h, w, x.device, x.dtype)
@@ -312,7 +362,7 @@ class MossSnapRefRuntime:
                         {**options, RUN: (h*w, kinds, self.groups_by_grid[key], text_bias)}, **kwargs)
 
     @staticmethod
-    def encode_block(block, x, mod, pe, options, weights, dst):
+    def encode_block(block, x, mod, pe, options, weights, dst, *, last=False):
         import comfy.ops
         from comfy.ldm.moss_image import model as moss
 
@@ -322,6 +372,8 @@ class MossSnapRefRuntime:
         del y
         out = moss.attention(q, k, v, block.q_norm, block.k_norm, pe, block.num_heads,
                              block.comfy_attention, options, kv_out=dst)
+        if last:  # Only the K/V written to dst survive reference encoding.
+            return None
         del q, k, v
         x = moss.residual(x, block.proj['o'](out) + delta(weights['o'], out), mod, 2, None)
         del out
@@ -358,42 +410,38 @@ class MossSnapRefRuntime:
         q, k, v = project_qkv(block, y)
         read_q = q[:, :image_tokens] + delta(weights['q'], y[:, :image_tokens])
         del y
-        read_q = moss.rope_split_half(block.q_norm(read_q.unflatten(-1, (block.num_heads, -1))),
-                                      pe[:, :image_tokens]).transpose(1, 2)
+        read_q = self.query_rope(block, read_q, pe[:, :image_tokens]).transpose(1, 2)
         out = moss.attention(q, k, v, block.q_norm, block.k_norm, pe, block.num_heads,
                              block.comfy_attention, options, mask=text_bias)
         del q, k, v
-        from .universal_boost import regional_cache
-        runtime = regional_cache(out)
-        residual = torch.zeros_like(out[:, :image_tokens])
+        # token_groups returns sorted, unique indices. A single full bank
+        # owns every image token once, with no overlap to normalize.
+        full = len(self.banks) == 1 and len(groups[self.banks[0][0].slot]) == image_tokens
+        residual = None if full else torch.zeros_like(out[:, :image_tokens])
         for ref, bank, _, bias in self.banks:
             group = groups[ref.slot]
             if not len(group) or (0 not in kinds and ref.fidelity == 1.):
                 continue
             keys, values = (head_view(t, block.num_heads) for t in bank[index].unbind(1))
-            result = F.scaled_dot_product_attention(read_q.index_select(2, group),
+            result = F.scaled_dot_product_attention(read_q if full else read_q.index_select(2, group),
                                                     keys.expand(read_q.shape[0], -1, -1, -1),
                                                     values.expand(read_q.shape[0], -1, -1, -1), attn_mask=bias)
             def cfg_scale():
                 scales = [1. if kind == 0 else 1. - ref.fidelity for kind in kinds]
                 return result.new_tensor(scales).repeat_interleave(result.shape[0] // len(kinds))
 
-            if runtime is None:
-                gain = (lam[index] * ref.strength).to(result.dtype)
-                scale = cfg_scale() if 1 in kinds else None
-                divisor = counts[group, None]
+            # Reuse layer-independent scales and grid-dependent divisors
+            # across blocks, even without Universal Boost.
+            key = (ref.slot, result.dtype, tuple(kinds), result.shape[0], group)
+            if key not in self.draw_scales:
+                self.draw_scales[key] = ((lam * ref.strength).to(result.dtype),
+                                         cfg_scale() if 1 in kinds else None, None if full else counts[group, None])
+            gains, scale, divisor = self.draw_scales[key]
+            result = scale_read(result, gains[index], scale)
+            if full:
+                residual = result
             else:
-                key = (ref.slot, result.dtype, tuple(kinds), result.shape[0])
-                if key not in self.draw_scales:
-                    self.draw_scales[key] = ((lam * ref.strength).to(result.dtype),
-                                             cfg_scale() if 1 in kinds else None)
-                gains, scale = self.draw_scales[key]
-                gain = gains[index]
-                divisor = runtime.mask(('moss_counts', counts, group), lambda: counts[group, None])
-            result = result * gain[None, :, None, None]
-            if scale is not None:
-                result = result * scale[:, None, None, None]
-            residual.index_add_(1, group, result.transpose(1, 2).flatten(2) / divisor)
+                residual.index_add_(1, group, result / divisor)
         out[:, :image_tokens] += residual
         projected = block.proj['o'](out)
         projected[:, :image_tokens] += delta(weights['o'], residual)

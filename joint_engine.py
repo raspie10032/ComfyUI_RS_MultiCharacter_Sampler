@@ -238,6 +238,9 @@ class JointRouting:
                             ((x.shape[-2]+patch-1)//patch, (x.shape[-1]+patch-1)//patch), executor.class_obj)
 
     def moss_forward(self, executor, x, timesteps, context, transformer_options=None, **kwargs):
+        if self.moss_snapref is not None:
+            # Upstream sees the text length before regional prompt expansion.
+            transformer_options = dict(transformer_options or {}, rs_snapref_text_length=context.shape[1])
         def invoke(xb, tb, cb, options):
             refs = [r.to(xb) for r in self.reference_latents] if options['cond_or_uncond'] == [0] else []
             self.reference_lengths = [r.shape[-2]*r.shape[-1] for r in refs]
@@ -433,6 +436,15 @@ class JointRouting:
         compact_krea = (joint and not redux and krea_boost is not None and pre_shaped
                         and krea_boost.supports_compact_bias(original, q))
         compact = compact_moss or compact_krea
+        # Each MOSS routing cell has identical key priors for all its queries.
+        # Broadcast them directly to PyTorch SDPA. Keep third-party backends
+        # and the captured regional plans on their original paths.
+        if (not compact and joint and self.family == 'MOSS' and regions is None
+                and not redux and q.is_cuda and not torch.version.hip
+                and (getattr(self, "moss_snapref", None) is not None or
+                     total_image * n * q.element_size() > torch.cuda.get_device_properties(q.device).total_memory // 8)):
+            from comfy.ldm.modules.attention import attention_pytorch
+            compact = original is getattr(attention_pytorch, '__wrapped__', attention_pytorch)
         groups = state['groups']
         bias_rows = (len(groups.cells) if isinstance(groups, BoxGroups) else len(groups)) if compact else total_image
         bias_bytes = bias_rows * (total_image + total_text) * q.element_size() if joint else 0

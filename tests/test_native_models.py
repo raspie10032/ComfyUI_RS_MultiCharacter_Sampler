@@ -57,6 +57,21 @@ class NativeModelTests(unittest.TestCase):
     def test_sdxl_node_native_sampling_without_optional_architectures(self):
         self.unet_node("SDXL")
 
+    def test_moss_snapref_position_and_rounding_follow_region_layout(self):
+        snap = importlib.import_module(PKG + '.moss_snapref')
+        dm = SimpleNamespace(layers=[SimpleNamespace(num_heads=24)] * 42, latent_channels=128)
+        x = torch.zeros(1, 128, 2, 2)
+        opts = dict(rs_snapref_text_length=16, rope_options=dict(shift_t=3.))
+        for slots, expected in ((1, 16), (2, 51)):
+            with self.subTest(slots=slots), patch(PKG + '.anima_snapref._adapter_data', return_value=({}, None)):
+                runtime = snap.MossSnapRefRuntime(dm, [], None, [None] * slots, False, {})
+                self.assertEqual(runtime.fused_query, slots == 1)
+                runtime.device_weights = (x.device, x.dtype)
+                with patch.object(runtime, 'rotate_keys', side_effect=StopIteration) as rotate:
+                    with self.assertRaises(StopIteration):
+                        runtime.forward(None, x, None, torch.empty(1, 48, 4), opts)
+                    rotate.assert_called_once_with(expected)
+
     def test_moss_snapref_reads_only_own_slot_and_averages_overlap(self):
         snapref = importlib.import_module(PKG + '.moss_snapref')
         try:
@@ -76,6 +91,7 @@ class NativeModelTests(unittest.TestCase):
                 snapref.Reference(1, None, None, 1., .5)]
         runtime = snapref.MossSnapRefRuntime.__new__(snapref.MossSnapRefRuntime)
         runtime.dm, runtime.audit = dm, {'blocks': 0}
+        runtime.draw_scales = {}
         runtime.banks = [(ref, torch.stack((torch.zeros(1, 1, 32),
                           torch.full((1, 1, 32), value)), 1).unsqueeze(0), None, None)
                          for ref, value in zip(refs, (2., 8.))]
