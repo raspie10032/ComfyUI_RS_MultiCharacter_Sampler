@@ -296,6 +296,18 @@
       "cosmos_reference": {
         "name": "Cosmos 참조",
         "tooltip": "Anima 전용입니다. 최종 해상도에 맞춰 VAE로 인코딩한 페이지 한 장을 초기 잠재 이미지와 참조로 함께 사용합니다."
+      },
+      "variation_strength": {
+        "name": "변형 강도",
+        "tooltip": "0은 기본 노이즈, 1은 변형 노이즈를 사용합니다. 이후 단계는 기본 시드를 유지합니다."
+      },
+      "variation_method": {
+        "name": "변형 방식",
+        "tooltip": "SLERP는 노이즈 방향을 보간합니다. 선형 보간은 노이즈 분산을 줄일 수 있습니다."
+      },
+      "variation_seed": {
+        "name": "변형 시드",
+        "tooltip": "초기 노이즈를 섞을 때만 쓰는 두 번째 시드입니다."
       }
     }
   },
@@ -1409,6 +1421,18 @@
       "cosmos_reference": {
         "name": "Cosmos 참조",
         "tooltip": "Anima 전용입니다. 최종 해상도에 맞춰 VAE로 인코딩한 페이지 한 장을 초기 잠재 이미지와 참조로 함께 사용합니다."
+      },
+      "variation_strength": {
+        "name": "변형 강도",
+        "tooltip": "0은 기본 노이즈, 1은 변형 노이즈를 사용합니다. 이후 단계는 기본 시드를 유지합니다."
+      },
+      "variation_method": {
+        "name": "변형 방식",
+        "tooltip": "SLERP는 노이즈 방향을 보간합니다. 선형 보간은 노이즈 분산을 줄일 수 있습니다."
+      },
+      "variation_seed": {
+        "name": "변형 시드",
+        "tooltip": "초기 노이즈를 섞을 때만 쓰는 두 번째 시드입니다."
       }
     }
   },

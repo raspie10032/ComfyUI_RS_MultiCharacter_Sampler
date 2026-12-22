@@ -296,6 +296,18 @@
       "cosmos_reference": {
         "name": "Cosmos 参照",
         "tooltip": "Anima 専用です。最終解像度で VAE エンコードしたページを初期潜在画像と参照の両方に使用します。"
+      },
+      "variation_strength": {
+        "name": "変化の強さ",
+        "tooltip": "0 は元のノイズ、1 は変化用ノイズを使います。後続の処理では元のシードを使います。"
+      },
+      "variation_method": {
+        "name": "補間方法",
+        "tooltip": "SLERP は方向を補間します。線形補間ではノイズの分散が減る場合があります。"
+      },
+      "variation_seed": {
+        "name": "変化用シード",
+        "tooltip": "初期ノイズの混合にのみ使う第2シードです。"
       }
     }
   },
@@ -1409,6 +1421,18 @@
       "cosmos_reference": {
         "name": "Cosmos 参照",
         "tooltip": "Anima 専用です。最終解像度で VAE エンコードしたページを初期潜在画像と参照の両方に使用します。"
+      },
+      "variation_strength": {
+        "name": "変化の強さ",
+        "tooltip": "0 は元のノイズ、1 は変化用ノイズを使います。後続の処理では元のシードを使います。"
+      },
+      "variation_method": {
+        "name": "補間方法",
+        "tooltip": "SLERP は方向を補間します。線形補間ではノイズの分散が減る場合があります。"
+      },
+      "variation_seed": {
+        "name": "変化用シード",
+        "tooltip": "初期ノイズの混合にのみ使う第2シードです。"
       }
     }
   },

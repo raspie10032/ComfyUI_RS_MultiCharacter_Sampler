@@ -341,6 +341,18 @@
       "cosmos_reference": {
         "name": "Cosmos 參考",
         "tooltip": "僅限 Anima。將一頁原稿以最終解析度進行 VAE 編碼，同時用作初始潛變量與參考影格。"
+      },
+      "variation_strength": {
+        "name": "變化強度",
+        "tooltip": "0 使用原始雜訊，1 使用變化雜訊。後續步驟保留原始種子。"
+      },
+      "variation_method": {
+        "name": "插值方法",
+        "tooltip": "SLERP 對方向進行插值。線性插值可能降低雜訊變異數。"
+      },
+      "variation_seed": {
+        "name": "變化種子",
+        "tooltip": "僅用於混合初始雜訊的第二個種子。"
       }
     },
     "outputs": {
@@ -2066,6 +2078,18 @@
       "cosmos_reference": {
         "name": "Cosmos 參考",
         "tooltip": "僅限 Anima。將一頁原稿以最終解析度進行 VAE 編碼，同時用作初始潛變量與參考影格。"
+      },
+      "variation_strength": {
+        "name": "變化強度",
+        "tooltip": "0 使用原始雜訊，1 使用變化雜訊。後續步驟保留原始種子。"
+      },
+      "variation_method": {
+        "name": "插值方法",
+        "tooltip": "SLERP 對方向進行插值。線性插值可能降低雜訊變異數。"
+      },
+      "variation_seed": {
+        "name": "變化種子",
+        "tooltip": "僅用於混合初始雜訊的第二個種子。"
       }
     },
     "outputs": {

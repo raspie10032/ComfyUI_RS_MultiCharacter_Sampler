@@ -11,6 +11,7 @@ import math
 import torch
 import torch.nn.functional as F
 
+from .variation import initial_noise
 from .nodes import RSMultiCharacterSampler
 
 
@@ -92,7 +93,7 @@ def stage_integrator(native, plan, settings, model_sampling, final_grid, audit):
                           round(final_grid[1]*stage['width']/settings['width']))
                 if index == 0:
                     initial = resize_mask(model.latent_image, target)
-                    noise = comfy.sample.prepare_noise(initial, seed).to(x)
+                    noise = initial_noise(initial, settings).to(x)
                     maximum = float(model_sampling.sigma_max)
                     max_denoise = math.isclose(maximum, float(sigmas[0]), rel_tol=1e-5) or float(sigmas[0]) > maximum
                     x = model_sampling.noise_scaling(sigmas[0], noise, initial, max_denoise)

@@ -695,6 +695,9 @@ export const zhMessages = {
     "输出高度，单位像素，须为 16 的倍数。越大越耗时和显存。",
     "輸出高度，單位畫素，須為 16 的倍數。越大越耗時和視訊記憶體。"
   ],
+  "0 keeps the main noise. 1 uses the second noise. Later steps keep the main seed.": ["0 使用原始噪声，1 使用变化噪声。后续步骤保留原始种子。", "0 使用原始雜訊，1 使用變化雜訊。後續步驟保留原始種子。"],
+  "SLERP blends directions. Linear can reduce noise variance.": ["SLERP 对方向进行插值。线性插值可能降低噪声方差。", "SLERP 對方向進行插值。線性插值可能降低雜訊變異數。"],
+  "Second seed for initial noise only.": ["仅用于混合初始噪声的第二个种子。", "僅用於混合初始雜訊的第二個種子。"],
   "Initial noise seed. Keep it fixed when comparing settings.": [
     "初始噪声种子。对比设置时请固定。",
     "初始噪聲種子。對比設定時請固定。"

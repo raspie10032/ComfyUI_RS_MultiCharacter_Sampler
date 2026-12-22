@@ -18,6 +18,7 @@ from .metadata import (FORMATS, build_record, graph_assets, pipe_from_record,
 from .pipe_compat import sampling_pipe, regional_negatives
 from .prompt_syntax import parse_naiv4, to_comfyui
 from .region_mask import explicit_region
+from .variation import DEFAULTS as VARIATION_DEFAULTS, initial_noise, validate_variation
 
 
 def text_region_caption(region, convert, weighted=True):
@@ -47,6 +48,7 @@ def resolve_layout_method(requested, family, model_options):
 
 def validate_settings(settings):
     from comfy.samplers import KSampler
+    validate_variation(settings)
     for name in ("width", "height"):
         v = settings[name]
         if type(v) is not int or not 64 <= v <= 4096 or v % 16:
@@ -124,6 +126,12 @@ class RSMultiCharacterSampler:
             "snapref_two_characters": ("BOOLEAN", {"default": False,
                 "tooltip": "Use the SnapRef v3 two-character branch with one or two active snapref or snapref_char images. An optional shared style image is separate. Describe the second person in the prompt when using one picture."}),
             "cosmos_reference": ("LATENT", {"tooltip": "Anima only. Encode one page at the final size for both the initial latent and the clean reference. Leave other image references disconnected."}),
+            "variation_strength": ("FLOAT", {"default": 0., "min": 0., "max": 1., "step": .01,
+                "tooltip": "0 keeps the main noise. 1 uses the second noise. Later steps keep the main seed."}),
+            "variation_method": (["slerp", "linear"], {"default": "slerp",
+                "tooltip": "SLERP blends directions. Linear can reduce noise variance."}),
+            "variation_seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff,
+                "control_after_generate": True, "tooltip": "Second seed for initial noise only."}),
         }, "hidden": {"workflow_prompt": "PROMPT", "unique_id": "UNIQUE_ID"}}
 
     RETURN_TYPES = ("IMAGE", "LATENT", PIPE_TYPE, "STRING")
@@ -140,7 +148,8 @@ class RSMultiCharacterSampler:
                  common_after_step3_boost=.1, initial_character_gain=1.7, initial_spatial_separation=.9,
                  boundary_hold_steps=3, boundary_decrement=.2, workflow_prompt=None, unique_id=None,
                  layout_method="auto", flux_guidance=3.5, korean_text_pack="Off", anima_boost=False,
-                 snapref_adapter="auto", snapref_two_characters=False, cosmos_reference=None):
+                 snapref_adapter="auto", snapref_two_characters=False, cosmos_reference=None,
+                 variation_seed=0, variation_strength=0., variation_method="slerp"):
         import comfy.model_management
         import comfy.sample
         import comfy.utils
@@ -179,7 +188,7 @@ class RSMultiCharacterSampler:
         if pose_control and incompatible_pose_references(model, character_pipe, family):
             raise ValueError('Choose SnapRef or Reference Frame v2 with Anima LLLite. / '
                              'Anima LLLite와 함께 쓸 때는 SnapRef 또는 Reference Frame v2를 선택하세요.')
-        settings = {k: v for k, v in locals().items() if k in DEFAULTS or k == "seed"}
+        settings = {k: v for k, v in locals().items() if k in DEFAULTS or k in VARIATION_DEFAULTS or k == "seed"}
         resolved_pipe = sampling_pipe(character_pipe, prompt, negative_prompt, prompt_syntax)
         prompt, negative_prompt, prompt_syntax = resolved_pipe.prompt, resolved_pipe.negative_prompt, resolved_pipe.syntax
         if use_image_settings:
@@ -189,6 +198,7 @@ class RSMultiCharacterSampler:
             if not all(k in stored for k in (*DEFAULTS, "seed")):
                 raise ValueError("Image generation settings are incomplete.")
             settings = {k: stored[k] for k in (*DEFAULTS, "seed")}
+            settings.update({k: stored.get(k, v) for k, v in VARIATION_DEFAULTS.items()})
             layout_method = stored.get("layout_method", "regional")
             flux_guidance = stored.get("flux_guidance", 3.5)
             korean_text_pack = stored.get("korean_text_pack", korean_text_pack)
@@ -838,7 +848,7 @@ class RSMultiCharacterSampler:
         if 'rs_anima_ref_frame_runtime' in work.model_options:
             from .anima_ref_frame import sample_reference
             return sample_reference(work, latent, settings, positive, negative, audit)
-        noise = comfy.sample.prepare_noise(latent, settings["seed"])
+        noise = initial_noise(latent, settings)
         samples = comfy.sample.sample(work, noise, settings["steps"], settings["cfg"],
             settings["sampler_name"], settings["scheduler"], positive, negative, latent, denoise=1.,
             callback=latent_preview.prepare_callback(work, settings["steps"]),

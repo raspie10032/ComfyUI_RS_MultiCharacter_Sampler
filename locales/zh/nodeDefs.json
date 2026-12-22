@@ -341,6 +341,18 @@
       "cosmos_reference": {
         "name": "Cosmos 参考",
         "tooltip": "仅限 Anima。将一页原稿按最终分辨率进行 VAE 编码，同时用作初始潜变量和参考帧。"
+      },
+      "variation_strength": {
+        "name": "变化强度",
+        "tooltip": "0 使用原始噪声，1 使用变化噪声。后续步骤保留原始种子。"
+      },
+      "variation_method": {
+        "name": "插值方法",
+        "tooltip": "SLERP 对方向进行插值。线性插值可能降低噪声方差。"
+      },
+      "variation_seed": {
+        "name": "变化种子",
+        "tooltip": "仅用于混合初始噪声的第二个种子。"
       }
     },
     "outputs": {
@@ -2066,6 +2078,18 @@
       "cosmos_reference": {
         "name": "Cosmos 参考",
         "tooltip": "仅限 Anima。将一页原稿按最终分辨率进行 VAE 编码，同时用作初始潜变量和参考帧。"
+      },
+      "variation_strength": {
+        "name": "变化强度",
+        "tooltip": "0 使用原始噪声，1 使用变化噪声。后续步骤保留原始种子。"
+      },
+      "variation_method": {
+        "name": "插值方法",
+        "tooltip": "SLERP 对方向进行插值。线性插值可能降低噪声方差。"
+      },
+      "variation_seed": {
+        "name": "变化种子",
+        "tooltip": "仅用于混合初始噪声的第二个种子。"
       }
     },
     "outputs": {

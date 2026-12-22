@@ -775,12 +775,13 @@ def sample_reference(model, latent, settings, positive, negative, audit, sampler
     import comfy.samplers
     import comfy.utils
     import latent_preview
-    from comfy_extras.nodes_custom_sampler import Noise_RandomNoise
+    from .variation import initial_noise
     runtime = model.model_options['rs_anima_ref_frame_runtime']
     guider = reference_guider(model, positive, negative, runtime, settings['cfg'])
     sampler = sampler_override or comfy.samplers.sampler_object(settings['sampler_name'])
     sigmas = comfy.samplers.calculate_sigmas(model.get_model_object('model_sampling'), settings['scheduler'], settings['steps']).cpu()
-    noise = Noise_RandomNoise(settings['seed']).generate_noise({'samples': latent})
+    noise = (initial_noise(latent, settings) if sampler_override is None
+             else comfy.sample.prepare_noise(latent, settings['seed']))
     return guider.sample(noise, latent, sampler, sigmas,
         callback=latent_preview.prepare_callback(model, settings['steps']),
         disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED, seed=settings['seed'])
