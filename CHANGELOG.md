@@ -6,6 +6,7 @@ versions and downloadable assets, see [GitHub Releases](https://github.com/raspi
 
 | Version | Main change | Details |
 | --- | --- | --- |
+| **1.4.0** | Weighted SnapRef groups and Anima guidance. | [Release](docs/release-1.4.0.md) · [Examples](docs/snapref-mix.md) |
 | **1.3.0** | Blend initial noise with a variation seed in both samplers. | [Usage and compatibility](docs/release-1.3.0.md) |
 | **1.2.9 Hangeul** | Add checked BF16 projection and SiTU kernels for MOSS Image on NVIDIA SM120. | [Compatibility and validation](docs/release-1.2.9.md) |
 | **1.2.8 Hangeul** | Accelerate mixed-rank Anima token LoRAs, reuse large regional masks and restore legacy SnapRef controls. | [Compatibility and measurements](docs/release-1.2.8.md) |

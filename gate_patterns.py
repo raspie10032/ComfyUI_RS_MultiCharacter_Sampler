@@ -53,7 +53,13 @@ def _packed_silu(self, x):
     return self.activation(gate) * value
 
 
+def _packed_silu_mul(self, x):
+    gate, value = x.chunk(2, dim=-1)
+    return self.activation(gate).mul_(value)
+
+
 _TEMPLATES = (
+    (_packed_silu_mul, 'packed_silu', ('activation',)),
     (_projected_gelu, 'gelu', ('proj',)),
     (_projected_gelu_locals, 'gelu', ('proj',)),
     (_split_silu, 'split_silu', ('down', 'gate', 'up')),

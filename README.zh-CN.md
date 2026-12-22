@@ -4,6 +4,8 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
+**[1.4.0](docs/release-1.4.0.md)** SnapRef Mix & Guidance · [SnapRef 图文指南](docs/snapref-mix.md)
+
 **[1.3.0](docs/release-1.3.0.md)** 使用 SLERP 或线性插值混合第二个种子的初始噪声。默认强度为 0。
 
 **[1.2.9 Hangeul](docs/release-1.2.9.md)** 在配备 NVIDIA SM120 和 Triton 的环境中也可加速 MOSS Image BF16 生成。在现有工作流中启用 Model Boost 即可。

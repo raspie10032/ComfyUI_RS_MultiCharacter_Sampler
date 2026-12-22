@@ -4,6 +4,8 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+**[1.4.0](docs/release-1.4.0.md)** SnapRef Mix & Guidance · [SnapRef 이미지 비교와 사용법](docs/snapref-mix.md)
+
 **[1.3.0](docs/release-1.3.0.md)** 두 번째 시드의 초기 노이즈를 SLERP 또는 선형 보간으로 섞을 수 있습니다. 기본 변형 강도는 0입니다.
 
 **[1.2.9 한글](docs/release-1.2.9.md)**에서는 NVIDIA SM120과 Triton을 사용하는 환경에서 MOSS Image BF16 생성도 가속합니다. 기존 워크플로우에서 모델 부스트를 켜세요.

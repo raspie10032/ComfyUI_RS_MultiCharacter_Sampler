@@ -1,0 +1,79 @@
+# SnapRef Mix · 두 장으로 한 캐릭터 만들기
+
+[English instructions](#english) · [어댑터 설치와 모델별 호환성](image-reference.md)
+
+**한 캐릭터에 두 장을 섞으려면** Mix 하나에 두 이미지를 연결합니다. 두 명을 따로 그릴 때는 Mix 두 개를 직렬로 연결하고 각각 다른 `character_id`를 지정합니다.
+
+| 참조 A · 안경과 노란 우비 | 참조 B · 땋은 머리와 베레모 |
+|:---:|:---:|
+| ![청록 단발과 안경](images/snapref/a.webp) | ![빨간 머리와 베레모](images/snapref/b.webp) |
+
+| 참조 없음 · Off | A만 · 1 / 0 | **A+B · 1 / 1** | B만 · 0 / 1 |
+|:---:|:---:|:---:|:---:|
+| ![참조 없음](images/snapref/off.webp) | ![A only](images/snapref/only-a.webp) | ![A and B](images/snapref/mix.webp) | ![B only](images/snapref/only-b.webp) |
+
+혼합 결과에는 A의 안경과 노란 우비, B의 붉은 머리와 베레모가 보입니다. 같은 가중치라도 두 이미지의 특징이 절반씩 나뉘지는 않습니다. A만 쓴 결과에서는 눈 색도 원본과 다릅니다.
+
+## 연결 순서
+
+```mermaid
+flowchart LR
+  A[Load Image A] -->|image_1| M[RS SnapRef Mix]
+  B[Load Image B] -->|image_2| M
+  P[RS Character Prompt] -->|building_pipe| M
+  M -->|building_pipe| F[RS Finalize Character Pipe]
+  F -->|character_pipe| S[RS MultiCharacter Sampler]
+  G[RS SnapRef Guidance] -.->|snapref_guidance · Anima only| S
+```
+
+1. ComfyUI를 재시작하고 브라우저를 새로고침합니다. 기존 그래프의 **RS Character Prompt**와 **RS Finalize Character Pipe** 사이에 **RS SnapRef Mix**를 넣습니다.
+2. 위의 A와 B를 저장해 **Load Image** 두 개로 불러옵니다. 각 IMAGE 출력을 Mix의 `image_1`, `image_2`에 연결합니다.
+3. 아래 설정으로 생성한 뒤 시드를 고정하고 `weight_2`만 0 → 0.5 → 1로 올려 비교하세요. 가이드 이미지는 WebP로 저장했으므로 다시 불러오면 입력 픽셀이 조금 달라집니다.
+
+| 예제 설정 | 값 |
+|---|---|
+| Mix | `target=anima`, `character_id=1`, 두 역할 모두 `char`, `multi_layout=separate` |
+| 참조 강도 | `strength=1`, `anima_log_strength=0`, `ref_megapixels=1` |
+| 샘플러 | Anima · `snapref_adapter=v3` · 640×640 · seed 123 · Euler · SGM Uniform · 16 steps · CFG 4 |
+| 캐릭터 1 | upper body, smiling, looking at viewer, seaside, blue sky, clouds, sailboats |
+| 공통 프롬프트 | solo, adult woman, anime illustration, detailed eyes, vibrant colors, upper body, smiling, looking at viewer, seaside, blue sky, clouds, sailboats |
+| 네거티브 | low quality, blurry, watermark, text |
+
+## 원하는 결과에 맞춰 조절하기
+
+| 목적 | 설정 | 주의점 |
+|---|---|---|
+| 한 인물의 여러 각도 | 같은 ID의 Mix 하나에 사진을 모으고 `char` 선택 | 같은 ID에 Mix를 다시 연결하면 이전 그룹을 교체합니다. |
+| 인물과 화풍을 함께 적용 | `role_1=cs` | 화풍만 전체에 공유하려면 `style`을 사용합니다. |
+| 두 인물 따로 배치 | Prompt에서 두 명 활성화 → Mix ID 1 → Mix ID 2 → Position → Finalize | v3 Two characters 모드는 인물당 한 장씩 사용합니다. |
+| 여러 장을 한 장으로 합치기 | Anima에서 같은 역할로 `stitch` | 첫 이미지 높이에 맞추며 활성 이미지의 개별 가중치는 사라집니다. |
+| 배치 입력 | `use_batch=true` | 배치 안의 장수도 합산합니다. Anima 최대 8장, MOSS 최대 4장입니다. |
+| 배경 영향 줄이기 | `target=moss`, 입력 1~4, 대응하는 MASK 연결 | `auto`는 마스크·알파를 우선합니다. 자동 분리 실패 시 배경을 유지합니다. `remove`는 실패 시 중단하고 `keep`은 분리를 생략합니다. |
+
+MOSS 자동 분리는 선택 패키지 `onnxruntime`이 필요하고 처음에 모델 약 170 MB를 받을 수 있습니다. 다운로드를 막으려면 `SNAPREF_MOSS_NO_DOWNLOAD=1`을 설정합니다.
+
+### Anima 전용 Guidance
+
+기본 예제는 Guidance를 연결하지 않아도 됩니다. 조정할 때는 두 RS 샘플러 중 사용하는 쪽의 `snapref_guidance`에 연결하세요.
+
+| 옵션 | 효과 |
+|---|---|
+| `fidelity` | 1이면 네거티브에서 참조를 제외합니다. 낮출수록 네거티브도 참조를 더 읽습니다. MOSS에서는 Mix의 `moss_fidelity`를 씁니다. |
+| `ref_caption` | 참조 사진의 내용을 적습니다. 예를 들어 `portrait, round glasses, yellow raincoat`를 입력합니다. |
+| `ref_in_uncond` 또는 `ref_guidance_on` | 켜면 네거티브가 참조를 전부 읽어 fidelity 설정을 덮어씁니다. |
+| `ref_guidance` / `ref_end` | 독립 가이던스를 켜면 강도 기본값은 4.5입니다. 1일 때 추가 추론을 생략합니다. 종료 지점을 앞당겨도 일반 참조는 계속됩니다. |
+| `correction` | 독립 가이던스에서 기본값은 APG입니다. 표준편차 보정은 rescale, 보정을 끄려면 none을 선택합니다. |
+
+## English
+
+Insert **RS SnapRef Mix** between **RS Character Prompt** and **RS Finalize Character Pipe**. Connect the two portraits above to `image_1` and `image_2`. Use one Mix per character ID. For two people, chain two Mix nodes with different IDs before Finalize and assign their regions with Position.
+
+| Goal | Settings |
+|---|---|
+| Recreate the comparison | Anima v3, both roles `char`, separate layout, seed 123, 640×640, Euler, SGM Uniform, 16 steps, CFG 4. Use the prompts above. |
+| Adjust the blend | Keep A at 1 and sweep B from 0 to 1. The mix here keeps A’s glasses and coat and B’s braid and beret. Equal weights do not guarantee equal visual influence. |
+| Share style | Use `cs` for character and style or `style` for canvas-wide style. Stitch joins same-role images and discards individual weights. |
+| Use MOSS | Select `moss`, use inputs 1–4 and optionally connect masks. Choose `keep` to skip segmentation. Auto may download a model and falls back to keeping the background. |
+| Tune Anima | Connect **RS SnapRef Guidance** to either sampler. Independent guidance overrides fidelity and can add a model pass. Lower `ref_end` to stop that pass earlier. |
+
+[Advanced controls and model requirements](image-reference.md#snapref-mix-and-guidance)

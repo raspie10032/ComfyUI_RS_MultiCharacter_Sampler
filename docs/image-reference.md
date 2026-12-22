@@ -1,5 +1,7 @@
 # Experimental character image reference / 실험적 이미지 참조 / 実験的画像参照
 
+[SnapRef Mix · 이미지 비교와 연결 순서 / Illustrated guide](snapref-mix.md)
+
 **Supported, NOT RECOMMENDED · 지원하지만 권장하지 않음 · 対応していますが非推奨**
 
 This optional feature transfers broad visual cues. Exact face identity, small

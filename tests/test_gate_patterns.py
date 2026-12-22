@@ -49,6 +49,12 @@ class Packed(nn.Module):
         return self.shared(a) * b
 
 
+class PackedMul(Packed):
+    def forward(self, x):
+        gate, value = x.chunk(2, dim=-1)
+        return self.shared(gate).mul_(value)
+
+
 def native(value, gate, activation):
     return value * getattr(functional, activation)(gate)
 
@@ -69,7 +75,7 @@ class GatePatternTests(unittest.TestCase):
 
     def test_renamed_projections_and_locals(self):
         for cls, activation in ((Projected, 'gelu'), (Split, 'silu'),
-                                (SplitMultiply, 'silu'), (Packed, 'silu')):
+                                (SplitMultiply, 'silu'), (Packed, 'silu'), (PackedMul, 'silu')):
             with self.subTest(cls=cls):
                 self.fused.reset_mock()
                 self.check_fusion(cls(), activation)
