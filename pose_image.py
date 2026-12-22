@@ -7,6 +7,7 @@ Pixel recovery cannot restore occluded joints or original detector confidence.
 """
 from collections import deque
 
+from .region_mask import valid_mask_size
 import numpy as np
 from PIL import Image, ImageFilter
 
@@ -77,8 +78,8 @@ def decode_pose_image(rgb):
     if rgb.ndim != 3 or rgb.shape[2] != 3 or rgb.dtype != np.uint8:
         raise ValueError('Connect one RGB pose image. / 컬러 뼈대 이미지 한 장을 넣어 주세요.')
     h,w = rgb.shape[:2]
-    if not 64 <= min(w,h) or max(w,h) > 2048:
-        raise ValueError('Pose PNG must be 64–2048 pixels per side. / 뼈대 PNG의 각 변을 64~2048픽셀로 맞춰 주세요.')
+    if not valid_mask_size(w, h, 64):
+        raise ValueError('Pose PNG must be 64–16384 pixels per side, up to 8192×4320 pixels total. / 뼈대 PNG의 각 변을 64~16384픽셀(총 8192×4320 이하)로 맞춰 주세요.')
     pixels = rgb.astype(np.float32)
     brightness = pixels.max(2)
     saturation = (brightness-pixels.min(2))/np.maximum(brightness,1)

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import torch
 import torch.nn.functional as F
 
+from .sampling_limits import MAX_CFG, MAX_SIDE, MAX_STEPS
 from .characters import CharacterPipe, PIPE_TYPE
 from .close_up_prompt import refine_close_up_prompt
 from .detection import RepairedDetector, _detect, _context_crop, _crop_box, _native_crop_mask
@@ -167,9 +168,9 @@ def _sample_close_up(image, rect, width, height, **sampling):
 
 def _validate(settings):
     from comfy.samplers import KSampler
-    ints = {"seed": (0, 2**64-1), "steps": (1, 100), "max_regions": (1, 64),
-            "guide_size": (128, 2048), "max_size": (128, 4096), "dilation": (0, 128), "mask_feather": (0, 64)}
-    floats = {"denoise": (.01, 1.), "cfg": (0., 30.), "bbox_threshold": (.01, 1.),
+    ints = {"seed": (0, 2**64-1), "steps": (1, MAX_STEPS), "max_regions": (1, 64),
+            "guide_size": (64, MAX_SIDE), "max_size": (64, MAX_SIDE), "dilation": (0, 128), "mask_feather": (0, 64)}
+    floats = {"denoise": (.01, 1.), "cfg": (0., MAX_CFG), "bbox_threshold": (.01, 1.),
               "crop_factor": (1., 8.), "match_min_score": (0., 1.), "match_min_margin": (0., 1.),
               "match_crop_factor": (1., 4.)}
     for key, (lo, hi) in {**ints, **floats}.items():
@@ -239,13 +240,13 @@ class RSMultiCharacterDetailer:
         }, "optional": {
             "tagger": ("RS_MC_TAGGER,RS_WD_TAGGER", {"tooltip": "Required for multiple characters. Scores only select your original prompt; ambiguous regions are preserved."}),
             "show_advanced": ("BOOLEAN", {"default": False}),
-            "steps": ("INT", {"default": 20, "min": 1, "max": 100}),
-            "cfg": ("FLOAT", {"default": 4., "min": 0., "max": 30., "step": .1}),
+            "steps": ("INT", {"default": 20, "min": 1, "max": MAX_STEPS}),
+            "cfg": ("FLOAT", {"default": 4., "min": 0., "max": MAX_CFG, "step": .1}),
             "sampler_name": (list(KSampler.SAMPLERS), {"default": "euler_ancestral"}),
             "scheduler": (list(KSampler.SCHEDULERS), {"default": "sgm_uniform"}),
-            "guide_size": ("INT", {"default": 768, "min": 128, "max": 2048, "step": 64,
+            "guide_size": ("INT", {"default": 768, "min": 64, "max": MAX_SIDE, "step": 8,
                 "tooltip": "Target crop short side. max_size caps the long side. More resolution requires more VRAM."}),
-            "max_size": ("INT", {"default": 1024, "min": 128, "max": 4096, "step": 64}),
+            "max_size": ("INT", {"default": 1024, "min": 64, "max": MAX_SIDE, "step": 8}),
             "max_regions": ("INT", {"default": 10, "min": 1, "max": 64,
                 "tooltip": "Maximum regions to edit, not character count. More processed regions do not guarantee quality."}),
             "bbox_threshold": ("FLOAT", {"default": .3, "min": .01, "max": 1., "step": .01}),
@@ -261,8 +262,8 @@ class RSMultiCharacterDetailer:
             "webp_quality": ("INT", {"default": 90, "min": 1, "max": 100}),
             "close_up_i2i": ("BOOLEAN", {"default": False,
                 "tooltip": "Frame each matched face at the chosen width-to-height ratio, redraw it with full-crop img2img, and send it to close_up."}),
-            "close_up_width": ("INT", {"default": 768, "min": 128, "max": 2048, "step": 1}),
-            "close_up_height": ("INT", {"default": 768, "min": 128, "max": 2048, "step": 1}),
+            "close_up_width": ("INT", {"default": 768, "min": 64, "max": MAX_SIDE, "step": 1}),
+            "close_up_height": ("INT", {"default": 768, "min": 64, "max": MAX_SIDE, "step": 1}),
             "close_up_refine_prompt": ("BOOLEAN", {"default": True,
                 "tooltip": "Keep face, identity and style cues. Filter wider framing and details outside the actual face crop."}),
             "auto_detector_prompt": ("BOOLEAN", {"default": False,
@@ -307,8 +308,8 @@ class RSMultiCharacterDetailer:
             settings.update(auto_detector_prompt=True, detector_prompt_overrides=overrides)
         if close_up_i2i:
             for key, dimension in (("close_up_width", close_up_width), ("close_up_height", close_up_height)):
-                if type(dimension) is not int or not 128 <= dimension <= 2048:
-                    raise ValueError(f"{key} must be an integer from 128 to 2048.")
+                if type(dimension) is not int or not 64 <= dimension <= MAX_SIDE:
+                    raise ValueError(f"{key} must be an integer from 64 to {MAX_SIDE}.")
             settings.update(close_up_i2i=True, close_up_width=close_up_width, close_up_height=close_up_height,
                             close_up_refine_prompt=close_up_refine_prompt)
         validate_single_image(image)

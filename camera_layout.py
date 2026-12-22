@@ -7,8 +7,8 @@ import math
 
 
 def framing(distance, roll, aspect):
-    if type(aspect) not in (int, float) or not math.isfinite(aspect) or not .1 <= aspect <= 10:
-        raise ValueError("Camera canvas aspect must be 0.1–10 (width / height). / 화면 비율은 너비÷높이, 0.1~10입니다.")
+    if type(aspect) not in (int, float) or not math.isfinite(aspect) or not 1/256 <= aspect <= 256:
+        raise ValueError("Camera canvas aspect must be 1/256–256 (width / height). / 화면 비율은 너비÷높이, 1/256~256입니다.")
     angle = math.radians(roll)
     return 2 ** (2 * (.5 - distance)), math.cos(angle), math.sin(angle), aspect
 

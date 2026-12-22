@@ -411,8 +411,8 @@ class JointTests(unittest.TestCase):
     def test_short_schedules_and_engine_metadata_replay(self):
         host=SimpleNamespace(KSampler=SimpleNamespace(SAMPLERS=['euler_ancestral'],SCHEDULERS=['sgm_uniform']))
         with patch.dict(sys.modules,{'comfy.samplers':host}):
-            for steps in (2,8,30,50,100):n.validate_settings({**n.DEFAULTS,'seed':0,'steps':steps})
-            for steps in (1,101,True,8.5):
+            for steps in (1,2,8,30,50,100,101,10000):n.validate_settings({**n.DEFAULTS,'seed':0,'steps':steps})
+            for steps in (0,10001,True,8.5):
                 with self.assertRaises(ValueError):n.validate_settings({**n.DEFAULTS,'seed':0,'steps':steps})
         pipe=c.CharacterPipe((c.Character('woman',x=.25),c.Character('man',x=.75)),'campus','bad')
         with tempfile.TemporaryDirectory() as tmp:

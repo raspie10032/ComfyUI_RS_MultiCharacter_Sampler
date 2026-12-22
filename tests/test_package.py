@@ -395,7 +395,14 @@ class PackageTests(unittest.TestCase):
             SAMPLERS=["euler_ancestral"], SCHEDULERS=["sgm_uniform"]))
         with patch.dict(sys.modules, {"comfy.samplers": host}):
             n.validate_settings(self.settings)
-            for key,value in (("seed",-1),("steps",1),("width",1153),("cfg",float("inf")),("sampler_name","unknown"),("scheduler","unknown"),("boundary_hold_steps",False)):
+            full_hd = dict(self.settings, width=1920, height=1080, steps=1, cfg=0.)
+            for family in ("SDXL", "SD1.5"):
+                n.validate_settings(full_hd, family)
+            with self.assertRaises(ValueError):
+                n.validate_settings(full_hd, "Anima")
+            n.validate_settings(dict(full_hd, width=7680, height=4320, steps=10000,
+                                     cfg=100., boundary_hold_steps=10000), "Anima")
+            for key,value in (("seed",-1),("steps",0),("width",1153),("cfg",float("inf")),("sampler_name","unknown"),("scheduler","unknown"),("boundary_hold_steps",False)):
                 with self.assertRaises(ValueError):
                     n.validate_settings({**self.settings,key:value})
 

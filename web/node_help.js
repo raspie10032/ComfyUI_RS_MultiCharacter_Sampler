@@ -112,8 +112,9 @@ export function nodeHelp(node) {
                 const width = Number(v("width",1536)), height = Number(v("height",768));
                 const steps = Number(v("steps",30)), scale = Number(v("start_scale",.67));
                 const stages = [];
-                for (const [start, factor] of [[0,scale],[Math.max(1,Math.round(steps*8/30)),(1+scale)/2],[Math.min(steps-1,Math.max(1,Math.round(steps*16/30))),1]]) {
-                    const w = Math.max(16,Math.min(width,Math.round(width*factor/16)*16)), h = Math.max(16,Math.min(height,Math.round(height*factor/16)*16));
+                const grid = width % 16 || height % 16 ? 8 : 16;
+                for (const [start, factor] of steps === 1 ? [[0,1]] : [[0,scale],[Math.max(1,Math.round(steps*8/30)),(1+scale)/2],[Math.min(steps-1,Math.max(1,Math.round(steps*16/30))),1]]) {
+                    const w = Math.max(grid,Math.min(width,Math.round(width*factor/grid)*grid)), h = Math.max(grid,Math.min(height,Math.round(height*factor/grid)*grid));
                     if (stages.at(-1)?.start === start) stages.pop();
                     if (stages.at(-1)?.w === w && stages.at(-1)?.h === h) continue;
                     stages.push({start,w,h});

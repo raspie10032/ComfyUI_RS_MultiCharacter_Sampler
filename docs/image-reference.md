@@ -17,7 +17,7 @@ outputs. Finalize discards disabled/out-of-range characters. Text regions cannot
 have references. Existing point, box and silhouette masks select the target region.
 No external IP-Adapter/model-patch node is needed for this input.
 
-- **Resolution:** 64–1024 in 64px steps, default 384. Resize the longest edge while
+- **Resolution:** 64–16384 in 16px steps, default 384. Resize the longest edge while
   retaining aspect ratio. Native VAE backends align to model grids; SD encoders
   use their fixed internal grid. Anima reference-frame encoding also follows the
   target canvas grid, so this control is not a universal token/memory budget.

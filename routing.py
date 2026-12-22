@@ -284,8 +284,8 @@ def stepped_common_weight(progress, evaluation_count, initial=0., increment=.1, 
     A tiny tolerance prevents floating point roundoff at exact boundaries.
     """
     common_weight(progress, initial)  # shared finite/range validation
-    if type(evaluation_count) is not int or evaluation_count < 2:
-        raise ValueError("Expected at least two sampler evaluations")
+    if type(evaluation_count) is not int or evaluation_count < 1:
+        raise ValueError("Expected at least one sampler evaluation")
     if not math.isfinite(increment) or not 0 < increment <= 1:
         raise ValueError("Common increment must be finite and in (0, 1]")
     if not math.isfinite(after_step3_boost) or not 0 <= after_step3_boost <= 1:
@@ -330,8 +330,8 @@ def hold2_decay_spatial_separation(progress, evaluation_count, initial=.9, decre
     advance the decay. Cross-attention ownership is unaffected.
     """
     spatial_separation(progress, initial, 0.)
-    if type(evaluation_count) is not int or evaluation_count < 2:
-        raise ValueError("Expected at least two sampler evaluations")
+    if type(evaluation_count) is not int or evaluation_count < 1:
+        raise ValueError("Expected at least one sampler evaluation")
     if not math.isfinite(decrement) or not 0 < decrement <= 1:
         raise ValueError("Separation decrement must be finite and in (0, 1]")
     step = math.floor(progress * (evaluation_count - 1) + 1e-6)
@@ -342,8 +342,8 @@ def hold2_decay_spatial_separation(progress, evaluation_count, initial=.9, decre
 def hold_decay_spatial_separation(progress, evaluation_count, initial=.9, hold_steps=3, decrement=.2):
     """Hold N full evaluations, then decay per evaluation; CFG calls do not advance it."""
     spatial_separation(progress, initial, 0.)
-    if type(evaluation_count) is not int or evaluation_count < 2:
-        raise ValueError("Expected at least two sampler evaluations")
+    if type(evaluation_count) is not int or evaluation_count < 1:
+        raise ValueError("Expected at least one sampler evaluation")
     if type(hold_steps) is not int or not 1 <= hold_steps <= evaluation_count:
         raise ValueError("Hold steps must be an integer within the evaluation schedule")
     if not math.isfinite(decrement) or not 0 < decrement <= 1:
@@ -360,8 +360,8 @@ def release_step2_spatial_separation(progress, evaluation_count, initial=.9):
     repeated CFG forwards do not advance it. Cross-attention ownership stays.
     """
     spatial_separation(progress, initial, 0.)
-    if type(evaluation_count) is not int or evaluation_count < 2:
-        raise ValueError("Expected at least two sampler evaluations")
+    if type(evaluation_count) is not int or evaluation_count < 1:
+        raise ValueError("Expected at least one sampler evaluation")
     step = math.floor(progress * (evaluation_count - 1) + 1e-6)
     return initial if step == 0 else 0.
 
@@ -386,11 +386,11 @@ def sigma_progress(sigma, sigmas):
     same sigma get exactly the same schedule value. The final zero is not a
     model evaluation and must be omitted by the caller.
     """
-    if len(sigmas) < 2 or any(a <= b for a, b in zip(sigmas, sigmas[1:])):
-        raise ValueError("Expected at least two strictly descending evaluation sigmas")
+    if len(sigmas) < 1 or any(a <= b for a, b in zip(sigmas, sigmas[1:])):
+        raise ValueError("Expected a nonempty descending sigma schedule")
     if not math.isfinite(sigma):
         raise ValueError("Sigma must be finite")
-    if sigma >= sigmas[0]:
+    if len(sigmas) == 1 or sigma >= sigmas[0]:
         return 0.
     if sigma <= sigmas[-1]:
         return 1.

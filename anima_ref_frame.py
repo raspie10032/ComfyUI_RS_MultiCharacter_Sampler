@@ -116,7 +116,7 @@ class RSAnimaReferenceAdapter:
             'correction': (['apg', 'rescale', 'none'], {'default': 'apg'}),
             'cache_text_kv': ('BOOLEAN', {'default': False,
                 'tooltip': 'Reuse unchanged text K/V during this sample, up to 256 MiB. Automatically disabled with per-character LoRAs.'}),
-            'reference_scale': ('FLOAT', {'default': 1., 'min': .5, 'max': 1., 'step': .05,
+            'reference_scale': ('FLOAT', {'default': 1., 'min': .01, 'max': 1., 'step': .01,
                 'tooltip': 'Reference width/height relative to target. 0.8 uses about 64% reference tokens; quality can change.'}),
         }, 'optional': {'image': ('IMAGE', {'tooltip': 'Global reference. Leave unconnected to use numbered Character Reference nodes instead.'})},
             'hidden': {'unique_id': 'UNIQUE_ID'}}
@@ -140,8 +140,8 @@ class RSAnimaReferenceAdapter:
             raise ValueError('Adapter strength must be 0–2 and reference guidance 0–20.')
         if correction not in ('apg', 'rescale', 'none') or type(cache_text_kv) is not bool:
             raise ValueError('Choose a valid correction and cache setting.')
-        if isinstance(reference_scale,bool) or not isinstance(reference_scale,(int,float)) or not math.isfinite(reference_scale) or not .5 <= reference_scale <= 1:
-            raise ValueError('Reference scale must be 0.5–1.0.')
+        if isinstance(reference_scale,bool) or not isinstance(reference_scale,(int,float)) or not math.isfinite(reference_scale) or not .01 <= reference_scale <= 1:
+            raise ValueError('Reference scale must be 0.01–1.0.')
         from comfy.patcher_extension import WrappersMP
         if strength == 0 or reference_guidance == 0:
             result = model.clone()

@@ -7,6 +7,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 import torch
 
+from .region_mask import valid_mask_size
 from .character_builder import BUILD_PIPE_TYPE, update_slot
 from .region_mask import prepare_mask, validate_mask_budget
 
@@ -27,9 +28,8 @@ def read_drawing(drawing):
         data = json.loads(drawing)
         if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1:
             raise ValueError("Unsupported mask drawing version.")
-        for key in ("width", "height"):
-            if type(data.get(key)) is not int or not 64 <= data[key] <= 2048:
-                raise ValueError("Drawing canvas must be 64–2048 pixels per side.")
+        if not valid_mask_size(data.get("width"), data.get("height"), 64):
+            raise ValueError("Drawing canvas must be 64–16384 pixels per side, up to 8192×4320 pixels total.")
         layers = data["layers"]
         if not isinstance(layers, dict) or len(layers) > 10:
             raise ValueError("Use up to ten drawing layers.")

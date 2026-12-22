@@ -170,8 +170,8 @@ class RegionMaskTests(unittest.TestCase):
                 r.prepare_mask(self.silhouette(), **kwargs)
 
     def test_sparse_masks_survive_latent_and_attention_downsampling(self):
-        side = r.MAX_SIDE
-        tiny = r.RegionMask(side, side, b'\x80' + bytes(side * side // 8 - 1))
+        width, height = r.MAX_SIDE, 2160
+        tiny = r.RegionMask(width, height, b'\x80' + bytes(width * height // 8 - 1))
         thin = torch.zeros(64, 64)
         thin[16:48, 32] = 1
         for mask, indices in ((tiny, [0]), (r.prepare_mask(thin, margin=0), [6, 10])):
@@ -189,7 +189,7 @@ class RegionMaskTests(unittest.TestCase):
 
     def test_corrupt_and_expanding_metadata_rejected(self):
         good = r.prepare_mask(self.silhouette(), margin=0).record()
-        for changes in ({'width':True}, {'height':4097}, {'sha256':'incorrect'},
+        for changes in ({'width':True}, {'height':16385}, {'sha256':'incorrect'},
                         {'data':'!!!!'}, {'data':base64.b64encode(zlib.compress(b'x'*100000)).decode()},
                         {'data':good['data'][:-4]}, {'encoding':'other'}):
             with self.assertRaises(ValueError):

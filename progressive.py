@@ -11,23 +11,25 @@ import math
 import torch
 import torch.nn.functional as F
 
+from .sampling_limits import validate_dimensions, validate_steps
 from .variation import initial_noise
 from .nodes import RSMultiCharacterSampler
 
 
 def validate_scale(scale):
-    if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not math.isfinite(scale) or not .5 <= scale <= 1.:
-        raise ValueError('Start scale must be a finite number from 0.5 to 1.0. / 시작 배율은 0.5~1.0입니다.')
+    if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not math.isfinite(scale) or not .01 <= scale <= 1.:
+        raise ValueError('Start scale must be a finite number from 0.01 to 1.0. / 시작 배율은 0.01~1.0입니다.')
     return float(scale)
 
 
-def resolution_plan(width, height, steps, scale, alignment=16):
+def resolution_plan(width, height, steps, scale, alignment=None):
     """8/16/30 trial proportions, rounded to model-compatible spatial grids."""
     scale = validate_scale(scale)
-    if type(steps) is not int or not 2 <= steps <= 100:
-        raise ValueError('Use 2–100 total sampling steps.')
-    if any(type(v) is not int or v < 64 or v > 4096 or v % 16 for v in (width, height)):
-        raise ValueError('Final dimensions must be 64–4096 and divisible by 16.')
+    alignment = alignment or (8 if width % 16 or height % 16 else 16)
+    validate_dimensions(width, height, alignment)
+    validate_steps(steps)
+    if steps == 1:
+        return [dict(start=0, end=1, width=width, height=height)]
     cuts = (0, max(1, round(steps * 8 / 30)), min(steps-1, max(1, round(steps * 16 / 30))))
     stages = []
     for start, factor in zip(cuts, (scale, (1 + scale) / 2, 1.)):
@@ -153,7 +155,7 @@ class RSMultiCharacterProgressiveSampler(RSMultiCharacterSampler):
         required = schema['required']
         position = list(required).index('seed')
         items = list(required.items())
-        items.insert(position, ('start_scale', ('FLOAT', {'default': .67, 'min': .5, 'max': 1., 'step': .01,
+        items.insert(position, ('start_scale', ('FLOAT', {'default': .67, 'min': .01, 'max': 1., 'step': .01,
             'tooltip': 'Starting width/height relative to the final size. Trade some detail for faster large-image sampling. Lower scales can lose more detail or change composition; quality is not guaranteed. 1.0 uses ordinary sampling. Existing multi-character prompts, masks and LoRAs remain available.'})))
         schema['required'] = dict(items)
         return schema
@@ -185,7 +187,9 @@ class RSMultiCharacterProgressiveSampler(RSMultiCharacterSampler):
         scale = work.model_options['rs_progressive_scale']
         dm = work.get_model_object('diffusion_model')
         patch = getattr(dm, 'patch_spatial', getattr(dm, 'patch', 1))
-        alignment = math.lcm(16, patch * (settings['width'] // latent.shape[-1]))
+        alignment = math.lcm(8, patch * (settings['width'] // latent.shape[-1]))
+        if settings['width'] % 16 == settings['height'] % 16 == 0:
+            alignment = math.lcm(16, alignment)  # Preserve existing stage sizes.
         plan = resolution_plan(settings['width'], settings['height'], settings['steps'], scale, alignment)
         configuration = dict(start_scale=scale, interpolation='lanczos', plan=plan)
         settings['progressive_resolution'] = configuration

@@ -83,7 +83,7 @@ class CameraLayoutTests(unittest.TestCase):
         random=node.apply(context=self.pipe,random_mode='balanced',random_seed=20261025,layout_sync='distance_and_roll',canvas_aspect=1.5)
         manual=node.apply(context=self.pipe,**random['ui']['camera_values'][0],layout_sync='distance_and_roll',canvas_aspect=1.5)
         self.assertEqual(random['result'],manual['result'])
-        for aspect in (0,True,float('nan'),11):
+        for aspect in (0,True,float('nan'),257):
             with self.assertRaisesRegex(ValueError,'비율'):
                 node.apply(context=self.pipe,canvas_aspect=aspect)
         with self.assertRaisesRegex(ValueError,'연동'):

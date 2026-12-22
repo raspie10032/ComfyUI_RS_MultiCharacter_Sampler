@@ -20,11 +20,11 @@ size = importlib.import_module(package.__name__ + '.reference_image')
 class ReferenceTests(unittest.TestCase):
     def test_long_edge_all_choices_keep_ratio_without_crop(self):
         from PIL import Image
-        for resolution in range(64, 1025, 64):
+        for resolution in range(64, 1153, 16):
             fitted, _ = size.prepare_reference(Image.new('RGB', (1200, 800)), resolution, square_padding=False)
             self.assertEqual(fitted.width, resolution)
             self.assertAlmostEqual(fitted.height / resolution, 2/3, delta=1/resolution)
-        for bad in (0, 63, 65, 1088, True, 384.0):
+        for bad in (0, 63, 65, 16400, True, 384.0):
             with self.assertRaises(ValueError):
                 size.validate_reference_size(bad)
 

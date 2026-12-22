@@ -76,7 +76,7 @@ export function cameraSlots(node, slots) {
         .some(k => linked(node,k))) return {slots,unknown:true};
     if (random) Object.assign(v, randomCamera(v.random_mode, v.random_seed));
     if (![v.azimuth,v.elevation,v.distance,v.roll,v.canvas_aspect].every(Number.isFinite) ||
-        v.canvas_aspect < .1 || v.canvas_aspect > 10 || !["distance_and_roll","perspective"].includes(v.layout_sync)) return {slots,unknown:true};
+        v.canvas_aspect < 1/256 || v.canvas_aspect > 256 || !["distance_and_roll","perspective"].includes(v.layout_sync)) return {slots,unknown:true};
     const m = matrix(v);
     if (!m) return {slots,unknown:true};
     let unknown = false;

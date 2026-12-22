@@ -34,8 +34,8 @@ const tips = {
     layout_mode: ["Legacy layout: points, boxes or mixed. Choose mixed to set geometry separately per slot; lettering needs a box.", "이전 노드의 배치 방식입니다. points는 XY, boxes는 박스, mixed는 번호별 선택입니다.", "旧ノードの配置方式。pointsはXY、boxesは矩形、mixedは番号別の選択です。"],
     prompt: ["Shared scene, style and total subject count. An image-derived character pipe supplies its own prompts, overriding this local field.", "공통 장면·화풍·전체 인원수를 적습니다. 이미지에서 읽은 파이프에는 자체 프롬프트가 있어 이 입력보다 우선합니다.", "共通の場面・画風・全体人数を入力します。画像由来のパイプにプロンプトがある場合は、そちらが優先されます。"],
     negative_prompt: ["Shared unwanted features; image-derived negatives can override it. Remove text exclusions when generating lettering.", "공통으로 피할 요소이며 이미지의 네거티브가 우선할 수 있습니다. 글자를 만들 때는 text 등 제외어를 빼세요.", "共通で避ける要素で、画像由来の設定が優先される場合があります。文字を描くときはtextなどの除外語を外してください。"],
-    width: ["Output width in pixels, divisible by 16. Larger images need more time and VRAM.", "출력 가로 픽셀 수로 16의 배수입니다. 클수록 시간·VRAM을 더 사용합니다.", "出力幅のピクセル数（16の倍数）。大きいほど時間・VRAMが増えます。"],
-    height: ["Output height in pixels, divisible by 16. Larger images need more time and VRAM.", "출력 세로 픽셀 수로 16의 배수입니다. 클수록 시간·VRAM을 더 사용합니다.", "出力高さのピクセル数（16の倍数）。大きいほど時間・VRAMが増えます。"],
+    width: ["Output width in pixels, multiple of 8 for SDXL/SD1.5 or 16 otherwise. Larger images need more time and VRAM.", "출력 가로 픽셀 수입니다. SDXL/SD1.5는 8배수, 그 외는 16배수입니다. 클수록 시간·VRAM을 더 사용합니다.", "出力幅のピクセル数（SDXL/SD1.5 は8の倍数、他は16の倍数）。大きいほど時間・VRAMが増えます。"],
+    height: ["Output height in pixels, multiple of 8 for SDXL/SD1.5 or 16 otherwise. Larger images need more time and VRAM.", "출력 세로 픽셀 수입니다. SDXL/SD1.5는 8배수, 그 외는 16배수입니다. 클수록 시간·VRAM을 더 사용합니다.", "出力高さのピクセル数（SDXL/SD1.5 は8の倍数、他は16の倍数）。大きいほど時間・VRAMが増えます。"],
     variation_strength: ["0 keeps the main noise. 1 uses the second noise. Later steps keep the main seed.", "0은 기본 노이즈, 1은 변형 노이즈를 사용합니다. 이후 단계는 기본 시드를 유지합니다.", "0 は元のノイズ、1 は変化用ノイズを使います。後続の処理では元のシードを使います。"],
     variation_method: ["SLERP blends directions. Linear can reduce noise variance.", "SLERP는 노이즈 방향을 보간합니다. 선형 보간은 노이즈 분산을 줄일 수 있습니다.", "SLERP は方向を補間します。線形補間ではノイズの分散が減る場合があります。"],
     variation_seed: ["Second seed for initial noise only.", "초기 노이즈를 섞을 때만 쓰는 두 번째 시드입니다.", "初期ノイズの混合にのみ使う第2シードです。"],
@@ -108,7 +108,7 @@ export function fieldHelp(type, name, locale = "en") {
             character_id: ["Character Prompt number; shares its point, box or mask.", "프롬프트의 번호와 맞추세요. 같은 포인트·박스·마스크를 씁니다.", "Promptと同じ番号に指定。同じPoint・Box・Maskを使います。"],
             image: ["One reference image; experimental and not recommended.", "참조 이미지 한 장. 실험적 지원이며 권장하지 않습니다.", "参照画像1枚。実験的対応・非推奨です。"],
             enabled: ["OFF removes this number's reference; its mask and prompt remain.", "끄면 이 번호의 참조만 제거합니다. 마스크·프롬프트는 유지합니다.", "OFFでこの番号の画像参照だけを解除。Mask・Promptは維持します。"],
-            resolution: ["Longest edge, 64–1024 in 64px steps. Keeps aspect ratio; encoders may use a fixed grid.", "긴 변 64~1024px, 64px 단위. 비율을 유지하며 인코더에 따라 고정 크기로 처리합니다.", "長辺64～1024px、64px単位。比率を維持し、Encoderにより固定サイズで処理します。"],
+            resolution: ["Longest edge, 64–16384 in 16px steps. Keeps aspect ratio; encoders may use a fixed grid.", "긴 변 64~16384px, 16px 단위. 비율을 유지하며 인코더에 따라 고정 크기로 처리합니다.", "長辺64～16384px、16px単位。比率を維持し、Encoderにより固定サイズで処理します。"],
             strength: ["Image influence, 0–2. Zero skips reference models; stronger can distort color or layout.", "참조 영향 0~2. 0은 참조 처리를 생략합니다. 높이면 색·구도가 왜곡될 수 있습니다.", "参照の影響0～2。0で処理を省略。高すぎると色・構図が崩れる場合があります。"],
         }[name];
         if (reference) return chineseLocale(locale) ? chineseText(reference[0], locale) : reference[locale.startsWith("ko") ? 1 : locale.startsWith("ja") ? 2 : 0];

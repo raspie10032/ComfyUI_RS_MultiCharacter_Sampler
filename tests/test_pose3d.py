@@ -111,8 +111,12 @@ class Pose3DTests(unittest.TestCase):
         reduced=node.apply(json.dumps(s),pipe)['result'][0]
         self.assertEqual(reduced.slots[1].region_mask,replacement)
 
+    def test_8k_scene_dimensions(self):
+        scene = dict(self.scene(), width=7680, height=4320)
+        self.assertEqual(p.read_scene(scene)['width'], 7680)
+
     def test_validation_rejects_duplicate_id_invalid_joint_and_nonfinite(self):
-        mutations=[lambda s:s['people'][1].update(id=1),lambda s:s.update(width=True),lambda s:s.update(height=8192),lambda s:s['people'][0].update(scale=float('nan')),lambda s:s['people'][0].update(joints={'tail':[0,0,0]}),lambda s:s['camera'].update(position=[0,.9,0]),lambda s:s['camera'].update(position=[0,4,0]),lambda s:s['people'][0].update(position=[False,0,0])]
+        mutations=[lambda s:s['people'][1].update(id=1),lambda s:s.update(width=True),lambda s:s.update(height=16385),lambda s:s.update(width=8192,height=4321),lambda s:s['people'][0].update(scale=float('nan')),lambda s:s['people'][0].update(joints={'tail':[0,0,0]}),lambda s:s['camera'].update(position=[0,.9,0]),lambda s:s['camera'].update(position=[0,4,0]),lambda s:s['people'][0].update(position=[False,0,0])]
         for mutation in mutations:
             s=self.scene();mutation(s)
             with self.assertRaises(ValueError):p.read_scene(s)

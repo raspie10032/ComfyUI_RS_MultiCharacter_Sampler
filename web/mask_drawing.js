@@ -21,7 +21,7 @@ const text = (en, ko, ja) => {
 export function parseDrawing(value) {
     const data = JSON.parse(value);
     if (data?.version !== 1 || !Number.isInteger(data.width) || !Number.isInteger(data.height) ||
-        data.width < 64 || data.height < 64 || data.width > 2048 || data.height > 2048 ||
+        data.width < 64 || data.height < 64 || data.width > 16384 || data.height > 16384 || data.width * data.height > 8192 * 4320 ||
         !data.layers || typeof data.layers !== "object" || Array.isArray(data.layers)) throw Error("Invalid drawing");
     return data;
 }
@@ -233,7 +233,7 @@ function editor(node) {
             const image = new Image();
             await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = api.apiURL(`/view?${new URLSearchParams(descriptor)}`); });
             remember(); data.background = descriptor;
-            const factor = Math.min(1, 2048 / Math.max(image.naturalWidth, image.naturalHeight));
+            const factor = Math.min(1, 16384 / Math.max(image.naturalWidth, image.naturalHeight), Math.sqrt(8192 * 4320 / (image.naturalWidth * image.naturalHeight)));
             data.width = Math.max(64, Math.round(image.naturalWidth * factor)); data.height = Math.max(64, Math.round(image.naturalHeight * factor));
             save(); sync();
         } catch (error) { status.textContent = text("Reference load failed: ", "참조 이미지 로드 실패: ", "参照画像の読込失敗: ") + String(error); }

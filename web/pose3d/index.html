@@ -47,7 +47,7 @@
     <strong data-i18n="camera">Camera / canvas</strong>
     <div class="row"><button id="front" data-i18n="front">Front</button><button id="side" data-i18n="side">Side</button><button id="back" data-i18n="back">Back</button></div>
     <label>FOV<input id="fov" type="range" min="15" max="90" step="1"><output id="fov-value"></output></label>
-    <div class="row"><label>W<input id="width" type="number" min="64" max="2048" step="64"></label><label>H<input id="height" type="number" min="64" max="2048" step="64"></label></div>
+    <div class="row"><label>W<input id="width" type="number" min="64" max="16384" step="1"></label><label>H<input id="height" type="number" min="64" max="16384" step="1"></label></div>
     <label><span data-i18n="masks">Pipe masks</span><select id="mask-mode"><option value="full">Full silhouettes (overlap)</option><option value="visible">Visible silhouettes (occlusion)</option></select></label>
     <label><span data-i18n="outline">Pose image outline</span><input id="outline" type="checkbox" checked></label>
     <canvas id="mask-preview" width="180" height="240" data-i18n-title="projectedMasks" title="Projected character masks"></canvas>

@@ -5,20 +5,22 @@ Square padding is an explicit requirement of the current Anima encoder.
 """
 from numbers import Integral
 
+from .sampling_limits import MAX_SIDE
+
 from PIL import Image, ImageOps
 
 
 REFERENCE_SIZE_DEFAULT = 384
 REFERENCE_SIZE_MIN = 64
-REFERENCE_SIZE_MAX = 1024
-REFERENCE_SIZE_STEP = 64
+REFERENCE_SIZE_MAX = MAX_SIDE
+REFERENCE_SIZE_STEP = 16
 
 
 def validate_reference_size(size):
     if (isinstance(size, bool) or not isinstance(size, Integral)
             or not REFERENCE_SIZE_MIN <= size <= REFERENCE_SIZE_MAX
             or size % REFERENCE_SIZE_STEP):
-        raise ValueError("Reference resolution must be 64–1024 px in steps of 64 px.")
+        raise ValueError(f"Reference resolution must be 64–{MAX_SIDE} px in steps of {REFERENCE_SIZE_STEP} px.")
     return int(size)
 
 

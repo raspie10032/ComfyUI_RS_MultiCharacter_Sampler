@@ -3,6 +3,7 @@ import math
 import json
 import torch
 import torch.nn.functional as F
+from .sampling_limits import validate_dimensions
 from .region_mask import explicit_region
 
 def effective_centers(characters):
@@ -39,9 +40,7 @@ def effective_centers(characters):
 
 def region_masks(centers, width, height, feather):
     """Partition the canvas at latent resolution, then soften shared boundaries."""
-    if any(isinstance(v, bool) or not isinstance(v, int) or not 64 <= v <= 4096 or v % 8
-           for v in (width, height)):
-        raise ValueError("Use dimensions divisible by 8, from 64 to 4096. / 크기는 64~4096의 8배수로 설정해 주세요.")
+    validate_dimensions(width, height)
     if not isinstance(feather, (int, float)) or not math.isfinite(feather) or not 0 <= feather <= 0.25:
         raise ValueError("Region feather must be 0–0.25. / 영역 경계 여유는 0~0.25로 설정해 주세요.")
     h, w = height // 8, width // 8

@@ -11,7 +11,7 @@ import torch
 from .character_builder import BUILD_PIPE_TYPE, BuildPipe, update_slot
 from .image_paths import resolve_image_path
 from .pose_parts import compile_semantic_parts
-from .region_mask import prepare_mask
+from .region_mask import prepare_mask, valid_mask_size
 from .pose_image import decode_pose_image
 
 NO_POSE_IMAGE = '(none)'
@@ -34,8 +34,8 @@ def read_pose_image(filename):
         raise ValueError('Pose PNG is missing. Upload it again. / 뼈대 PNG를 찾지 못했습니다. 다시 업로드해 주세요.') from None
     try:
         with Image.open(path) as image:
-            if max(image.size)>2048 or min(image.size)<64:
-                raise ValueError('Pose PNG must be 64–2048 pixels per side. / 뼈대 PNG의 각 변을 64~2048픽셀로 맞춰 주세요.')
+            if not valid_mask_size(*image.size, minimum=64):
+                raise ValueError('Pose PNG must be 64–16384 pixels per side, up to 8192×4320 pixels total. / 뼈대 PNG의 각 변을 64~16384픽셀(총 8192×4320 이하)로 맞춰 주세요.')
             if getattr(image,'n_frames',1)!=1:
                 raise ValueError('Use one pose image, not an animation. / 움직이는 이미지 대신 뼈대 한 장을 넣어 주세요.')
             rgba=image.convert('RGBA')
@@ -122,9 +122,9 @@ class RSMultiCharacterPoseMasks:
         }, 'optional': {
             'building_pipe': (BUILD_PIPE_TYPE,),
             'pose_keypoints': ('POSE_KEYPOINT', {'tooltip': 'Optional DWPose/OpenPose single-frame coordinates; overrides the JSON text.'}),
-            'canvas_width': ('INT', {'default':512,'min':64,'max':2048,'step':16,
+            'canvas_width': ('INT', {'default':512,'min':64,'max':16384,'step':1,
                 'tooltip':'Fallback only when JSON has no canvas_width. Use the ORIGINAL pose canvas size.'}),
-            'canvas_height': ('INT', {'default':768,'min':64,'max':2048,'step':16,
+            'canvas_height': ('INT', {'default':768,'min':64,'max':16384,'step':1,
                 'tooltip':'Fallback only when JSON has no canvas_height. Use the ORIGINAL pose canvas size.'}),
             'confidence': ('FLOAT', {'default':.2,'min':.05,'max':1.,'step':.05,
                 'tooltip':'Skip missing or low-confidence joints. Missing segments are not invented.'}),

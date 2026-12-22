@@ -14,7 +14,7 @@ import torch
 import torch.nn.functional as F
 
 from .characters import PIPE_TYPE
-from .region_mask import prepare_mask
+from .region_mask import prepare_mask, valid_mask_size
 from .routing import route_cross, sdpa
 
 
@@ -27,8 +27,8 @@ def compile_pose(data, count, confidence=.2, thickness=1.):
     if not isinstance(data, dict) or data.get('coordinate_space') != 'pixels':
         raise ValueError('포즈 좌표 단위를 pixels로 지정해 주세요. 정규화 좌표는 먼저 픽셀로 변환해 주세요.')
     w, h = data.get('canvas_width'), data.get('canvas_height')
-    if any(type(v) is not int or not 64 <= v <= 2048 for v in (w, h)):
-        raise ValueError('시험본 포즈 캔버스는 64~2048픽셀이어야 합니다.')
+    if not valid_mask_size(w, h, 64):
+        raise ValueError('시험본 포즈 캔버스는 64~16384픽셀(총 8192×4320 이하)이어야 합니다.')
     layout = data.get('pose_model')
     if layout not in ('COCO_18', 'BODY_25'):
         raise ValueError('관절 순서를 COCO_18 또는 BODY_25로 지정해 주세요.')

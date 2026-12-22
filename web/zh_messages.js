@@ -687,13 +687,13 @@ export const zhMessages = {
     "公共排除项，图像管线的负向可能覆盖此项。生成文字时移除 text 等排除词。",
     "公共排除項，影像管線的負向可能覆蓋此項。生成文字時移除 text 等排除詞。"
   ],
-  "Output width in pixels, divisible by 16. Larger images need more time and VRAM.": [
-    "输出宽度，单位像素，须为 16 的倍数。越大越耗时和显存。",
-    "輸出寬度，單位畫素，須為 16 的倍數。越大越耗時和視訊記憶體。"
+  "Output width in pixels, multiple of 8 for SDXL/SD1.5 or 16 otherwise. Larger images need more time and VRAM.": [
+    "输出宽度，单位像素，SDXL/SD1.5 为 8，其他为 16 的倍数。越大越耗时和显存。",
+    "輸出寬度，單位畫素，SDXL/SD1.5 為 8，其他為 16 的倍數。越大越耗時和視訊記憶體。"
   ],
-  "Output height in pixels, divisible by 16. Larger images need more time and VRAM.": [
-    "输出高度，单位像素，须为 16 的倍数。越大越耗时和显存。",
-    "輸出高度，單位畫素，須為 16 的倍數。越大越耗時和視訊記憶體。"
+  "Output height in pixels, multiple of 8 for SDXL/SD1.5 or 16 otherwise. Larger images need more time and VRAM.": [
+    "输出高度，单位像素，SDXL/SD1.5 为 8，其他为 16 的倍数。越大越耗时和显存。",
+    "輸出高度，單位畫素，SDXL/SD1.5 為 8，其他為 16 的倍數。越大越耗時和視訊記憶體。"
   ],
   "0 keeps the main noise. 1 uses the second noise. Later steps keep the main seed.": ["0 使用原始噪声，1 使用变化噪声。后续步骤保留原始种子。", "0 使用原始雜訊，1 使用變化雜訊。後續步驟保留原始種子。"],
   "SLERP blends directions. Linear can reduce noise variance.": ["SLERP 对方向进行插值。线性插值可能降低噪声方差。", "SLERP 對方向進行插值。線性插值可能降低雜訊變異數。"],
@@ -887,9 +887,9 @@ export const zhMessages = {
     "关闭仅移除此编号的参考图，保留遮罩及提示词。",
     "關閉僅移除此編號的參考圖，保留遮罩及提示詞。"
   ],
-  "Longest edge, 64–1024 in 64px steps. Keeps aspect ratio; encoders may use a fixed grid.": [
-    "最长边 64–1024px，步长 64px。保持比例，编码器可能使用固定网格。",
-    "最長邊 64–1024px，步長 64px。保持比例，編碼器可能使用固定網格。"
+  "Longest edge, 64–16384 in 16px steps. Keeps aspect ratio; encoders may use a fixed grid.": [
+    "最长边 64–16384px，步长 16px。保持比例，编码器可能使用固定网格。",
+    "最長邊 64–16384px，步長 16px。保持比例，編碼器可能使用固定網格。"
   ],
   "Image influence, 0–2. Zero skips reference models; stronger can distort color or layout.": [
     "参考强度 0–2。0 跳过参考模型；过高可能改变颜色或布局。",

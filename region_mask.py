@@ -11,7 +11,13 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-MAX_SIDE = 4096
+from .sampling_limits import MAX_SIDE
+
+
+def valid_mask_size(w, h, minimum=1):
+    # Bound decoded working memory even for tiny compressed metadata.
+    return (type(w) is int and type(h) is int and minimum <= w <= MAX_SIDE
+            and minimum <= h <= MAX_SIDE and w*h <= 8192*4320)
 
 
 @dataclass(frozen=True)
@@ -21,9 +27,8 @@ class RegionMask:
     packed: bytes
 
     def __post_init__(self):
-        if (type(self.width) is not int or type(self.height) is not int or
-                not 1 <= self.width <= MAX_SIDE or not 1 <= self.height <= MAX_SIDE):
-            raise ValueError("Region mask dimensions must be 1–4096 pixels.")
+        if not valid_mask_size(self.width, self.height):
+            raise ValueError("Region mask dimensions must be 1–16384 pixels per side and at most 8192×4320 pixels total.")
         if type(self.packed) is not bytes or len(self.packed) != (self.width*self.height+7)//8:
             raise ValueError("Invalid region mask payload size.")
         if not any(self.packed):
@@ -54,7 +59,7 @@ class RegionMask:
             if not isinstance(value, dict) or value.get("encoding") != "bitpack-zlib-v1":
                 raise ValueError("Unsupported region mask encoding.")
             w, h = value["width"], value["height"]
-            if type(w) is not int or type(h) is not int or not 1 <= w <= MAX_SIDE or not 1 <= h <= MAX_SIDE:
+            if not valid_mask_size(w, h):
                 raise ValueError("Invalid region mask dimensions.")
             data = value["data"]
             if not isinstance(data, str) or len(data) > 3*1024*1024:
@@ -90,8 +95,8 @@ def prepare_mask(mask, threshold=.5, margin=24, offset_x=0., offset_y=0., scale=
             raise ValueError("Use one mask per character, not a mask batch. / 캐릭터마다 마스크 한 장을 연결해 주세요. / 1人につき1枚のマスクを接続してください。")
         mask = mask[0]
     h, w = mask.shape
-    if not 1 <= w <= MAX_SIDE or not 1 <= h <= MAX_SIDE:
-        raise ValueError("Use a mask up to 4096×4096 pixels.")
+    if not valid_mask_size(w, h):
+        raise ValueError("Use a mask up to 16384 per side and 8192×4320 pixels total.")
     mask = mask.detach().to(device="cpu", dtype=torch.float32)
     if not torch.isfinite(mask).all() or (mask < 0).any() or (mask > 1).any():
         raise ValueError("Mask pixels must be finite values from 0 to 1.")

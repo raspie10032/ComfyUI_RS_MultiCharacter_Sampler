@@ -12,11 +12,18 @@ r = importlib.import_module(Path(__file__).resolve().parents[1].name+'.resolutio
 
 
 class ProgressiveTests(unittest.TestCase):
+    def test_odd_latent_and_single_step(self):
+        plan = p.resolution_plan(1920, 1080, 101, .25)
+        self.assertEqual(plan[-1]['height'], 1080)
+        self.assertTrue(all(stage['height'] % 8 == 0 for stage in plan))
+        self.assertEqual(p.resolution_plan(7680, 4320, 1, .25),
+                         [dict(start=0, end=1, width=7680, height=4320)])
+
     def test_scale_and_full_schedule(self):
-        for bad in (True, .49, 1.01, float('nan'), '0.5'):
+        for bad in (True, 0, 1.01, float('nan'), '0.5'):
             with self.assertRaises(ValueError):p.validate_scale(bad)
-        for steps in (2,3,4,8,30,100):
-            for scale in (.5,.67,.99,1.):
+        for steps in (1,2,3,4,8,30,100,101,10000):
+            for scale in (.01,.25,.5,.67,.99,1.):
                 plan=p.resolution_plan(1152,1728,steps,scale)
                 self.assertEqual(plan[0]['start'],0)
                 self.assertEqual(plan[-1]['end'],steps)

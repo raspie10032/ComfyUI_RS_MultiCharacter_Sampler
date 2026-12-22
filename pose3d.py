@@ -9,6 +9,7 @@ import math
 from itertools import islice
 
 import numpy as np
+from .region_mask import valid_mask_size
 
 JOINTS = {
     'pelvis': (None, (0, .94, 0)),
@@ -75,9 +76,8 @@ def read_scene(raw):
             raise ValueError('Cannot read 3D scene. Reopen the editor and apply. / 3D 편집기를 열어 다시 적용해 주세요.') from error
     if not isinstance(raw, dict) or type(raw.get('version')) is not int or raw['version'] not in (1, 2):
         raise ValueError('Unsupported 3D scene version. / 지원하지 않는 3D 장면 버전입니다.')
-    for key in ('width', 'height'):
-        if type(raw.get(key)) is not int or not 64 <= raw[key] <= 2048:
-            raise ValueError('3D mask canvas must be 64–2048 pixels per side. / 각 변을 64~2048픽셀로 설정해 주세요.')
+    if not valid_mask_size(raw.get('width'), raw.get('height'), 64):
+        raise ValueError('3D mask canvas must be 64–16384 pixels per side, up to 8192×4320 pixels total. / 각 변을 64~16384픽셀(총 8192×4320 이하)로 설정해 주세요.')
     if raw.get('mask_mode') not in ('full', 'visible'):
         raise ValueError('Choose full or visible silhouettes.')
     people, camera = raw.get('people'), raw.get('camera')

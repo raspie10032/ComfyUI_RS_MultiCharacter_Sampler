@@ -18,6 +18,7 @@ from .metadata import (FORMATS, build_record, graph_assets, pipe_from_record,
 from .pipe_compat import sampling_pipe, regional_negatives
 from .prompt_syntax import parse_naiv4, to_comfyui
 from .region_mask import explicit_region
+from .sampling_limits import MAX_CFG, MAX_SIDE, MAX_STEPS, validate_dimensions, validate_steps
 from .variation import DEFAULTS as VARIATION_DEFAULTS, initial_noise, validate_variation
 
 
@@ -46,30 +47,26 @@ def resolve_layout_method(requested, family, model_options):
     return requested
 
 
-def validate_settings(settings):
+def validate_settings(settings, family=None):
     from comfy.samplers import KSampler
     validate_variation(settings)
-    for name in ("width", "height"):
-        v = settings[name]
-        if type(v) is not int or not 64 <= v <= 4096 or v % 16:
-            raise ValueError("This sampler needs dimensions divisible by 16, from 64 to 4096.")
+    validate_dimensions(settings["width"], settings["height"], 8 if family in (None, "SDXL", "SD1.5") else 16)
     if type(settings["seed"]) is not int or not 0 <= settings["seed"] <= 2**64 - 1:
         raise ValueError("Seed must be an unsigned 64-bit integer.")
-    if type(settings["steps"]) is not int or not 2 <= settings["steps"] <= 100:
-        raise ValueError("Use 2–100 sampling steps; Krea2 Turbo starts at 8, MOSS at 50.")
+    validate_steps(settings["steps"])
     if settings["sampler_name"] not in KSampler.SAMPLERS:
         raise ValueError(f"Sampler {settings['sampler_name']!r} is unavailable in this ComfyUI installation. Choose an installed sampler.")
     if settings["scheduler"] not in KSampler.SCHEDULERS:
         raise ValueError(f"Scheduler {settings['scheduler']!r} is unavailable in this ComfyUI installation. Choose an installed scheduler.")
-    ranges = {"cfg": (1., 20.), "region_feather": (0., .25), "initial_common_prior": (0., 1.),
+    ranges = {"cfg": (0., MAX_CFG), "region_feather": (0., .25), "initial_common_prior": (0., 1.),
               "common_after_step3_boost": (0., 1.), "initial_character_gain": (1., 3.),
               "initial_spatial_separation": (0., .99), "boundary_decrement": (.01, 1.)}
     for key, (lo, hi) in ranges.items():
         value = settings[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not lo <= value <= hi:
             raise ValueError(f"{key} must be a finite number from {lo} to {hi}.")
-    if type(settings["boundary_hold_steps"]) is not int or not 1 <= settings["boundary_hold_steps"] <= 30:
-        raise ValueError("Boundary hold must be 1–30 steps.")
+    if type(settings["boundary_hold_steps"]) is not int or not 1 <= settings["boundary_hold_steps"] <= MAX_STEPS:
+        raise ValueError(f"Boundary hold must be 1–{MAX_STEPS} steps.")
 
 
 class RSMultiCharacterSampler:
@@ -90,11 +87,11 @@ class RSMultiCharacterSampler:
             "character_pipe": ("RS_MC_CHARACTER_PIPE,NAI_CONTEXT",),
             "prompt": ("STRING", {"default": "masterpiece, best quality, 5girls, university campus", "multiline": True}),
             "negative_prompt": ("STRING", {"default": "low quality, bad anatomy, text, watermark", "multiline": True}),
-            "width": ("INT", {"default": 1536, "min": 64, "max": 4096, "step": 16}),
-            "height": ("INT", {"default": 768, "min": 64, "max": 4096, "step": 16}),
+            "width": ("INT", {"default": 1536, "min": 64, "max": MAX_SIDE, "step": 8}),
+            "height": ("INT", {"default": 768, "min": 64, "max": MAX_SIDE, "step": 8}),
             "seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff, "control_after_generate": True}),
-            "steps": ("INT", {"default": 30, "min": 2, "max": 100, "tooltip": "Anima/SDXL: 30; Krea2 Turbo: 8; MOSS: 50. Common weight rises every 3 scheduled steps. Boundary hold uses sampling steps and is capped by the selected step count."}),
-            "cfg": ("FLOAT", {"default": 4., "min": 1., "max": 20., "step": .1}),
+            "steps": ("INT", {"default": 30, "min": 1, "max": MAX_STEPS, "tooltip": "Anima/SDXL: 30; Krea2 Turbo: 8; MOSS: 50. Common weight rises every 3 scheduled steps. Boundary hold uses sampling steps and is capped by the selected step count."}),
+            "cfg": ("FLOAT", {"default": 4., "min": 0., "max": MAX_CFG, "step": .1}),
             "sampler_name": (list(KSampler.SAMPLERS), {"default": "euler_ancestral",
                 "tooltip": "All installed samplers are selectable. Anima starting points: euler_ancestral + sgm_uniform; euler + linear_quadratic; dpmpp_2m_sde_gpu + beta. Compared at 30 steps / CFG 4, one two-character scene and seed; quality varies. SDXL: euler_ancestral + normal. Krea2 Turbo / MOSS: euler + simple, with the matching example settings."}),
             "scheduler": (list(KSampler.SCHEDULERS), {"default": "sgm_uniform",
@@ -111,11 +108,11 @@ class RSMultiCharacterSampler:
             "common_after_step3_boost": ("FLOAT", {"default": .1, "min": 0., "max": 1., "step": .05}),
             "initial_character_gain": ("FLOAT", {"default": 1.7, "min": 1., "max": 3., "step": .1}),
             "initial_spatial_separation": ("FLOAT", {"default": .9, "min": 0., "max": .99, "step": .05}),
-            "boundary_hold_steps": ("INT", {"default": 3, "min": 1, "max": 30}),
+            "boundary_hold_steps": ("INT", {"default": 3, "min": 1, "max": MAX_STEPS}),
             "boundary_decrement": ("FLOAT", {"default": .2, "min": .01, "max": 1., "step": .01}),
             "layout_method": (["regional", "moss_native", "auto"], {"default": "auto",
                 "tooltip": "Auto chooses MOSS native with an active 3D pose adapter, otherwise regional. Explicit saved choices are preserved. Regional routes attention for all supported models. MOSS native sends one official layout JSON prompt, requires MOSS and box or mask regions (masks become enclosing rectangles), and ignores regional strength/boundary/feather settings. Experimental: exact object bounds are not guaranteed."}),
-            "flux_guidance": ("FLOAT", {"default": 3.5, "min": 0., "max": 20., "step": .1,
+            "flux_guidance": ("FLOAT", {"default": 3.5, "min": 0., "max": MAX_CFG, "step": .1,
                 "tooltip": "Embedded guidance for FLUX.1 Dev / FLUX.2 Dev; separate from CFG. Schnell, Klein and FLUX 3 ignore this value. FLUX 3 Base uses ordinary CFG."}),
             "korean_text_pack": (["Off", *pack_names()], {"default": "Off",
                 "tooltip": "Anima only. Applies the Korean pack to active text boxes whose literal text contains Hangul. The beta pack downloads on first use."}),
@@ -206,10 +203,10 @@ class RSMultiCharacterSampler:
         settings["lora_application_mode"] = lora_application_mode
         requested_layout = layout_method
         if family.startswith("FLUX"):
-            if isinstance(flux_guidance, bool) or not isinstance(flux_guidance, (int, float)) or not math.isfinite(flux_guidance) or not 0 <= flux_guidance <= 20:
-                raise ValueError("FLUX guidance must be a finite number from 0 to 20.")
+            if isinstance(flux_guidance, bool) or not isinstance(flux_guidance, (int, float)) or not math.isfinite(flux_guidance) or not 0 <= flux_guidance <= MAX_CFG:
+                raise ValueError(f"FLUX guidance must be a finite number from 0 to {MAX_CFG:g}.")
             settings["flux_guidance"] = flux_guidance
-        validate_settings(settings)
+        validate_settings(settings, family)
         validate_format(save_format, webp_quality)
         if not isinstance(prompt, str) or not isinstance(negative_prompt, str) or prompt_syntax not in ("ComfyUI", "NovelAI"):
             raise ValueError("Choose valid prompt text and syntax.")

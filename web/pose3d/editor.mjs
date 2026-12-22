@@ -65,7 +65,7 @@ const controlLabels = {
     actionTagsHint: ['쉼표로 구분 · 비워 두면 추가하지 않음', 'カンマ区切り・空欄なら追加なし', '用逗号分隔，留空则不添加', '用逗號分隔，留空則不加入'],
     projectedMasks: ['화면에 투영된 캐릭터 마스크', '投影したキャラクターマスク', '投影的角色蒙版', '投影的角色遮罩'],
     availableSlot: ['1~10 사이에서 아직 쓰지 않은 인물 번호를 고르세요.', '1～10 の未使用の人物番号を選んでください。', '请选择 1 到 10 之间未使用的人物编号。', '請選取 1 到 10 之間尚未使用的人物編號。'],
-    canvasRange: ['가로와 세로를 각각 64~2048픽셀로 지정하세요.', '幅と高さはそれぞれ 64～2048 ピクセルで指定してください。', '宽度和高度均须为 64 至 2048 像素。', '寬度和高度都須為 64 至 2048 像素。'],
+    canvasRange: ['가로와 세로를 각각 64~16384픽셀로 지정하세요.', '幅と高さはそれぞれ 64～16384 ピクセルで指定してください。', '宽度和高度均须为 64 至 16384 像素。', '寬度和高度都須為 64 至 16384 像素。'],
     imageType: ['20MB 이하의 PNG, JPEG 또는 WebP 이미지를 선택하세요.', '20 MB 以下の PNG、JPEG、WebP 画像を選んでください。', '请选择不超过 20 MB 的 PNG、JPEG 或 WebP 图像。', '請選擇不超過 20 MB 的 PNG、JPEG 或 WebP 影像。'],
     newScene: ['이미지를 3D로 변환하려면 새 MHR 장면을 만드세요.', '画像を 3D にするには、新しい MHR シーンを作成してください。', '要从图像生成 3D 姿势，请新建 MHR 场景。', '若要從影像產生 3D 姿勢，請建立新的 MHR 場景。'],
     sceneSize: ['100KB 이하의 장면 파일을 선택하세요.', '100 KB 以下のシーンファイルを選んでください。', '请选择不超过 100 KB 的场景文件。', '請選擇不超過 100 KB 的場景檔案。'],
@@ -312,7 +312,7 @@ for(const [id,offset] of [['front',[0,.25,4.1]],['side',[4.1,.25,0]],['back',[0,
 });
 $('fov').oninput=()=>{state.camera.fov=Number($('fov').value);camera.fov=state.camera.fov;camera.updateProjectionMatrix();controls();render();};$('fov').onchange=saveHistory;
 for(const key of ['width','height'])$(key).onchange=()=>{
-    const v=Number($(key).value);if(!Number.isInteger(v)||v<64||v>2048){status(text('canvasRange','Use 64–2048 pixels per side.'));controls();return;}mutate(()=>{state[key]=v;});
+    const v=Number($(key).value);if(!Number.isInteger(v)||v<64||v>16384||v*Number($(key==="width"?"height":"width").value)>8192*4320){status('≤ 8192×4320 px · '+text('canvasRange','Use 64–16384 pixels per side.'));controls();return;}mutate(()=>{state[key]=v;});
 };
 $('outline').onchange=()=>mutate(()=>{state.outline=$('outline').checked;});
 $('mask-mode').onchange=()=>mutate(()=>{state.mask_mode=$('mask-mode').value;});

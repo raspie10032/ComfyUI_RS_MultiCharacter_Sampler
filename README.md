@@ -272,7 +272,7 @@ UI labels and contextual help follow ComfyUI's English, Korean, Japanese, Simpli
 - One image per execution, up to 10 input slots. Dense layouts and crossing props can duplicate or omit people, mix attributes or form panels. A single character owns the full canvas; moving its only point does not move the person.
 - The regional sampler uses a common negative prompt. Per-character negative captions and scheduled text conditioning are unsupported by the sampler.
 - SD2, inpainting/refiner checkpoints, FLUX Fill/Control and external ControlNet/attention patches are unsupported by the regional sampler. The optional image-reference feature has its own documented backends and limits.
-- The sampler accepts **2–100 steps and CFG 1–20**. Presets do not identify the connected model or guarantee quality. Model-specific workflows are the best starting point.
+- The sampler accepts **1–10000 steps and CFG 0–100**. Presets do not identify the connected model or guarantee quality. Model-specific workflows are the best starting point.
 - Restoration requires the original image metadata and matching assets/runtime. Social platforms can strip metadata. Autosave does not retain unrelated EXIF/GPS/camera data.
 - For errors, include the extension/core versions, exact checkpoint and LoRA versions, workflow JSON and full traceback in an [issue](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/issues).
 

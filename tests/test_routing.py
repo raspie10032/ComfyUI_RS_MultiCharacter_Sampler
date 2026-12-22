@@ -117,6 +117,11 @@ class RoutingTests(unittest.TestCase):
         b = r.sdpa(q, k, v, bias)
         self.assertGreater(float((a[:, self.groups[0]] - b[:, self.groups[0]]).abs().max()), 1)
 
+    def test_single_evaluation_keeps_initial_weights(self):
+        self.assertEqual(r.sigma_progress(.5, [1.]), 0.)
+        self.assertEqual(r.stepped_common_weight(0., 1, .25), .25)
+        self.assertEqual(r.hold_decay_spatial_separation(0., 1, .9, 1), .9)
+
     def test_schedule_uses_actual_sigma_positions_and_repeated_cfg_evals(self):
         sigmas = [1., .95, .8, .4, .1]
         self.assertEqual([r.sigma_progress(s, sigmas) for s in sigmas], [0., .25, .5, .75, 1.])
@@ -335,7 +340,7 @@ class RoutingTests(unittest.TestCase):
                         torch.testing.assert_close(actual, r.sdpa(q, k, v), atol=1e-12, rtol=1e-12)
                     else:
                         self.assertGreater(float((actual-r.sdpa(q, k, v)).abs().max()), .001)
-        for bad in (0, 1, 30., True):
+        for bad in (0, 30., True):
             with self.assertRaises(ValueError):
                 r.hold2_decay_spatial_separation(.5, bad)
         for bad in (0., -.1, 1.1, float('nan'), float('inf')):
@@ -370,7 +375,7 @@ class RoutingTests(unittest.TestCase):
                         self.assertGreater(float((actual[:, self.groups[0]] - changed[:, self.groups[0]]).abs().max()), 1.)
         self.assertEqual(r.release_step2_spatial_separation(.999 / 29, 30), .9)
         self.assertEqual(r.release_step2_spatial_separation(1. / 29, 30), 0.)
-        for bad in (1, 0, 30.5, True):
+        for bad in (0, 30.5, True):
             with self.assertRaises(ValueError):
                 r.release_step2_spatial_separation(.5, bad)
         for bad in (-.1, 1.1, float('nan')):
@@ -470,7 +475,7 @@ class RoutingTests(unittest.TestCase):
         for bad in (-.1, 1.1, float('nan')):
             with self.assertRaises(ValueError):
                 r.stepped_common_weight(bad, 30)
-        for bad in (1, 0, 30.5, True):
+        for bad in (0, 30.5, True):
             with self.assertRaises(ValueError):
                 r.stepped_common_weight(.5, bad)
 
@@ -502,7 +507,7 @@ class RoutingTests(unittest.TestCase):
         for bad in (-.1, 1.1, float("nan")):
             with self.assertRaises(ValueError):
                 r.stepped_spatial_separation(bad, 30)
-        for bad in (0, 1, 30.5, True):
+        for bad in (0, 30.5, True):
             with self.assertRaises(ValueError):
                 r.stepped_spatial_separation(.5, bad)
 

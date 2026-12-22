@@ -6,7 +6,7 @@ The 1.0.0 pose node accepted coordinates only. Version 1.0.1 adds image selectio
 
 Use **Load Pose PNG** or drop a colored skeleton image onto **RS OpenPose Masks**. Numbered masks and the original colored map appear before sampling. Adjust thickness; then select a person in Character Position to move and resize its mask. JSON stays collapsed as an advanced alternative. A connected single `IMAGE` works too, with its preview appearing after execution.
 
-Try the original [two-person pose PNG](../examples/openpose/two-people-pose.png). Standard COCO-18/DWPose body colors on black or transparent backgrounds are supported, at 64–2048 pixels per side. Uploaded images override the JSON field; connected keypoints override connected images, which override the uploaded selection. PNG person numbers follow neck position from left to right. Check the masks before matching prompt rows.
+Try the original [two-person pose PNG](../examples/openpose/two-people-pose.png). Standard COCO-18/DWPose body colors on black or transparent backgrounds are supported, at 64–16384 (8192×4320 pixels total maximum) pixels per side. Uploaded images override the JSON field; connected keypoints override connected images, which override the uploaded selection. PNG person numbers follow neck position from left to right. Check the masks before matching prompt rows.
 
 No model download is needed. The decoder follows colored links to associate joints with a person. It supports opaque editor maps and maps whose sticks are painted over joint dots. Assigned-body checks reject rainbow finger clutter rather than adding a phantom person. NumPy/Pillow provide the fallback when OpenCV is unavailable.
 

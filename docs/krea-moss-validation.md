@@ -21,7 +21,7 @@ Krea's original library uses a different no-guidance convention; **CFG 1 in Comf
 
 Character captions are encoded independently. Positive image queries read their region's caption and the common caption; other character captions are excluded. Captions also stay separated through text-refiner attention. MOSS captions retain each standalone caption's native rotary distance to image tokens. The native negative branch remains unchanged. Model and sampler wrappers are installed on a clone and clear their transient state after exceptions. See [architecture](architecture.md).
 
-The sampler accepts 2–100 steps; existing 30-step defaults remain. Common-prior increments and boundary holds follow actual scheduled steps, including short distilled schedules. Sampler/scheduler menus still reflect the installed ComfyUI inventory; this task does not repeat the Anima 405-combination sweep for either new model.
+The sampler accepts 1–10000 steps; existing 30-step defaults remain. Common-prior increments and boundary holds follow actual scheduled steps, including short distilled schedules. Sampler/scheduler menus still reflect the installed ComfyUI inventory; this task does not repeat the Anima 405-combination sweep for either new model.
 
 This is text-to-image support. Reference-image editing, ControlNet, extra attention overrides, per-character negative routing and new-model detailer quality are outside the validated paths. Raw/base variants and other weight quantizations are not validated by testing Turbo FP8 and SFT BF16. XY controls prompt regions; exact counts, anatomy, poses, interactions and stable identity are not guaranteed.
 
