@@ -493,9 +493,14 @@ class RSUniversalModelBoost:
 
     @classmethod
     def INPUT_TYPES(cls):
-        return {"required": {"model": ("MODEL",)}}
+        from .moss_mxfp8 import MODES
+        return {"required": {"model": ("MODEL",)}, "optional": {
+            "blackwell_lossy": (list(MODES), {"default": "off", "tooltip": "Experimental MOSS BF16 only. MXFP8 changes output. Full includes attention projections."})}}
 
-    def patch(self, model):
+    def patch(self, model, blackwell_lossy="off"):
+        if blackwell_lossy != "off":
+            from .moss_mxfp8 import patch
+            return patch(model, blackwell_lossy)
         if torch_regions_only(model):
             # Keep the regional flag even if a Cosmos KSampler can also share
             # duplicate CFG rows with stock PyTorch operations.

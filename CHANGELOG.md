@@ -6,7 +6,7 @@ versions and downloadable assets, see [GitHub Releases](https://github.com/raspi
 
 | Version | Main change | Details |
 | --- | --- | --- |
-| **1.5.0** | SnapRef MOSS v4 character and style mixing, multi-character routing and FP8 adapter loading. | [Setup and benchmarks](docs/release-1.5.0.md) |
+| **1.5.0** | SnapRef MOSS v4 character and style mixing, multi-character routing, FP8 adapter loading and opt-in Blackwell MXFP8. | [Setup and benchmarks](docs/release-1.5.0.md) |
 | **1.4.1** | SnapRef attention parity and lower mask memory use. | [1K and 2K results](docs/release-1.4.1.md) |
 | **1.4.0** | Weighted SnapRef groups and Anima guidance. | [Release](docs/release-1.4.0.md) · [Examples](docs/snapref-mix.md) |
 | **1.3.0** | Blend initial noise with a variation seed in both samplers. | [Usage and compatibility](docs/release-1.3.0.md) |
