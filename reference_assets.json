@@ -206,5 +206,21 @@
     "folder": "model_patches",
     "subdir": "anima_pose",
     "sha256": "8e2c90505c4363f74ea2deef427dd3b3f8e91ec41c40ab1955f18040fc15b708"
+  },
+  "moss_snapref_v4": {
+    "repo": "0ppxnhximxr/SnapRef-Moss-v4",
+    "revision": "6f274820fce56ba6ab8cf9bc03b631057bd6de9f",
+    "file": "snapref_moss_v4.safetensors",
+    "folder": "snapref_moss",
+    "subdir": "v4",
+    "sha256": "0246b96a35a138c0a989f8f4b0cc79a142fad9ba62fe57accea93444f209f33c"
+  },
+  "moss_snapref_v4_fp8": {
+    "repo": "0ppxnhximxr/SnapRef-Moss-v4",
+    "revision": "6f274820fce56ba6ab8cf9bc03b631057bd6de9f",
+    "file": "snapref_moss_v4_fp8.safetensors",
+    "folder": "snapref_moss",
+    "subdir": "v4",
+    "sha256": "b8ab715273184e04524ac20be11fde44883d8a54acb3a330a5953fae3584eae9"
   }
 }

@@ -604,11 +604,14 @@ class RSMultiCharacterSampler:
             from .moss_snapref import MossSnapRefRuntime, Reference
             from .reference_assets import _verified_adapter
             process = work.get_model_object('process_latent_in')
+            adapters = {ref.adapter for _, ref in moss_snap_refs}
+            if len(adapters) != 1:
+                raise ValueError('Select the same SnapRef Moss version and precision for all RS slots.')
             active_refs = Reference.encode_groups(moss_snap_refs, vae, process)
             if not active_refs:
                 raise ValueError('SnapRef Moss has no visible reference tokens. Keep more of the reference image by reducing the mask. / '
                                  'SnapRef Moss에서 참조할 영역이 없습니다. 이미지가 더 많이 보이도록 마스크를 줄여 주세요.')
-            path = _verified_adapter('moss_snapref', unique_id)
+            path = _verified_adapter(adapters.pop(), unique_id)
             routing.moss_snapref = MossSnapRefRuntime(work.get_model_object('diffusion_model'), active_refs, path,
                 masks, boxes, audit, token_lora=getattr(routing, 'token_lora', None))
             routing.moss_snapref.install(work)
@@ -824,7 +827,9 @@ class RSMultiCharacterSampler:
                           + (f" ({execution['fallback_reason']})" if execution["fallback_reason"] else ""))
         if 'moss_snapref' in audit:
             slots = ', '.join(str(i) for i in audit['moss_snapref']['slots'])
-            ui["text"].append(f"SnapRef Moss PRE1 · slots {slots}")
+            from .reference_assets import _adapter_label
+            label = _adapter_label(audit['moss_snapref']['adapter'])
+            ui["text"].append(f"{label} · slots {slots}")
         elif refs and not use_snapref:
             ui["text"].append("Experimental image reference: supported, not recommended. / 이미지 참조: 실험적 지원, 권장하지 않음. / 画像参照: 実験的対応・非推奨。")
         if role_refs:

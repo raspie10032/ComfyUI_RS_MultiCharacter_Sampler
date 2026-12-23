@@ -210,7 +210,7 @@ export class Workspace {
             errors.push(t('matchSnapRefStyle'));
         }
         const mossRefs = this.model.profile === 'moss'
-            ? activeRefs.filter(ref => widget(ref, 'moss_method')?.value === 'snapref_moss').length : 0;
+            ? activeRefs.filter(ref => widget(ref, 'moss_method')?.value?.startsWith('snapref_moss')).length : 0;
         const refs = activeRefs.length > 0;
         if (refs && !cap.reference) errors.push(t('unsupportedReference'));
         if (this.model.profile === 'anima29' && methods.includes('role_kv')) errors.push(t('legacyRoleKV'));
@@ -280,7 +280,7 @@ export class Workspace {
             const maskInput = inputIndex(ref, 'reference_mask');
             if (maskInput >= 0) {
                 const link = this.graph.links[ref.inputs[maskInput].link];
-                if (model.profile === 'moss' && widget(ref, 'moss_method')?.value === 'snapref_moss') {
+                if (model.profile === 'moss' && widget(ref, 'moss_method')?.value?.startsWith('snapref_moss')) {
                     if (!link) connect(image, 1, ref, 'reference_mask');
                 } else if (link?.origin_id === image.id && link.origin_slot === 1) {
                     disconnect(ref, 'reference_mask');
@@ -319,7 +319,7 @@ export class Workspace {
         const snapRefPose = model.profile === 'moss' && this.state.pose &&
             widget(this.node('pose'), 'pose_control')?.value !== 'masks_only' &&
             Number(widget(this.node('pose'), 'pose_strength')?.value ?? 1) > 0 &&
-            refs.every(ref => widget(ref, 'moss_method')?.value === 'snapref_moss');
+            refs.every(ref => widget(ref, 'moss_method')?.value?.startsWith('snapref_moss'));
         const loras = this.node('loras'), prompt = this.node('prompt');
         const mossToken = model.profile === 'moss' && widget(loras, 'lora_application_mode')?.value === 'token' &&
             Array.from({length:this.count()}, (_, index) => index + 1).some(i => {

@@ -71,7 +71,7 @@ def _file_key(path):
 def _adapter_data(path, audit, *, regional=False):
     from .reference_assets import CATALOG
     spec = next((s for name, s in CATALOG.items()
-                 if (name.startswith('anima_snapref') or name == 'moss_snapref')
+                 if (name.startswith('anima_snapref') or name.startswith('moss_snapref'))
                  and path.name == s['file']), None)
     if spec is not None:
         result = _snapshot(path, spec['sha256'], audit)
@@ -90,7 +90,15 @@ def _snapshot(path, digest, audit):
     with _adapter_lock:
         key = _file_key(path), digest
         size = key[0][3]
-        if size > 768 * 1024**2 or psutil.virtual_memory().available < 8 * 1024**3:
+        # MOSS v4 FP8 packs three adapters. Its expanded rows need ~1.4 GiB.
+        # FP32 needs space for both the verified input and decoded tensors.
+        available = psutil.virtual_memory().available
+        limit = 768 * 1024**2
+        if path.name == 'snapref_moss_v4_fp8.safetensors' and available >= 12 * 1024**3:
+            limit *= 2
+        elif path.name == "snapref_moss_v4.safetensors" and available >= 20 * 1024**3:
+            limit *= 4
+        if size > limit or available < 8 * 1024**3:
             _adapter_entry = None
             return None
         if _adapter_entry is not None and _adapter_entry[0] == key:
@@ -109,7 +117,7 @@ def _snapshot(path, digest, audit):
         # Restore FP8 rows once per verified CPU snapshot, in the original
         # FP32 -> BF16 order. Keep only one representation under the same cap.
         scaled = [k[:-6] for k in weights if k.endswith('_scale') and k[:-6] in weights]
-        if scaled and sum(t.nbytes for t in weights.values()) + sum(weights[k].numel() for k in scaled) <= 768 * 1024**2:
+        if scaled and sum(t.nbytes for t in weights.values()) + sum(weights[k].numel() for k in scaled) <= limit:
             for index, name in enumerate(scaled):
                 if index % 32 == 0:
                     check_interrupted()

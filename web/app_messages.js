@@ -330,6 +330,8 @@ const messages = {
     ],
     mossReferenceMethod: ["MOSS reference method", "MOSS 참조 방식", "MOSS 参照方式", "MOSS 参考方式", "MOSS 參考方式"],
     mossNativeEdit: ["Native Edit", "기존 MOSS 편집 참조", "MOSS 編集参照", "MOSS 编辑参考", "MOSS 編輯參考"],
+    snaprefMossV4: Array(5).fill("SnapRef Moss v4 (FP32)"),
+    snaprefMossV4Fp8: Array(5).fill("SnapRef Moss v4 (FP8)"),
     snaprefMoss: ["SnapRef Moss PRE1", "SnapRef Moss PRE1", "SnapRef Moss PRE1", "SnapRef Moss PRE1", "SnapRef Moss PRE1"],
     snaprefFidelity: ["Reference fidelity", "참조 충실도", "参照忠実度", "参考保真度", "參考保真度"],
     matchSnapRefStyle: [

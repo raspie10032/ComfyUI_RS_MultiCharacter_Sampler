@@ -16,6 +16,20 @@
 
 혼합 결과에는 A의 안경과 노란 우비, B의 붉은 머리와 베레모가 보입니다. 같은 가중치라도 두 이미지의 특징이 절반씩 나뉘지는 않습니다. A만 쓴 결과에서는 눈 색도 원본과 다릅니다.
 
+## MOSS-Image · SnapRef Moss v4
+
+MOSS-Image Base와 Flux2 VAE를 연결합니다. **RS SnapRef Mix**에서 `target=moss_v4`(FP32) 또는 `moss_v4_fp8`을 선택합니다. 기존 `moss`는 PRE1입니다. 처음 사용하면 선택한 [가중치](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-v4)를 받아 SHA-256을 검사합니다. 직접 설치할 때는 원본 파일명으로 `models/snapref_moss/`에 넣으세요.
+
+| 원하는 결과 | moss_mode | 입력과 설정 |
+|---|---|---|
+| 같은 인물의 얼굴과 전신 참고 | Character | 두 그림을 연결하고 `multi_character=false` |
+| 화풍만 참고 | Style 또는 Auto | 화풍 예시를 연결합니다. 배경 분리는 생략합니다. |
+| 한 그림에서 인물과 화풍 모두 참고 | Character & Style | `style_share=0.5`에서 시작합니다. 0은 인물만, 1은 화풍만 적용합니다. |
+| A의 인물에 B의 화풍 적용 | Mix | `image_1=A`, `role_1=char`, `image_2=B`, `role_2=style`. 한 그림을 양쪽에 쓰려면 `cs`를 고릅니다. |
+| 서로 다른 인물 2~4명을 한 그룹에 배치 | Character 또는 Mix | 인물마다 한 장씩 연결하고 `multi_character=true`. 프롬프트에 인물별 위치와 의상을 적습니다. |
+
+한 그룹에 배치를 포함해 최대 8장을 연결합니다. `weight_i=0`이면 해당 입력을 건너뜁니다. 인물과 화풍의 각 그룹에서 가장 큰 가중치가 그 그룹의 전체 강도에도 곱해집니다. 인물별 영역을 직접 지정하려면 Mix를 직렬로 연결하고 `character_id`를 다르게 설정합니다. 화풍도 해당 슬롯 영역을 따릅니다. 모든 슬롯에 같은 버전과 정밀도를 선택하세요. 단일 인물은 Reference 노드에서 `moss_method=snapref_moss_v4` 또는 `snapref_moss_v4_fp8`로도 연결할 수 있습니다. 원본 SnapRef 노드를 MODEL 경로에 중복 연결하지 마세요.
+
 ## 연결 순서
 
 ```mermaid
@@ -49,7 +63,7 @@ flowchart LR
 | 인물과 화풍을 함께 적용 | `role_1=cs` | 화풍만 전체에 공유하려면 `style`을 사용합니다. |
 | 두 인물 따로 배치 | Prompt에서 두 명 활성화 → Mix ID 1 → Mix ID 2 → Position → Finalize | v3 Two characters 모드는 인물당 한 장씩 사용합니다. |
 | 여러 장을 한 장으로 합치기 | Anima에서 같은 역할로 `stitch` | 첫 이미지 높이에 맞추며 활성 이미지의 개별 가중치는 사라집니다. |
-| 배치 입력 | `use_batch=true` | 배치 안의 장수도 합산합니다. Anima 최대 8장, MOSS 최대 4장입니다. |
+| 배치 입력 | `use_batch=true` | 배치 안의 장수도 합산합니다. Anima와 MOSS v4 최대 8장, MOSS PRE1 최대 4장입니다. |
 | 배경 영향 줄이기 | `target=moss`, 입력 1~4, 대응하는 MASK 연결 | `auto`는 마스크·알파를 우선합니다. 자동 분리 실패 시 배경을 유지합니다. `remove`는 실패 시 중단하고 `keep`은 분리를 생략합니다. |
 
 MOSS 자동 분리는 선택 패키지 `onnxruntime`이 필요하고 처음에 모델 약 170 MB를 받을 수 있습니다. 다운로드를 막으려면 `SNAPREF_MOSS_NO_DOWNLOAD=1`을 설정합니다.
@@ -75,7 +89,8 @@ Insert **RS SnapRef Mix** between **RS Character Prompt** and **RS Finalize Char
 | Recreate the comparison | Anima v3, both roles `char`, separate layout, seed 123, 640×640, Euler, SGM Uniform, 16 steps, CFG 4. Use the prompts above. |
 | Adjust the blend | Keep A at 1 and sweep B from 0 to 1. The mix here keeps A’s glasses and coat and B’s braid and beret. Equal weights do not guarantee equal visual influence. |
 | Share style | Use `cs` for character and style or `style` for canvas-wide style. Stitch joins same-role images and discards individual weights. |
-| Use MOSS | Select `moss`, use inputs 1–4 and optionally connect masks. Choose `keep` to skip segmentation. Auto may download a model and falls back to keeping the background. |
+| MOSS v4 | Select `moss_v4` or `moss_v4_fp8` for up to eight images. Select Mix and set roles to char, style or cs (both). Use style_share for the style fraction, multi_character for separate people in one group. Match adapter precision across slots. |
+| MOSS PRE1 | Select `moss`, use inputs 1–4 and optionally connect masks. Choose `keep` to skip segmentation. Auto may download a model and falls back to keeping the background. |
 | Tune Anima | Connect **RS SnapRef Guidance** to either sampler. Independent guidance overrides fidelity and can add a model pass. Lower `ref_end` to stop that pass earlier. |
 
 [Advanced controls and model requirements](image-reference.md#snapref-mix-and-guidance)

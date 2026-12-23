@@ -126,6 +126,12 @@ numbered RS region masks, weights adapter deltas before projection where applica
 and adds compatible routes for Anima, MOSS, SDXL and FLUX. The cross-model timing
 and accuracy measurements cover this RS implementation. [RS LoRA guide](docs/regional-lora.md#token-application)
 
+## SnapRef Moss v4
+
+[Release post](https://arca.live/b/aiart/193064861) · [SnapRef Moss source](https://github.com/ArcAnima/SnapRef/tree/main/comfyui_nodes/snapref_moss) · [Separate v4 weights](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-v4/tree/6f274820fce56ba6ab8cf9bc03b631057bd6de9f)
+
+RS adapts the upstream character, multi-character and style branches for regional routing and shared encoding. The Apache-2.0 source license is included in `SNAPREF-CODE-LICENSE`. No weights are bundled.
+
 ## SnapRef Moss PRE1
 
 **Thomas_Shelby** announced SnapRef Moss PRE1 on Arca Live. The upstream project

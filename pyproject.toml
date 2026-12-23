@@ -1,6 +1,6 @@
 [project]
 name = "comfyui-rs-multicharacter-sampler"
-version = "1.4.1"
+version = "1.5.0"
 description = "Hangeul adds regional generation and detailing for Anima, SDXL, Krea 2, MOSS and FLUX. Optional lossless compression streaming for supported model layouts. Includes RS Workspace, character LoRAs, masks, 3D posing, camera control and image references."
 readme = "README.md"
 license = {file = "LICENSE"}

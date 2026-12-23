@@ -52,6 +52,10 @@ class MossSnapRefImageReference(ImageReference):
     weight: float = 1.
     background: str = 'legacy'
     additional: tuple = ()
+    adapter: str = 'moss_snapref'
+    role: str = 'char'
+    style_share: float = .5
+    multi_character: bool = False
 
     @property
     def source(self):
@@ -136,7 +140,7 @@ class RSMultiCharacterReference:
             'enabled': ('BOOLEAN', {'default': True}),
         }, 'optional': {'building_pipe': (BUILD_PIPE_TYPE,), 'anima_method': anima_method_input(),
                         'pose_image': ('IMAGE', {'tooltip': 'Role Ref KV v3 only. Connect a pose illustration or black-on-white figure on the output canvas.'}),
-                        'moss_method': (['native_edit', 'snapref_moss'], {'default': 'native_edit', 'tooltip': 'MOSS-Image reference backend. SnapRef Moss PRE1 was trained on MOSS-Image Base.'}),
+                        'moss_method': (['native_edit', 'snapref_moss', 'snapref_moss_v4', 'snapref_moss_v4_fp8'], {'default': 'native_edit', 'tooltip': 'MOSS-Image reference backend. v4 uses its own reference sizing. Use SnapRef Mix for style or multiple images.'}),
                         'moss_fidelity': ('FLOAT', {'default': 1., 'min': 0., 'max': 1., 'step': .05,
                                                  'tooltip': 'SnapRef Moss only. Lower fidelity gives the prompt more influence over details such as clothing.'}),
                         'reference_mask': ('MASK', {'tooltip': 'SnapRef Moss only. Connect the Load Image mask. White excludes pixels from the reference.'})}}
@@ -159,8 +163,8 @@ class RSMultiCharacterReference:
         validate_reference_controls(resolution, strength, enabled)
         if anima_method not in ANIMA_REFERENCE_METHODS:
             raise ValueError('Choose a supported Anima reference method.')
-        if moss_method not in ('native_edit', 'snapref_moss'):
-            raise ValueError('Choose native_edit or snapref_moss for MOSS image references.')
+        if moss_method not in ('native_edit', 'snapref_moss', 'snapref_moss_v4', 'snapref_moss_v4_fp8'):
+            raise ValueError('Choose a supported method for MOSS image references.')
         ref = None
         if enabled and strength > 0:
             def pixels(value):
@@ -168,6 +172,13 @@ class RSMultiCharacterReference:
 
             if pose_image is not None and anima_method != 'role_kv_v3':
                 raise ValueError('Choose role_kv_v3 to use pose_image.')
+            if moss_method.startswith('snapref_moss_v4'):
+                from .snapref_controls import RSSnapRefMix
+                if pose_image is not None or len(image) != 1:
+                    raise ValueError('Use SnapRef Mix for multiple images. Disconnect pose_image.')
+                return RSSnapRefMix().apply(target=moss_method[8:], character_id=character_id,
+                    strength=strength, building_pipe=building_pipe, moss_fidelity=moss_fidelity,
+                    image_1=image, mask_1=reference_mask)
             data = pixels(image)
             if moss_method == 'snapref_moss':
                 if pose_image is not None:

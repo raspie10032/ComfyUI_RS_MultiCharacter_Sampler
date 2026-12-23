@@ -1779,7 +1779,9 @@
         "tooltip": "選擇 MOSS-Image 的參考方式。SnapRef Moss PRE1 採用 MOSS-Image Base 訓練。",
         "options": {
           "native_edit": "MOSS 編輯參考",
-          "snapref_moss": "SnapRef Moss PRE1"
+          "snapref_moss": "SnapRef Moss PRE1",
+          "snapref_moss_v4": "SnapRef Moss v4 (FP32)",
+          "snapref_moss_v4_fp8": "SnapRef Moss v4 (FP8)"
         }
       },
       "moss_fidelity": {
@@ -2468,7 +2470,7 @@
   },
   "RSSnapRefMix": {
     "display_name": "RS SnapRef 混合 (Anima / MOSS)",
-    "description": "每個角色最多混合 8 張 Anima 或 4 張 MOSS 參考圖。style 套用到整張圖。"
+    "description": "每個角色最多混合 8 張 Anima 或 MOSS v4 參考圖，MOSS PRE1 最多 4 張。v4 可按角色設定畫風。"
   },
   "RSSnapRefGuidance": {
     "display_name": "RS SnapRef 引導 (Anima)",

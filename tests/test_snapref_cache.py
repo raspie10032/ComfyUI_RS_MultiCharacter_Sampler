@@ -50,7 +50,7 @@ class SnapRefCacheTests(unittest.TestCase):
 
     def test_verified_reuse_without_boost_and_low_memory(self):
         assets = importlib.import_module(root.name + '.reference_assets')
-        for name in ('anima_snapref_v3', 'moss_snapref'):
+        for name in ('anima_snapref_v3', 'moss_snapref', 'moss_snapref_v4', 'moss_snapref_v4_fp8'):
             file = self.path.with_name(assets.CATALOG[name]['file'])
             file.write_bytes(self.raw)
             with patch.dict(assets.CATALOG[name], sha256=self.digest), patch.object(boost, 'current', return_value=None):

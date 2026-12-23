@@ -1174,7 +1174,9 @@
         "tooltip": "MOSS-Image 참조를 선택합니다. SnapRef Moss PRE1은 MOSS-Image Base로 학습했습니다.",
         "options": {
           "native_edit": "기존 MOSS 편집 참조",
-          "snapref_moss": "SnapRef Moss PRE1"
+          "snapref_moss": "SnapRef Moss PRE1",
+          "snapref_moss_v4": "SnapRef Moss v4 (FP32)",
+          "snapref_moss_v4_fp8": "SnapRef Moss v4 (FP8)"
         }
       },
       "moss_fidelity": {
@@ -1797,7 +1799,7 @@
   },
   "RSSnapRefMix": {
     "display_name": "RS SnapRef 믹스 (Anima / MOSS)",
-    "description": "캐릭터별로 Anima 8장 또는 MOSS 4장까지 혼합합니다. style은 화면 전체에 적용됩니다."
+    "description": "캐릭터별로 Anima와 MOSS v4는 8장, MOSS PRE1은 4장까지 혼합합니다. v4는 슬롯별로 화풍을 지정할 수 있습니다."
   },
   "RSSnapRefGuidance": {
     "display_name": "RS SnapRef 가이던스 (Anima)",

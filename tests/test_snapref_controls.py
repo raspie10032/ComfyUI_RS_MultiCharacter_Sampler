@@ -19,6 +19,61 @@ class Controls(unittest.TestCase):
         self.images = torch.zeros(2, 32, 48, 3)
         self.mix = controls.RSSnapRefMix()
 
+    def test_moss_v4_keeps_existing_socket_indices(self):
+        optional = self.mix.INPUT_TYPES()['optional']
+        sockets = [name for name in optional if name.startswith(('image_', 'mask_'))]
+        self.assertEqual(sockets, ['image_1', 'mask_1', 'image_2', 'mask_2',
+                                   'image_3', 'mask_3', 'image_4', 'mask_4',
+                                   'image_5', 'image_6', 'image_7', 'image_8',
+                                   'mask_5', 'mask_6', 'mask_7', 'mask_8'])
+
+    def test_moss_v4_mix_branches_share_vae_and_keep_separate_scales(self):
+        pipe, = self.mix.apply(target='moss_v4_fp8', image_1=self.images[:1], role_1='cs',
+                               image_8=self.images[:1]+1, role_8='char', weight_1=.5,
+                               multi_character=True, moss_mode='Mix', style_share=.25,
+                               background='keep')
+        vae = Mock()
+        vae.encode.side_effect = lambda x: torch.zeros(1, 128, x.shape[1]//16, x.shape[2]//16)
+        refs = moss.Reference.encode_groups([(0, pipe.slots[0].reference)], vae, lambda x:x)
+        self.assertEqual([r.branch for r in refs], ['multi','multi','style'])
+        self.assertEqual([r.strength for r in refs], [.75,.75,.125])
+        self.assertIs(refs[0].latent, refs[2].latent)
+        self.assertEqual(vae.encode.call_count, 2)
+        self.assertTrue(all(r.adapter == 'moss_snapref_v4_fp8' for r in refs))
+
+    def test_moss_v4_inputs_and_endpoints(self):
+        images = self.images.repeat(4,1,1,1)
+        with self.assertRaises(ValueError):
+            self.mix.apply(target='moss_v4', image_1=images, image_8=images)
+        for share, expected in [(0., 'char'), (1., 'style')]:
+            pipe, = self.mix.apply(target='moss_v4', image_1=images, style_share=share,
+                                   background='keep', moss_mode='Character & Style')
+            vae = Mock()
+            vae.encode.side_effect = lambda x: torch.zeros(1,128,x.shape[1]//16,x.shape[2]//16)
+            refs = moss.Reference.encode_groups([(0, pipe.slots[0].reference)], vae, lambda x:x)
+            self.assertEqual([r.branch for r in refs], [expected]*8)
+            vae.encode.assert_called_once()
+
+    def test_v4_auto_follows_style_file(self):
+        pipe, = self.mix.apply(target='moss_v4', image_1=self.images[:1], moss_mode='Auto')
+        self.assertEqual(pipe.slots[0].reference.role, 'style')
+
+    def test_moss_v4_reference_node(self):
+        module = importlib.import_module(root.name + '.image_reference')
+        for suffix in ('v4','v4_fp8'):
+            pipe, = module.RSMultiCharacterReference().apply(self.images[:1], moss_method='snapref_moss_'+suffix)
+            self.assertEqual(pipe.slots[0].reference.adapter, 'moss_snapref_'+suffix)
+
+    def test_v4_rank_slices_are_exact(self):
+        reader = object.__new__(moss.MossSnapRefRuntime)
+        reader.rank = 3
+        reader.weights = {'read.layers.0.q.A':torch.randn(7,13), 'read.layers.0.q.B':torch.randn(13,7)}
+        args = ('read',0,['q'],'cpu',torch.bfloat16)
+        both = reader.branch_factors(['char','style'], *args)
+        for branch in both:
+            for a,b in zip(both[branch]['q'], reader.factors(branch,*args)['q'],strict=True):
+                self.assertTrue(torch.equal(a.view(torch.uint8),b.contiguous().view(torch.uint8)))
+
     def test_groups(self):
         pipe, = self.mix.apply(image_1=self.images, image_2=self.images, weight_2=0)
         ref = pipe.slots[0].reference

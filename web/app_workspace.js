@@ -68,7 +68,8 @@ function field(node, name, parent, label) {
         } else if (node.type === 'RSMultiCharacterLoRA' && name === 'lora_application_mode') {
             optionLabels = {normal: 'loraNormal', precision: 'loraPrecision', token: 'loraToken'};
         } else if (node.type === 'RSMultiCharacterReference' && name === 'moss_method') {
-            optionLabels = {native_edit: 'mossNativeEdit', snapref_moss: 'snaprefMoss'};
+            optionLabels = {native_edit: 'mossNativeEdit', snapref_moss: 'snaprefMoss',
+                snapref_moss_v4: 'snaprefMossV4', snapref_moss_v4_fp8: 'snaprefMossV4Fp8'};
         } else if (node.type === 'RSMultiCharacterReference' && name === 'anima_method') {
             optionLabels = {snapref: 'snapRefCharacterStyle', snapref_char: 'snapRefCharacter'};
         } else if (name === 'snapref_adapter') {
@@ -334,7 +335,7 @@ function characters(parent) {
             fields(refNode, box, ['resolution','strength']);
             if (workspace.model?.profile === 'moss') {
                 field(refNode, 'moss_method', box, t('mossReferenceMethod'));
-                if (widget(refNode, 'moss_method')?.value === 'snapref_moss') {
+                if (widget(refNode, 'moss_method')?.value?.startsWith('snapref_moss')) {
                     field(refNode, 'moss_fidelity', box, t('snaprefFidelity'));
                 } else if (widget(refNode, 'anima_method')?.value !== 'reference_frame') {
                     field(refNode, 'anima_method', box);

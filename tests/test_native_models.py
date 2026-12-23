@@ -64,7 +64,8 @@ class NativeModelTests(unittest.TestCase):
         opts = dict(rs_snapref_text_length=16, rope_options=dict(shift_t=3.))
         for slots, expected in ((1, 16), (2, 51)):
             with self.subTest(slots=slots), patch(PKG + '.anima_snapref._adapter_data', return_value=({}, None)):
-                runtime = snap.MossSnapRefRuntime(dm, [], None, [None] * slots, False, {})
+                refs = [snap.Reference(i, None, None, 1., 1.) for i in range(slots)]
+                runtime = snap.MossSnapRefRuntime(dm, refs, None, [None] * slots, False, {})
                 self.assertEqual(runtime.fused_query, slots == 1)
                 runtime.device_weights = (x.device, x.dtype)
                 with patch.object(runtime, 'rotate_keys', side_effect=StopIteration) as rotate:
@@ -96,7 +97,7 @@ class NativeModelTests(unittest.TestCase):
                           torch.full((1, 1, 32), value)), 1).unsqueeze(0), None, None)
                          for ref, value in zip(refs, (2., 8.))]
         factors = (torch.zeros(1, 32), torch.zeros(32, 1))
-        runtime.device_weights = ('cpu', torch.float32, [dict(q=factors, o=factors)], torch.ones(1, 2))
+        runtime.device_weights = ('cpu', torch.float32, {'pre1': ([dict(q=factors, o=factors)], torch.ones(1, 2))})
         x = torch.zeros(2, 5, 32)
         mod = [torch.zeros(2, 1, 32) for _ in range(6)]
         mod[2].fill_(1)

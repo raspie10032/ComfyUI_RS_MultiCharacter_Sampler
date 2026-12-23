@@ -61,7 +61,9 @@ to that slot.
 Enable **Model Boost** on the RS sampler. Reference data is scoped to one
 sampling run. A verified CPU copy of one SnapRef adapter can survive between
 runs. It contains weights and metadata only. A scaled FP8 adapter can reuse
-its restored BF16 matrices within the same 768 MiB limit.
+its restored BF16 matrices within the same 768 MiB limit. MOSS v4 FP8
+can use up to 1.5 GiB when at least 12 GiB of RAM is available. The v4
+FP32 file stays memory-mapped.
 
 - SnapRef and Reference Frame can share a mask row across queries in one
   region. The first call for each layout compares the output bytes with
@@ -107,7 +109,7 @@ APG or Rescale continues. A guidance value of one skips the extra prediction.
 Keep the graph to reproduce these controls and reconnect the original images.
 
 **한국어** 캐릭터 파이프를 완성하기 전에 **RS SnapRef 믹스**를 번호별로 연결합니다.
-Anima는 노드당 8장, MOSS는 4장까지 받습니다. 그림체는 화면 전체에 적용됩니다.
+Anima와 MOSS v4는 노드당 8장, MOSS PRE1은 4장까지 받습니다. Anima 그림체는 화면 전체에, MOSS v4 화풍은 해당 슬롯에 적용됩니다.
 **RS SnapRef 가이던스**는 일반 또는 Progressive 샘플러의 `snapref_guidance`에 연결합니다.
 `ref_end` 이후에도 기본 참조와 보정은 유지됩니다.
 
@@ -187,7 +189,8 @@ Model licenses are separate. Sources and revisions are in `reference_assets.json
 | **FLUX.2 / FLUX 3** | Native reference latents with per-character routing | Keep source aspect ratio, align to VAE grid and share repeated attention-prior rows. Variant-specific encoders and VAE remain required. |
 | **SD1.5** | Existing IP-Adapter Plus | Unchanged backend; fixed 224px CLIP-Vision grid. Quality is experimental. |
 | **SDXL / Illustrious** | Existing SDXL IP-Adapter Plus | Unchanged backend; fixed encoder grid. Clothing and colors can drift. |
-| **MOSS** | `native_edit` or `snapref_moss` | Choose `snapref_moss` on all active numbered references to use [SnapRef Moss PRE1](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-PRE1) with MOSS-Image Base and the Flux2 VAE. The verified PRE1 BF16 adapter is downloaded on first use. |
+| **MOSS v4** | `snapref_moss_v4` or `snapref_moss_v4_fp8` | Use [SnapRef Mix](snapref-mix.md) for multiple views, style or group references. |
+| **MOSS PRE1 / native** | `native_edit` or `snapref_moss` | Choose `snapref_moss` on all active numbered references to use [SnapRef Moss PRE1](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-PRE1) with MOSS-Image Base and the Flux2 VAE. The verified PRE1 BF16 adapter is downloaded on first use. |
 
 Thanks to **Thomas_Shelby** for releasing SnapRef Moss PRE1. RS integrates the upstream adapter with numbered regional references, character LoRAs in Token mode and MOSS color/depth pose guidance. [Original release post](https://arca.live/b/aiart/190909611) · [Upstream SnapRef project](https://github.com/ArcAnima/SnapRef) · [Third-party notice](../THIRD_PARTY_NOTICES.md#snapref-moss-pre1)
 

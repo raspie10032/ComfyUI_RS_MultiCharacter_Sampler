@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Regional read of the Apache-2.0 SnapRef Moss PRE1 adapter (TA wiring)."""
+"""Regional read of the Apache-2.0 SnapRef Moss PRE1 and v4 adapters (TA wiring)."""
 
 from dataclasses import dataclass, replace
 from functools import partial
@@ -65,6 +65,8 @@ class Reference:
     strength: float
     fidelity: float
     weight: float = 1.
+    branch: str = 'pre1'
+    adapter: str = 'moss_snapref'
 
     @staticmethod
     def foreground(rgb, ref, geom):
@@ -93,23 +95,43 @@ class Reference:
     def encode_groups(cls, groups, vae, process):
         cache, result = {}, []
         for slot, group in groups:
-            for pic in (group, *group.additional):
-                key = pic.source, pic.size, pic.foreground, pic.background
-                if key not in cache:
-                    cache[key] = cls.encode(slot, pic, vae, process)
-                ref = cache[key]
-                if ref is not None:
-                    result.append(replace(ref, slot=slot, weight=pic.weight,
-                                          strength=pic.strength, fidelity=pic.fidelity))
+            pictures = (group, *group.additional)
+            if group.adapter == 'moss_snapref':
+                streams = [('pre1', pictures, group.strength)]
+            else:
+                chars = [p for p in pictures if p.role != 'style']
+                styles = [p for p in pictures if p.role != 'char']
+                share = group.style_share if chars and styles else float(bool(styles))
+                branch = 'multi' if group.multi_character and len(chars) > 1 else 'char'
+                streams = [(branch, chars, group.strength * (1 - share)),
+                           ('style', styles, group.strength * share)]
+            for branch, pics, strength in streams:
+                if not strength:
+                    continue
+                if branch != 'pre1':
+                    strength *= max(p.weight for p in pics)
+                for pic in pics:
+                    # Background removal only selects keys after encoding. Both
+                    # v4 branches use the identical RGB latent, even with masks.
+                    style_only = branch == 'style' and (share == 1 or pic.role == 'style')
+                    key = pic.source, pic.size, pic.background, style_only
+                    if key not in cache:
+                        cache[key] = cls.encode(slot, pic, vae, process,
+                            style_only=style_only)
+                    ref = cache[key]
+                    if ref is not None:
+                        result.append(replace(ref, slot=slot, weight=pic.weight, branch=branch,
+                            adapter=pic.adapter, keep=None if branch == 'style' else ref.keep,
+                            strength=strength, fidelity=pic.fidelity))
         return result
 
     @classmethod
-    def encode(cls, slot, ref, vae, process):
+    def encode(cls, slot, ref, vae, process, *, style_only=False):
         if ref.background != 'legacy':
             from . import snapref_imaging as im
             rgb, geom = im.fit_ref(ref.image())
             grid = im.grid(*rgb.size)
-            keep = cls.foreground(rgb, ref, geom)
+            keep = None if style_only else cls.foreground(rgb, ref, geom)
         else:
             w, h = ref.size
             scale = min(1., (524288 / (w * h)) ** .5)
@@ -165,15 +187,24 @@ class MossSnapRefRuntime:
         self.fused_query = len(masks) == 1
         self.token_lora = token_lora
         self.audit = audit['moss_snapref'] = {
-            'adapter': 'SnapRef Moss PRE1', 'slots': list(dict.fromkeys(ref.slot + 1 for ref in refs)),
+            'adapter': refs[0].adapter, 'branches': list(dict.fromkeys(r.branch for r in refs)),
+            'slots': list(dict.fromkeys(ref.slot + 1 for ref in refs)),
             'reference_encodes': 0, 'blocks': 0, 'tokens_per_reference': [],
         }
         self.device_weights = self.banks = self.shift = None
         self.groups_by_grid = {}
         self.draw_scales = {}
         if not (len(dm.layers) == 42 and dm.layers[0].num_heads == 24 and dm.latent_channels == 128):
-            raise ValueError('SnapRef Moss PRE1 requires the 42-block MOSS-Image architecture.')
-        self.weights, _ = _adapter_data(path, self.audit)
+            raise ValueError('SnapRef Moss requires the 42-block MOSS-Image architecture.')
+        self.weights, metadata = _adapter_data(path, self.audit)
+        self.rank = None
+        if refs[0].branch != 'pre1':
+            import json
+            meta = json.loads(metadata['snapref'])
+            self.rank = int(meta['character_rank'])
+            if (meta['arm'] != 'v4_style' or not 0 < self.rank < meta['rank']
+                    or any(m['alpha'] != m['rank'] or m.get('ref_rope_step', 0) for m in (meta, meta['multi']))):
+                raise ValueError('Unsupported SnapRef Moss v4 adapter.')
 
     def install(self, work):
         from comfy.patcher_extension import WrappersMP
@@ -213,10 +244,28 @@ class MossSnapRefRuntime:
             self.groups_by_grid.clear()
             self.draw_scales.clear()
 
-    @staticmethod
-    def factors(weights, stream, index, targets, device, dtype):
-        return {name: tuple(weights[f'{stream}.layers.{index}.{name}.{side}'].to(device, dtype, non_blocking=True)
-                            for side in 'AB') for name in targets}
+    def factors(self, branch, stream, index, targets, device, dtype):
+        from .anima_snapref import _matrix
+        prefix = 'multi.' if branch == 'multi' else ''
+        def factor(name, side):
+            t = _matrix(self.weights, f'{prefix}{stream}.layers.{index}.{name}.{side}')
+            if branch == 'char':
+                t = t[:self.rank] if side == 'A' else t[:, :self.rank]
+            # Convert v4 matrices before transfer to avoid transient FP32 CUDA allocations.
+            if branch != "pre1" and t.dtype == torch.float32 and dtype == torch.bfloat16:
+                t = t.to(dtype)
+            return t.to(device, dtype, non_blocking=True)
+        return {name: (factor(name, 'A'), factor(name, 'B')) for name in targets}
+
+    def branch_factors(self, branches, stream, index, targets, device, dtype):
+        # The first rank columns of v4 style encode its character adapter.
+        # Share transfers and FP8 restoration while retaining compact GEMM inputs.
+        factors = {b: self.factors(b, stream, index, targets, device, dtype)
+                   for b in branches if b != 'char' or 'style' not in branches}
+        if 'char' in branches and 'style' in branches:
+            factors['char'] = {name: (a[:self.rank], b[:, :self.rank].contiguous())
+                               for name, (a, b) in factors['style'].items()}
+        return factors
 
     def prepare(self, x, options):
         import comfy.model_management
@@ -225,26 +274,33 @@ class MossSnapRefRuntime:
 
         device, dtype = x.device, x.dtype
         dm = self.dm
-        draw = [self.factors(self.weights, 'draw', i, DRAW_TARGETS, device, dtype)
-                for i in range(len(dm.layers))]
-        lam = self.weights['lam'].to(device, torch.float32)
-        role = self.weights['role'].to(device, dtype)
-        vec = dm.time_embedding(timestep_embedding(x.new_zeros(1, dtype=torch.float32), 256).to(dtype)) + role
-        mod = dm.shared_block_modulation(vec).unflatten(-1, (6, -1)).unsqueeze(2).unbind(1)
+        draws, mods = {}, {}
+        base = dm.time_embedding(timestep_embedding(x.new_zeros(1, dtype=torch.float32), 256).to(dtype))
+        branches = dict.fromkeys(r.branch for r in self.refs)
+        by_layer = [self.branch_factors(branches, 'draw', i, DRAW_TARGETS, device, dtype)
+                    for i in range(len(dm.layers))]
+        for branch in branches:
+            prefix = 'multi.' if branch == 'multi' else ''
+            draw = [row[branch] for row in by_layer]
+            lam = self.weights['character.lam' if branch == 'char' else prefix + 'lam']
+            draws[branch] = draw, lam.to(device, torch.float32)
+            if prefix not in mods:
+                vec = base + self.weights[prefix + 'role'].to(device, dtype)
+                mods[prefix] = dm.shared_block_modulation(vec).unflatten(-1, (6, -1)).unsqueeze(2).unbind(1)
         encode_options = {key: value for key, value in options.items()
                           if key not in ('optimized_attention_override', 'cond_or_uncond', 'uuids',
                                          'patches_replace', 'block_index', 'rope_options')}
         banks, jobs, copies = [], {}, []
         grouped = {}
-        for ref in self.refs:
-            grouped.setdefault(ref.slot, []).append(ref)
+        for ref in sorted(self.refs, key=lambda r: r.branch == 'style'):
+            grouped.setdefault((ref.slot, ref.branch), []).append(ref)
         for refs in grouped.values():
             sizes = [len(r.keep) if r.keep is not None else math.prod(r.latent.shape[-2:]) for r in refs]
             bank = x.new_empty((len(dm.layers), 1, 2, sum(sizes), vec.shape[-1]))
             offset = 0
             for ref, count in zip(refs, sizes):
                 dest = bank[:, :, :, offset:offset+count]
-                key = id(ref.latent), id(ref.keep)
+                key = ref.branch, id(ref.latent), id(ref.keep)
                 if key in jobs:
                     copies.append((dest, jobs[key][1]))
                 else:
@@ -252,13 +308,13 @@ class MossSnapRefRuntime:
                 offset += count
             bias = self.key_bias(refs, sizes, device, dtype)
             banks.append((refs[0], bank, bias))
-        self.encode_banks(jobs.values(), x, mod, encode_options)
+        self.encode_banks(jobs.values(), x, mods, encode_options)
         for dest, source in copies:
             dest.copy_(source)
         self.audit['reference_encodes'] += len(jobs)
         self.audit['tokens_per_reference'] = [len(r.keep) if r.keep is not None else math.prod(r.latent.shape[-2:]) for r in self.refs]
         self.draw_scales.clear()
-        self.device_weights = (device, dtype, draw, lam)
+        self.device_weights = (device, dtype, draws)
         self.banks = [(ref, bank, self.key_slices(bank), bias) for ref, bank, bias in banks]
         self.shift = None
 
@@ -269,12 +325,12 @@ class MossSnapRefRuntime:
         return torch.cat([torch.full((n,), math.log(r.weight), dtype=torch.float32)
                           for r, n in zip(refs, sizes)]).to(device, dtype)[None, None, None, :]
 
-    def encode_banks(self, jobs, x, mod, encode_options):
+    def encode_banks(self, jobs, x, mods, encode_options):
         import comfy.model_management
         import comfy.model_prefetch
         dm, device, dtype = self.dm, x.device, x.dtype
         # Layer-major order reuses offloaded model blocks and adapter transfers.
-        states = []
+        states = {}
         for ref, bank in jobs:
             comfy.model_management.throw_exception_if_processing_interrupted()
             latent = ref.latent.to(device, dtype)
@@ -285,20 +341,23 @@ class MossSnapRefRuntime:
             pe = dm.rope(0, 0, 0, device, encode_options, [latent.shape[-2:]])
             tokens = dm.video_embedder(latent.flatten(2).transpose(1, 2))
             keep = ref.keep.to(device) if ref.keep is not None else None
-            states.append((tokens, pe, keep, bank))
+            states.setdefault(ref.branch, []).append((tokens, pe, keep, bank))
         queue = comfy.model_prefetch.make_prefetch_queue(list(dm.layers), device, encode_options)
         try:
             for i, block in enumerate(dm.layers):
                 comfy.model_prefetch.prefetch_queue_pop(queue, device, block, dtype)
-                weights = self.factors(self.weights, 'read', i, READ_TARGETS, device, dtype)
-                for j, (tokens, pe, keep, bank) in enumerate(states):
-                    comfy.model_management.throw_exception_if_processing_interrupted()
-                    dst = bank[i] if keep is None else tokens.new_empty((1, 2, *tokens.shape[1:]))
-                    tokens = self.encode_block(block, tokens, mod, pe, encode_options, weights, dst,
-                                               last=i == len(dm.layers) - 1)
-                    if keep is not None:
-                        torch.index_select(dst, 2, keep, out=bank[i])
-                    states[j] = tokens, pe, keep, bank
+                layer = self.branch_factors(states, 'read', i, READ_TARGETS, device, dtype)
+                for branch, batch in states.items():
+                    weights = layer[branch]
+                    mod = mods['multi.' if branch == 'multi' else '']
+                    for j, (tokens, pe, keep, bank) in enumerate(batch):
+                        comfy.model_management.throw_exception_if_processing_interrupted()
+                        dst = bank[i] if keep is None else tokens.new_empty((1, 2, *tokens.shape[1:]))
+                        tokens = self.encode_block(block, tokens, mod, pe, encode_options, weights, dst,
+                                                   last=i == len(dm.layers) - 1)
+                        if keep is not None:
+                            torch.index_select(dst, 2, keep, out=bank[i])
+                        batch[j] = tokens, pe, keep, bank
         finally:
             comfy.model_prefetch.prefetch_queue_pop(queue, device, None)
 
@@ -404,21 +463,24 @@ class MossSnapRefRuntime:
         x, mod, pe, options = (args[name] for name in ('img', 'mod', 'pe', 'transformer_options'))
         block = self.dm.layers[index]
         groups, counts = ownership
-        _, _, draw, lam = self.device_weights
-        weights = draw[index]
+        _, _, draws = self.device_weights
         y = moss.modulate(x, block.norm1, mod, 0, None)
         q, k, v = project_qkv(block, y)
-        read_q = q[:, :image_tokens] + delta(weights['q'], y[:, :image_tokens])
-        del y
-        read_q = self.query_rope(block, read_q, pe[:, :image_tokens]).transpose(1, 2)
+        queries = {}
+        for branch, (draw, _) in draws.items():
+            read_q = q[:, :image_tokens] + delta(draw[index]['q'], y[:, :image_tokens])
+            queries[branch] = self.query_rope(block, read_q, pe[:, :image_tokens]).transpose(1, 2)
+        del y, read_q
         out = moss.attention(q, k, v, block.q_norm, block.k_norm, pe, block.num_heads,
                              block.comfy_attention, options, mask=text_bias)
         del q, k, v
         # token_groups returns sorted, unique indices. A single full bank
         # owns every image token once, with no overlap to normalize.
-        full = len(self.banks) == 1 and len(groups[self.banks[0][0].slot]) == image_tokens
-        residual = None if full else torch.zeros_like(out[:, :image_tokens])
+        residuals = {}
         for ref, bank, _, bias in self.banks:
+            read_q = queries[ref.branch]
+            lam = draws[ref.branch][1]
+            full = len(groups) == 1 and len(groups[ref.slot]) == image_tokens
             group = groups[ref.slot]
             if not len(group) or (0 not in kinds and ref.fidelity == 1.):
                 continue
@@ -432,20 +494,26 @@ class MossSnapRefRuntime:
 
             # Reuse layer-independent scales and grid-dependent divisors
             # across blocks, even without Universal Boost.
-            key = (ref.slot, result.dtype, tuple(kinds), result.shape[0], group)
+            key = (ref.branch, ref.slot, result.dtype, tuple(kinds), result.shape[0], group)
             if key not in self.draw_scales:
                 self.draw_scales[key] = ((lam * ref.strength).to(result.dtype),
                                          cfg_scale() if 1 in kinds else None, None if full else counts[group, None])
             gains, scale, divisor = self.draw_scales[key]
             result = scale_read(result, gains[index], scale)
             if full:
-                residual = result
+                residuals[ref.branch] = result
             else:
-                residual.index_add_(1, group, result / divisor)
-        out[:, :image_tokens] += residual
+                if ref.branch not in residuals:
+                    residuals[ref.branch] = torch.zeros_like(out[:, :image_tokens])
+                residuals[ref.branch].index_add_(1, group, result / divisor)
+        del queries, read_q
+        # Match upstream rounding: add character, then style, then project once.
+        for residual in residuals.values():
+            out[:, :image_tokens] += residual
         projected = block.proj['o'](out)
-        projected[:, :image_tokens] += delta(weights['o'], residual)
-        del out, residual
+        for branch, residual in residuals.items():
+            projected[:, :image_tokens] += delta(draws[branch][0][index]['o'], residual)
+        del out, residuals
         self.audit['blocks'] += 1
         x = moss.residual(x, projected, mod, 2, None)
         y = block.proj['ffn_up_gate'](moss.modulate(x, block.norm2, mod, 3, None))
