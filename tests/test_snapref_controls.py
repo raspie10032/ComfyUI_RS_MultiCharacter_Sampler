@@ -54,6 +54,40 @@ class Controls(unittest.TestCase):
             self.assertEqual([r.branch for r in refs], [expected]*8)
             vae.encode.assert_called_once()
 
+    def test_v41_independent_gains(self):
+        options = self.mix.INPUT_TYPES()['optional']
+        self.assertEqual(list(options)[-3:], ['multi_character', 'character_strength', 'style_strength'])
+        self.assertEqual(options['style_share'][1]['default'], -1.)
+        for target in ('moss_v4', 'moss_v4_fp8'):
+            def gains(**kw):
+                pipe, = self.mix.apply(target=target, image_1=self.images[:1], strength=.8,
+                    moss_mode='Character & Style', background='keep', **kw)
+                vae = Mock()
+                vae.encode.return_value = torch.zeros(1, 128, 2, 3)
+                refs = moss.Reference.encode_groups([(0, pipe.slots[0].reference)], vae, lambda x:x)
+                vae.encode.assert_called_once()
+                return {r.branch:r.strength for r in refs}
+            self.assertEqual(gains(), {'char':.4, 'style':.4})
+            self.assertEqual(gains(style_share=-1), {'char':.8, 'style':.8})
+            self.assertEqual(gains(character_strength=1, style_strength=2), {'char':.8, 'style':1.6})
+            self.assertEqual(gains(character_strength=0), {'style':.8})
+            self.assertEqual(gains(style_strength=0), {'char':.8})
+            self.assertEqual(gains(style_share=.35), gains(character_strength=.65, style_strength=.35))
+            self.assertEqual(gains(style_share=.25, style_strength=2), gains(style_share=.25))
+            for value in (-.1, 2.1, float('nan'), float('inf')):
+                with self.assertRaises(ValueError):
+                    gains(character_strength=value)
+
+    def test_v41_disabled_roles_and_single_role_mix(self):
+        pipe, = self.mix.apply()
+        for role, c, s in [('cs',0,0), ('char',0,1), ('style',1,0)]:
+            out, = self.mix.apply(target='moss_v4', building_pipe=pipe, moss_mode='Mix',
+                role_1=role, image_1=self.images, character_strength=c, style_strength=s)
+            self.assertIs(out, pipe)
+        self.assertEqual(controls.moss_gains('Mix', {'char'}, -.5, .8, 2), (.8, 0))
+        self.assertEqual(controls.moss_gains('Mix', {'char'}, .6, .8, 2), (1, 0))
+        self.assertEqual(controls.moss_gains('Style', {'style'}, -1, 0, 0), (0, 1))
+
     def test_v4_auto_follows_style_file(self):
         pipe, = self.mix.apply(target='moss_v4', image_1=self.images[:1], moss_mode='Auto')
         self.assertEqual(pipe.slots[0].reference.role, 'style')

@@ -56,6 +56,7 @@ class MossSnapRefImageReference(ImageReference):
     role: str = 'char'
     style_share: float = .5
     multi_character: bool = False
+    branch_gains: tuple[float, float] | None = None
 
     @property
     def source(self):

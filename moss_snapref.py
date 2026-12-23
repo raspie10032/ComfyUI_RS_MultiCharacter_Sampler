@@ -102,19 +102,23 @@ class Reference:
             else:
                 chars = [p for p in pictures if p.role != 'style']
                 styles = [p for p in pictures if p.role != 'char']
-                share = group.style_share if chars and styles else float(bool(styles))
+                if group.branch_gains is None:
+                    share = group.style_share if chars and styles else float(bool(styles))
+                    char_gain, style_gain = 1 - share, share
+                else:
+                    char_gain, style_gain = group.branch_gains
                 branch = 'multi' if group.multi_character and len(chars) > 1 else 'char'
-                streams = [(branch, chars, group.strength * (1 - share)),
-                           ('style', styles, group.strength * share)]
+                streams = [(branch, chars, group.strength * char_gain),
+                           ('style', styles, group.strength * style_gain)]
             for branch, pics, strength in streams:
-                if not strength:
+                if not pics or not strength:
                     continue
                 if branch != 'pre1':
                     strength *= max(p.weight for p in pics)
                 for pic in pics:
                     # Background removal only selects keys after encoding. Both
                     # v4 branches use the identical RGB latent, even with masks.
-                    style_only = branch == 'style' and (share == 1 or pic.role == 'style')
+                    style_only = branch == 'style' and (not char_gain or pic.role == 'style')
                     key = pic.source, pic.size, pic.background, style_only
                     if key not in cache:
                         cache[key] = cls.encode(slot, pic, vae, process,

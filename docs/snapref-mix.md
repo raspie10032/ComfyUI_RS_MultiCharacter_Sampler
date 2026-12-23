@@ -17,6 +17,7 @@
 혼합 결과에는 A의 안경과 노란 우비, B의 붉은 머리와 베레모가 보입니다. 같은 가중치라도 두 이미지의 특징이 절반씩 나뉘지는 않습니다. A만 쓴 결과에서는 눈 색도 원본과 다릅니다.
 
 ## MOSS-Image · SnapRef Moss v4
+[독립 강도 설정과 이전 워크플로 변환 / Strength settings and migration](release-1.5.3.md)
 
 MOSS-Image Base와 Flux2 VAE를 연결합니다. **RS SnapRef Mix**에서 `target=moss_v4`(FP32) 또는 `moss_v4_fp8`을 선택합니다. 기존 `moss`는 PRE1입니다. 처음 사용하면 선택한 [가중치](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-v4)를 받아 SHA-256을 검사합니다. 직접 설치할 때는 원본 파일명으로 `models/snapref_moss/`에 넣으세요.
 
@@ -33,11 +34,13 @@ Blackwell SM120에서 MOSS Base BF16을 쓸 때는 모델 로더와 샘플러 �
 |---|---|---|
 | 같은 인물의 얼굴과 전신 참고 | Character | 두 그림을 연결하고 `multi_character=false` |
 | 화풍만 참고 | Style 또는 Auto | 화풍 예시를 연결합니다. 배경 분리는 생략합니다. |
-| 한 그림에서 인물과 화풍 모두 참고 | Character & Style | `style_share=0.5`에서 시작합니다. 0은 인물만, 1은 화풍만 적용합니다. |
+| 한 그림에서 인물과 화풍 모두 참고 | Character & Style | `character_strength=1`, `style_strength=1`에서 시작합니다. 각각 0~2로 조절하고 0이면 해당 역할을 끕니다. |
 | A의 인물에 B의 화풍 적용 | Mix | `image_1=A`, `role_1=char`, `image_2=B`, `role_2=style`. 한 그림을 양쪽에 쓰려면 `cs`를 고릅니다. |
 | 서로 다른 인물 2~4명을 한 그룹에 배치 | Character 또는 Mix | 인물마다 한 장씩 연결하고 `multi_character=true`. 프롬프트에 인물별 위치와 의상을 적습니다. |
 
 한 그룹에 배치를 포함해 최대 8장을 연결합니다. `weight_i=0`이면 해당 입력을 건너뜁니다. 인물과 화풍의 각 그룹에서 가장 큰 가중치가 그 그룹의 전체 강도에도 곱해집니다. 인물별 영역을 직접 지정하려면 Mix를 직렬로 연결하고 `character_id`를 다르게 설정합니다. 화풍도 해당 슬롯 영역을 따릅니다. 모든 슬롯에 같은 버전과 정밀도를 선택하세요. 단일 인물은 Reference 노드에서 `moss_method=snapref_moss_v4` 또는 `snapref_moss_v4_fp8`로도 연결할 수 있습니다. 원본 SnapRef 노드를 MODEL 경로에 중복 연결하지 마세요.
+
+[v1.5.3 강도 설정표와 이전 워크플로 변환 안내](release-1.5.3.md) · 기존 비율 0.35를 유지하려면 인물 0.65, 화풍 0.35를 사용하세요. 두 역할을 모두 쓰는 경우에 해당합니다.
 
 ## 연결 순서
 
@@ -98,7 +101,7 @@ Insert **RS SnapRef Mix** between **RS Character Prompt** and **RS Finalize Char
 | Recreate the comparison | Anima v3, both roles `char`, separate layout, seed 123, 640×640, Euler, SGM Uniform, 16 steps, CFG 4. Use the prompts above. |
 | Adjust the blend | Keep A at 1 and sweep B from 0 to 1. The mix here keeps A’s glasses and coat and B’s braid and beret. Equal weights do not guarantee equal visual influence. |
 | Share style | Use `cs` for character and style or `style` for canvas-wide style. Stitch joins same-role images and discards individual weights. |
-| MOSS v4 | Select `moss_v4` or `moss_v4_fp8` for up to eight images. Select Mix and set roles to char, style or cs (both). Use style_share for the style fraction, multi_character for separate people in one group. Match adapter precision across slots. |
+| MOSS v4 | Select `moss_v4` or `moss_v4_fp8` for up to eight images. Select Mix and set roles to char, style or cs (both). Use character_strength and style_strength independently (0–2), multi_character for separate people in one group. Match adapter precision across slots. |
 | MOSS PRE1 | Select `moss`, use inputs 1–4 and optionally connect masks. Choose `keep` to skip segmentation. Auto may download a model and falls back to keeping the background. |
 | Tune Anima | Connect **RS SnapRef Guidance** to either sampler. Independent guidance overrides fidelity and can add a model pass. Lower `ref_end` to stop that pass earlier. |
 
