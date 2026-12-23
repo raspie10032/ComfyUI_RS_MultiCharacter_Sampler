@@ -64,3 +64,21 @@ class LossyBoostTests(unittest.TestCase):
             self.assertIs(runtime.reserve_banks(lambda m: m, model), model)
             mm.free_memory.assert_called_with(size + 2048, model.load_device)
             alloc.assert_called_once_with(size, dtype=torch.uint8, device=model.load_device)
+
+
+class DenseProjectionTests(unittest.TestCase):
+    def test_restore_matches_eager_bytes(self):
+        if not torch.cuda.is_available() or torch.cuda.get_device_capability() != (12, 0):
+            self.skipTest("Requires Blackwell SM120")
+        dense = importlib.import_module(root.name + ".moss_mxfp8.dense")
+        generator = torch.Generator(device="cuda").manual_seed(123)
+        for width in (3072, 9216):
+            gains = 1.0 + torch.arange(width, device="cuda") % 16 / 16
+            base = torch.randn(256, width, device="cuda", generator=generator)
+            base[0, :4] = torch.tensor([-0., 0., 1.00390625, -1.00390625], device="cuda")
+            for rows in (1, 127, 128, 129, 256):
+                with self.subTest(rows=rows, width=width):
+                    expected = (base[:rows] * gains).bfloat16()
+                    actual = dense.restore(base, gains, rows)
+                    self.assertEqual(actual.dtype, expected.dtype)
+                    self.assertTrue(torch.equal(actual.view(torch.uint8), expected.view(torch.uint8)))

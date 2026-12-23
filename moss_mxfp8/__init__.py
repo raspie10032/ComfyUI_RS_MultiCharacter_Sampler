@@ -71,9 +71,10 @@ class Projections:
         return encode(x.reshape(-1, 3072).contiguous(), self.bad)
 
     def _dot(self, packed, name, x):
+        from .dense import restore
         from .gb206_accel import _product
         w, g = self.weights[name]
-        return (_product(packed, w)[:x.numel() // 3072] * g).bfloat16().view(*x.shape[:2], -1)
+        return restore(_product(packed, w), g, x.numel() // 3072).view(*x.shape[:2], -1)
 
     def project(self, x, name):
         return self._dot(self._pack(x), name, x)

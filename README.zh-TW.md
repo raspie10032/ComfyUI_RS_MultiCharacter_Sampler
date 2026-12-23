@@ -4,7 +4,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [詳細文件](docs/README.md) · [更新記錄](CHANGELOG.md) · [釋出版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
-**[1.5.1](docs/release-1.5.1.md)** SnapRef MOSS v4 + Blackwell MXFP8 · [SnapRef 圖文指南](docs/snapref-mix.md)
+**[1.5.2](docs/release-1.5.2.md)** SnapRef MOSS v4 + Blackwell MXFP8 · [SnapRef 圖文指南](docs/snapref-mix.md)
 
 **[1.3.0](docs/release-1.3.0.md)** 使用 SLERP 或線性插值混合第二個種子的初始雜訊。預設強度為 0。
 
