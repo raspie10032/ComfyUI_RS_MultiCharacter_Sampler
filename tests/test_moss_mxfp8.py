@@ -47,3 +47,20 @@ class LossyBoostTests(unittest.TestCase):
                 self.assertIs(mx.Reserve(mode)(lambda m: m, model), model)
                 mm.free_memory.assert_called_with(expected + 2048, model.load_device)
                 alloc.assert_called_with(expected, dtype=torch.uint8, device=model.load_device)
+
+    def test_snapref_reserves_kept_tokens_and_rope_slices(self):
+        snap = importlib.import_module(root.name + ".moss_snapref")
+        runtime = object.__new__(snap.MossSnapRefRuntime)
+        runtime.dm = SimpleNamespace(layers=[None] * 42)
+        runtime.refs = [SimpleNamespace(keep=None, latent=torch.empty(1, 128, 2, 3)),
+                        SimpleNamespace(keep=[0, 2])]
+        size = 42 * (6 + 2) * (3072 * 2 + 768) * 2
+        self.assertEqual(runtime.bank_bytes(), size)
+        mm = Mock()
+        mm.minimum_inference_memory.return_value = 2048
+        model = SimpleNamespace(load_device=torch.device("cuda"))
+        modules = {"comfy": SimpleNamespace(model_management=mm), "comfy.model_management": mm}
+        with patch.dict(sys.modules, modules), patch.object(torch, "empty") as alloc:
+            self.assertIs(runtime.reserve_banks(lambda m: m, model), model)
+            mm.free_memory.assert_called_with(size + 2048, model.load_device)
+            alloc.assert_called_once_with(size, dtype=torch.uint8, device=model.load_device)

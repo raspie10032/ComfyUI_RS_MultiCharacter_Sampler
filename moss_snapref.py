@@ -13,6 +13,7 @@ from contextlib import nullcontext
 import torch.nn.functional as F
 
 from .routing import token_groups
+from .moss_mxfp8 import active_projections
 
 RUN = 'rs_moss_snapref_run'
 READ_TARGETS = ('q', 'k', 'v', 'o', 'ffn_up_gate', 'ffn_down')
@@ -206,6 +207,24 @@ class MossSnapRefRuntime:
                     or any(m['alpha'] != m['rank'] or m.get('ref_rope_step', 0) for m in (meta, meta['multi']))):
                 raise ValueError('Unsupported SnapRef Moss v4 adapter.')
 
+    def bank_bytes(self):
+        # BF16 keys and values plus two saved 1/8-width RoPE key slices.
+        tokens = sum(len(r.keep) if r.keep is not None else math.prod(r.latent.shape[-2:]) for r in self.refs)
+        return len(self.dm.layers) * tokens * 3072 * 2 * (2 * 8 + 2) // 8
+
+    def reserve_banks(self, executor, model, *args, **kwargs):
+        import comfy.model_management as mm
+        device = model.load_device
+        if device.type != "cuda":
+            return executor(model, *args, **kwargs)
+        size = self.bank_bytes()
+        mm.free_memory(size + mm.minimum_inference_memory(), device)
+        reserve = torch.empty(size, dtype=torch.uint8, device=device)
+        try:
+            return executor(model, *args, **kwargs)
+        finally:
+            del reserve
+
     def install(self, work):
         from comfy.patcher_extension import WrappersMP
 
@@ -216,6 +235,7 @@ class MossSnapRefRuntime:
         for i in range(len(self.dm.layers)):
             patch = partial(self.draw_block, i, original.get(('single_block', i)))
             work.set_model_patch_replace(patch, 'dit', 'single_block', i)
+        work.add_wrapper_with_key(WrappersMP.PREPARE_SAMPLING, 'rs_moss_snapref', self.reserve_banks)
         work.add_wrapper_with_key(WrappersMP.DIFFUSION_MODEL, 'rs_moss_snapref', self.forward)
         work.add_wrapper_with_key(WrappersMP.OUTER_SAMPLE, 'rs_moss_snapref_cleanup', self.sample)
 
@@ -465,7 +485,10 @@ class MossSnapRefRuntime:
         groups, counts = ownership
         _, _, draws = self.device_weights
         y = moss.modulate(x, block.norm1, mod, 0, None)
-        q, k, v = project_qkv(block, y)
+        # Reference encoding has adapter deltas inside the FFN. Keep it in BF16.
+        mx = active_projections(block)
+        full_mx = mx is not None and mx.full
+        q, k, v = mx.project(y, "qkv").chunk(3, -1) if full_mx else project_qkv(block, y)
         queries = {}
         for branch, (draw, _) in draws.items():
             read_q = q[:, :image_tokens] + delta(draw[index]['q'], y[:, :image_tokens])
@@ -510,11 +533,14 @@ class MossSnapRefRuntime:
         # Match upstream rounding: add character, then style, then project once.
         for residual in residuals.values():
             out[:, :image_tokens] += residual
-        projected = block.proj['o'](out)
+        projected = mx.project(out, "o") if full_mx else block.proj['o'](out)
         for branch, residual in residuals.items():
             projected[:, :image_tokens] += delta(draws[branch][0][index]['o'], residual)
         del out, residuals
         self.audit['blocks'] += 1
         x = moss.residual(x, projected, mod, 2, None)
-        y = block.proj['ffn_up_gate'](moss.modulate(x, block.norm2, mod, 3, None))
+        y = moss.modulate(x, block.norm2, mod, 3, None)
+        if mx is not None:
+            return moss.residual(x, mx.ffn(y), mod, 5, None)
+        y = block.proj['ffn_up_gate'](y)
         return moss.residual(x, comfy.ops.linear_input_act(block.proj['ffn_down'], y, 'situ'), mod, 5, None)

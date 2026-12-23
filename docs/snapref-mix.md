@@ -20,6 +20,15 @@
 
 MOSS-Image Base와 Flux2 VAE를 연결합니다. **RS SnapRef Mix**에서 `target=moss_v4`(FP32) 또는 `moss_v4_fp8`을 선택합니다. 기존 `moss`는 PRE1입니다. 처음 사용하면 선택한 [가중치](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-v4)를 받아 SHA-256을 검사합니다. 직접 설치할 때는 원본 파일명으로 `models/snapref_moss/`에 넣으세요.
 
+Blackwell SM120에서 MOSS Base BF16을 쓸 때는 모델 로더와 샘플러 사이에 **RS Model Boost**를 연결합니다. 참조 이미지는 두 손실 모드에서도 BF16으로 인코딩합니다. 손실 모드는 같은 시드에서도 결과가 달라지며, 모델을 CPU로 자주 옮기는 환경에서는 더 느려질 수 있습니다.
+
+| `blackwell_lossy` | SnapRef 생성 단계에서 MXFP8을 쓰는 부분 |
+|---|---|
+| `off` (기본) | 없음 |
+| `MXFP8 FFN` | FFN의 입력·출력 투영 |
+| `MXFP8 Full` | FFN과 어텐션의 Q·K·V 및 출력 투영 |
+
+
 | 원하는 결과 | moss_mode | 입력과 설정 |
 |---|---|---|
 | 같은 인물의 얼굴과 전신 참고 | Character | 두 그림을 연결하고 `multi_character=false` |

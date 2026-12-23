@@ -53,41 +53,57 @@ class Reserve:
             del reserve
 
 
-def _forward(block, original, token, weights, table, bad):
+def active_projections(block):
+    """Only the exact block in the current sampler may consume its packed weights."""
+    active = _active.get()
+    return active.get(block) if active is not None else None
+
+
+class Projections:
+    def __init__(self, weights, table, bad):
+        self.weights, self.table, self.bad = weights, table, bad
+        self.full = "qkv" in weights
+
+    def _pack(self, x):
+        from .gb206_kernels import encode
+        if x.ndim != 3 or x.shape[-1] != 3072 or x.dtype != torch.bfloat16 or x.device != self.bad.device:
+            raise ValueError("MXFP8 requires MOSS BF16 activations on the sampling device")
+        return encode(x.reshape(-1, 3072).contiguous(), self.bad)
+
+    def _dot(self, packed, name, x):
+        from .gb206_accel import _product
+        w, g = self.weights[name]
+        return (_product(packed, w)[:x.numel() // 3072] * g).bfloat16().view(*x.shape[:2], -1)
+
+    def project(self, x, name):
+        return self._dot(self._pack(x), name, x)
+
+    def ffn(self, x):
+        from . import fused_up8
+        w, g = self.weights["ffn_up_gate"]
+        p = fused_up8.run(self._pack(x), w, x.reshape(-1, 3072), None, self.table, 1., g, bad=self.bad)[2]
+        return self._dot(p, "ffn_down", x)
+
+
+def _forward(block, original, mx):
     from comfy.ldm.moss_image import model as core
-    from . import fused_up8
-    from .gb206_accel import _product
-    from .gb206_kernels import encode
 
     @wraps(original)
     def forward(x, mod, pe, transformer_options=None, ref=None, ref_kv=None, kv_out=None, mask=None):
         if transformer_options is None:
             transformer_options = {}
-        if _active.get() is not token:
+        if active_projections(block) is not mx:
             return original(x, mod, pe, transformer_options, ref, ref_kv, kv_out, mask)
-        if x.ndim != 3 or x.shape[-1] != 3072 or x.dtype != torch.bfloat16 or x.device != bad.device:
-            raise ValueError("MXFP8 requires MOSS BF16 activations on the sampling device")
-        n = x.numel() // 3072
-
-        def pack(t):
-            return encode(t.reshape(n, -1).contiguous(), bad)
-
-        def dot(p, name):
-            w, g = weights[name]
-            return (_product(p, w)[:n] * g).bfloat16().view(*x.shape[:2], -1)
-
         y = core.modulate(x, block.norm1, mod, 0, ref)
-        qkv = dot(pack(y), "qkv") if "qkv" in weights else block.proj["qkv"](y)
+        qkv = mx.project(y, "qkv") if mx.full else block.proj["qkv"](y)
         q, k, v = qkv.chunk(3, -1)
         out = core.attention(q, k, v, block.q_norm, block.k_norm, pe, block.num_heads,
                              block.comfy_attention, transformer_options, ref_kv, kv_out, mask)
         del qkv, q, k, v, y
-        out = dot(pack(out), "o") if "o" in weights else block.proj["o"](out)
+        out = mx.project(out, "o") if mx.full else block.proj["o"](out)
         x = core.residual(x, out, mod, 2, ref)
-        y = core.modulate(x, block.norm2, mod, 3, ref).reshape(n, 3072)
-        w, g = weights["ffn_up_gate"]
-        p = fused_up8.run(pack(y), w, y, None, table, 1., g, bad=bad)[2]
-        return core.residual(x, dot(p, "ffn_down"), mod, 5, ref)
+        y = core.modulate(x, block.norm2, mod, 3, ref)
+        return core.residual(x, mx.ffn(y), mod, 5, ref)
     return forward
 
 
@@ -112,9 +128,9 @@ class Scope:
         device = guider.model_patcher.load_device
         keys = tuple(_shapes) if self.mode == MODES[2] else tuple(_shapes)[:2]
         installed = []
-        token = object()
+        active = {}
         with torch.cuda.device(device):
-            saved = _active.set(token)
+            saved = _active.set(active)
             try:
                 bad = torch.zeros(1, device=device, dtype=torch.int32)
                 gate, hidden, _ = _tables(bad.device)
@@ -130,7 +146,8 @@ class Scope:
                                     or getattr(layer, "weight_lowvram_function", None)):
                                 raise RuntimeError(f"Unsupported MXFP8 projection {key}. Disable dynamic patches or select off.")
                             weights[key] = calibrated_weight(layer.weight.to(device).contiguous(), bad)
-                        fn = _forward(block, block.forward, token, weights, table, bad)
+                        active[block] = Projections(weights, table, bad)
+                        fn = _forward(block, block.forward, active[block])
                         block.forward = fn
                         installed.append((block, fn))
                 if bad.item():
@@ -144,4 +161,5 @@ class Scope:
                 for block, fn in reversed(installed):
                     if vars(block).get("forward") is fn:
                         del block.forward
+                active.clear()
                 _active.reset(saved)

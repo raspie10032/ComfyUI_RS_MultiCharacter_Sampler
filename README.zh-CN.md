@@ -4,7 +4,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
 
-**[1.5.0](docs/release-1.5.0.md)** SnapRef MOSS v4 + Blackwell MXFP8 · [SnapRef 图文指南](docs/snapref-mix.md)
+**[1.5.1](docs/release-1.5.1.md)** SnapRef MOSS v4 + Blackwell MXFP8 · [SnapRef 图文指南](docs/snapref-mix.md)
 
 **[1.3.0](docs/release-1.3.0.md)** 使用 SLERP 或线性插值混合第二个种子的初始噪声。默认强度为 0。
 

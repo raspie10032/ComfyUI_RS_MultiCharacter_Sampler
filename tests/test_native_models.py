@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import unittest
 import tempfile
 from dataclasses import replace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import torch
 
@@ -109,6 +109,24 @@ class NativeModelTests(unittest.TestCase):
             result = runtime.draw(0, args, 4, [0, 1], (groups, counts), None)
         expected = torch.tensor([[2., 5., 8., 0., 0.], [0., 2., 4., 0., 0.]])
         torch.testing.assert_close(result, expected[:, :, None].expand_as(result))
+
+        # Packed projections must retain the same per-slot read and CFG logic.
+        mx = importlib.import_module(PKG + '.moss_mxfp8')
+        for full in (False, True):
+            packed = Mock(full=full)
+            packed.project.side_effect = lambda y, name: (torch.cat([y] * 3, -1) if name == 'qkv' else y)
+            packed.ffn.side_effect = torch.zeros_like
+            saved = mx._active.set({block: packed})
+            try:
+                with torch.no_grad():
+                    boosted = runtime.draw(0, args, 4, [0, 1], (groups, counts), None)
+                torch.testing.assert_close(boosted, result, rtol=0, atol=0)
+                self.assertEqual([c.args[1] for c in packed.project.call_args_list], ['qkv', 'o'] if full else [])
+                packed.ffn.assert_called_once()
+                self.assertIsNone(mx.active_projections(object()))
+            finally:
+                mx._active.reset(saved)
+            self.assertIsNone(mx.active_projections(block))
 
     def test_sd15_node_native_sampling_encoder_and_model_guards(self):
         self.unet_node("SD1.5")
