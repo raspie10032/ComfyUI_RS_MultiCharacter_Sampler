@@ -76,7 +76,7 @@ class DenseProjectionTests(unittest.TestCase):
             gains = 1.0 + torch.arange(width, device="cuda") % 16 / 16
             base = torch.randn(256, width, device="cuda", generator=generator)
             base[0, :4] = torch.tensor([-0., 0., 1.00390625, -1.00390625], device="cuda")
-            for rows in (1, 127, 128, 129, 256):
+            for rows in (0, 1, 127, 128, 129, 256):
                 with self.subTest(rows=rows, width=width):
                     expected = (base[:rows] * gains).bfloat16()
                     actual = dense.restore(base, gains, rows)
