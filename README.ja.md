@@ -2,7 +2,7 @@
 
 ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し、1つのサンプラーで生成します。座標・枠・マスク・3Dシーンで各キャラクターの配置を誘導できます。
 
-[English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
+[English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [RS を使うプロジェクト](#rs-を使うプロジェクト)
 
 **[1.5.3](docs/release-1.5.3.md)** SnapRef MOSS v4.1 · キャラクターと画風の強度を個別に調整 · [SnapRef 画像付きガイド](docs/snapref-mix.md)
 
@@ -206,6 +206,22 @@ BF16 Anima 2B では AdaLN を高速化し、画像トークン数が 1,536～16
 - 不具合は拡張・本体のバージョン、正確なチェックポイント・LoRAのバージョン、ワークフローJSONとエラー全文を添えて[報告](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/issues)してください。
 
 [ドキュメントと検証の索引](docs/README.md)では実生成、アダプター数値試験、CPU・CI互換性検査を区別しています。
+
+## RS を使うプロジェクト
+
+| プロジェクト | サンプラーの使い方 |
+| --- | --- |
+| [chang-nagato-meng/createpicture](https://github.com/chang-nagato-meng/createpicture) | 2 人を左右または上下に配置し、[それぞれにプロンプトと LoRA を指定します](https://github.com/chang-nagato-meng/createpicture/blob/c0789c4f8dc22d6c6ac5fe6eff068fb1a1440b3f/auto_gen.py#L585-L624)。 |
+| [BoltBlue121/dsh-moss-draw](https://github.com/BoltBlue121/dsh-moss-draw) | RS の位置指定ノードとサンプラーをつなぐ [MOSS-Image の 2 人用ワークフロー](https://github.com/BoltBlue121/dsh-moss-draw/blob/f761c6854de74f70c47c23911d1faf4489cc65fc/plugin/templates/characters.json#L200-L261) |
+| [loliRuriruri/gemmastudio](https://github.com/loliRuriruri/gemmastudio) | [Anima](https://github.com/loliRuriruri/gemmastudio/blob/476eeed56d5abcc94b41266abb8a0e734849fed5/asar_live/src/main.js#L2483-L2525) と [MOSS-Image](https://github.com/loliRuriruri/gemmastudio/blob/476eeed56d5abcc94b41266abb8a0e734849fed5/asar_live/src/moss-workflow.js#L153-L195) で 2〜6 人を左から順に配置します。 |
+| [KeLuoVs/lu-lora-picker](https://github.com/KeLuoVs/lu-lora-picker) | 段階的に解像度を上げるサンプラーで、[2 人のうち 1 人だけにキャラクター LoRA を適用します](https://github.com/KeLuoVs/lu-lora-picker/blob/903160c1977742edb53250ddfdb7c6f106d16ae3/lib/generate.js#L197-L226)。 |
+| [guaideyak/ST-BaiBai-Image](https://github.com/guaideyak/ST-BaiBai-Image) | [漫画の絵コンテから人物ごとの説明と領域を RS スロットに割り当てる処理](https://github.com/guaideyak/ST-BaiBai-Image/blob/c8242e425f3de5e9a664e063b3434f7b308aafc0/src/backends/rsLayout.ts#L137-L161) · [Anima ワークフロー](https://github.com/guaideyak/ST-BaiBai-Image/blob/c8242e425f3de5e9a664e063b3434f7b308aafc0/examples/rs-multicharacter-anima-api.json#L112-L131) |
+| [mhbzhy-lost/yugang](https://github.com/mhbzhy-lost/yugang) | [Anima 2.9B の 2 人用ワークフロー](https://github.com/mhbzhy-lost/yugang/blob/80700a2e246ba0983d9b0716d4dd9d76a03dd360/src/tools/draw/backends/anima2.9b/multi.json#L286-L295) · [RS サンプラーにマスク付き img2img を追加するパッチ](https://github.com/mhbzhy-lost/yugang/blob/80700a2e246ba0983d9b0716d4dd9d76a03dd360/experiments/anima-interaction-v1/patches/rs-img2img.patch#L167-L185) |
+
+**ビルドと 3D 素材**
+
+- [nasburi/mugi-comfyui-video](https://github.com/nasburi/mugi-comfyui-video) · [特定のコミットの RS を Docker イメージに組み込み](https://github.com/nasburi/mugi-comfyui-video/blob/542ae7b769ffebbecbc9343d59fcfc7076095491/Dockerfile.rs#L17-L23)、[CI でノードの登録を確認します](https://github.com/nasburi/mugi-comfyui-video/blob/542ae7b769ffebbecbc9343d59fcfc7076095491/.github/workflows/build-rs.yml#L34-L51)。
+- [joykst96/comfyui-kludge](https://github.com/joykst96/comfyui-kludge) · 3D ポーズ用の MHR 人体メッシュが見つからない場合は、[RS 同梱のメッシュも探します](https://github.com/joykst96/comfyui-kludge/blob/dba098377c20e664ff86b7f849fd9e00a9204d96/pose3d.py#L39-L42)。
 
 ## 開発とライセンス
 

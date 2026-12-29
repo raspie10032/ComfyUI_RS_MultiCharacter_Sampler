@@ -2,7 +2,7 @@
 
 Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, and a region, then send them to one sampler. Set regions with points, boxes, masks or a 3D scene.
 
-[한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
+[한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Projects using RS](#projects-using-rs)
 
 **[1.5.3](docs/release-1.5.3.md)** SnapRef MOSS v4.1 · Independent character and style strengths · [Illustrated SnapRef guide](docs/snapref-mix.md)
 
@@ -279,6 +279,22 @@ UI labels and contextual help follow ComfyUI's English, Korean, Japanese, Simpli
 - For errors, include the extension/core versions, exact checkpoint and LoRA versions, workflow JSON and full traceback in an [issue](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/issues).
 
 [Documentation and validation index](docs/README.md) separates generation trials, numerical adapter tests and CPU/CI compatibility checks.
+
+## Projects using RS
+
+| Project | How it uses the sampler |
+| --- | --- |
+| [chang-nagato-meng/createpicture](https://github.com/chang-nagato-meng/createpicture) | [Sets separate prompts and LoRAs for two characters](https://github.com/chang-nagato-meng/createpicture/blob/c0789c4f8dc22d6c6ac5fe6eff068fb1a1440b3f/auto_gen.py#L585-L624) arranged side by side or vertically. |
+| [BoltBlue121/dsh-moss-draw](https://github.com/BoltBlue121/dsh-moss-draw) | [MOSS-Image workflow for two characters](https://github.com/BoltBlue121/dsh-moss-draw/blob/f761c6854de74f70c47c23911d1faf4489cc65fc/plugin/templates/characters.json#L200-L261) with RS position and sampler nodes. |
+| [loliRuriruri/gemmastudio](https://github.com/loliRuriruri/gemmastudio) | Places 2–6 characters from left to right in [Anima](https://github.com/loliRuriruri/gemmastudio/blob/476eeed56d5abcc94b41266abb8a0e734849fed5/asar_live/src/main.js#L2483-L2525) and [MOSS-Image](https://github.com/loliRuriruri/gemmastudio/blob/476eeed56d5abcc94b41266abb8a0e734849fed5/asar_live/src/moss-workflow.js#L153-L195). |
+| [KeLuoVs/lu-lora-picker](https://github.com/KeLuoVs/lu-lora-picker) | [Applies a character LoRA to just one of two characters](https://github.com/KeLuoVs/lu-lora-picker/blob/903160c1977742edb53250ddfdb7c6f106d16ae3/lib/generate.js#L197-L226) with the progressive resolution sampler. |
+| [guaideyak/ST-BaiBai-Image](https://github.com/guaideyak/ST-BaiBai-Image) | [Maps comic storyboard captions and boxes to RS slots](https://github.com/guaideyak/ST-BaiBai-Image/blob/c8242e425f3de5e9a664e063b3434f7b308aafc0/src/backends/rsLayout.ts#L137-L161) · [Anima workflow](https://github.com/guaideyak/ST-BaiBai-Image/blob/c8242e425f3de5e9a664e063b3434f7b308aafc0/examples/rs-multicharacter-anima-api.json#L112-L131) |
+| [mhbzhy-lost/yugang](https://github.com/mhbzhy-lost/yugang) | [Two-character Anima 2.9B workflow](https://github.com/mhbzhy-lost/yugang/blob/80700a2e246ba0983d9b0716d4dd9d76a03dd360/src/tools/draw/backends/anima2.9b/multi.json#L286-L295) · [Patch extending the RS sampler for masked img2img](https://github.com/mhbzhy-lost/yugang/blob/80700a2e246ba0983d9b0716d4dd9d76a03dd360/experiments/anima-interaction-v1/patches/rs-img2img.patch#L167-L185) |
+
+**Builds and assets**
+
+- [nasburi/mugi-comfyui-video](https://github.com/nasburi/mugi-comfyui-video) · [Pins RS to a specific commit in its Docker image](https://github.com/nasburi/mugi-comfyui-video/blob/542ae7b769ffebbecbc9343d59fcfc7076095491/Dockerfile.rs#L17-L23) and [checks node registration in CI](https://github.com/nasburi/mugi-comfyui-video/blob/542ae7b769ffebbecbc9343d59fcfc7076095491/.github/workflows/build-rs.yml#L34-L51).
+- [joykst96/comfyui-kludge](https://github.com/joykst96/comfyui-kludge) · [Looks for the MHR body mesh bundled with RS](https://github.com/joykst96/comfyui-kludge/blob/dba098377c20e664ff86b7f849fd9e00a9204d96/pose3d.py#L39-L42) as a fallback for 3D posing.
 
 ## Development and license
 

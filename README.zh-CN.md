@@ -2,7 +2,7 @@
 
 在 ComfyUI 中为每个角色设置独立提示词、LoRA 和区域，再用一个采样器生成。可通过点、矩形、遮罩或 3D 场景引导角色的位置。
 
-[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases)
+[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [使用 RS 的项目](#使用-rs-的项目)
 
 **[1.5.3](docs/release-1.5.3.md)** SnapRef MOSS v4.1 · 独立调节角色与画风强度 · [SnapRef 图文指南](docs/snapref-mix.md)
 
@@ -208,6 +208,22 @@ Krea 2 和 MOSS 的区域支持为实验性。MOSS 使用 ComfyUI 普通 CFG，�
 - 报错时请在 [issue](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/issues) 中附上扩展/核心版本、准确的模型与 LoRA 版本、工作流 JSON 和完整 traceback。
 
 [文档与验证索引](docs/README.md) 分别记录实际生成、适配器数值及 CPU/CI 兼容性检查。
+
+## 使用 RS 的项目
+
+| 项目 | 采样器用法 |
+| --- | --- |
+| [chang-nagato-meng/createpicture](https://github.com/chang-nagato-meng/createpicture) | 将两名角色左右或上下排列，[分别设置提示词和 LoRA](https://github.com/chang-nagato-meng/createpicture/blob/c0789c4f8dc22d6c6ac5fe6eff068fb1a1440b3f/auto_gen.py#L585-L624)。 |
+| [BoltBlue121/dsh-moss-draw](https://github.com/BoltBlue121/dsh-moss-draw) | 连接 RS 位置节点与采样器的 [MOSS-Image 双人工作流](https://github.com/BoltBlue121/dsh-moss-draw/blob/f761c6854de74f70c47c23911d1faf4489cc65fc/plugin/templates/characters.json#L200-L261) |
+| [loliRuriruri/gemmastudio](https://github.com/loliRuriruri/gemmastudio) | 在 [Anima](https://github.com/loliRuriruri/gemmastudio/blob/476eeed56d5abcc94b41266abb8a0e734849fed5/asar_live/src/main.js#L2483-L2525) 和 [MOSS-Image](https://github.com/loliRuriruri/gemmastudio/blob/476eeed56d5abcc94b41266abb8a0e734849fed5/asar_live/src/moss-workflow.js#L153-L195) 中从左到右排列 2 至 6 名角色。 |
+| [KeLuoVs/lu-lora-picker](https://github.com/KeLuoVs/lu-lora-picker) | 使用渐进式分辨率采样器，[只为两名角色中的一人应用角色 LoRA](https://github.com/KeLuoVs/lu-lora-picker/blob/903160c1977742edb53250ddfdb7c6f106d16ae3/lib/generate.js#L197-L226)。 |
+| [guaideyak/ST-BaiBai-Image](https://github.com/guaideyak/ST-BaiBai-Image) | [将漫画分镜中每名角色的描述和边界框映射到 RS 槽位](https://github.com/guaideyak/ST-BaiBai-Image/blob/c8242e425f3de5e9a664e063b3434f7b308aafc0/src/backends/rsLayout.ts#L137-L161) · [Anima 工作流](https://github.com/guaideyak/ST-BaiBai-Image/blob/c8242e425f3de5e9a664e063b3434f7b308aafc0/examples/rs-multicharacter-anima-api.json#L112-L131) |
+| [mhbzhy-lost/yugang](https://github.com/mhbzhy-lost/yugang) | [Anima 2.9B 双人工作流](https://github.com/mhbzhy-lost/yugang/blob/80700a2e246ba0983d9b0716d4dd9d76a03dd360/src/tools/draw/backends/anima2.9b/multi.json#L286-L295) · [为 RS 采样器添加蒙版 img2img 功能的补丁](https://github.com/mhbzhy-lost/yugang/blob/80700a2e246ba0983d9b0716d4dd9d76a03dd360/experiments/anima-interaction-v1/patches/rs-img2img.patch#L167-L185) |
+
+**构建与 3D 资源**
+
+- [nasburi/mugi-comfyui-video](https://github.com/nasburi/mugi-comfyui-video) · [在 Docker 镜像中安装指定提交的 RS](https://github.com/nasburi/mugi-comfyui-video/blob/542ae7b769ffebbecbc9343d59fcfc7076095491/Dockerfile.rs#L17-L23)，并[在 CI 中检查节点注册情况](https://github.com/nasburi/mugi-comfyui-video/blob/542ae7b769ffebbecbc9343d59fcfc7076095491/.github/workflows/build-rs.yml#L34-L51)。
+- [joykst96/comfyui-kludge](https://github.com/joykst96/comfyui-kludge) · 找不到用于 3D 姿势的 MHR 人体网格时，也会[查找 RS 随附的网格](https://github.com/joykst96/comfyui-kludge/blob/dba098377c20e664ff86b7f849fd9e00a9204d96/pose3d.py#L39-L42)。
 
 ## 开发与许可证
 

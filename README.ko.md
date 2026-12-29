@@ -2,7 +2,7 @@
 
 ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하나로 생성합니다. 좌표·박스·마스크·3D 씬으로 각 캐릭터의 위치를 유도할 수 있습니다.
 
-[English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
+[English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [RS를 사용하는 프로젝트](#rs를-사용하는-프로젝트)
 
 **[1.5.3](docs/release-1.5.3.md)** SnapRef MOSS v4.1 · 인물·화풍 강도 독립 조절 · [SnapRef 이미지 비교와 사용법](docs/snapref-mix.md)
 
@@ -281,6 +281,22 @@ Anima만 사용하는 일반 KSampler에서는 기존 `RS Anima Boost` 노드로
 - 오류 제보에는 확장·코어 버전, 정확한 체크포인트·LoRA 버전, 워크플로 JSON과 전체 오류 로그를 [이슈](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/issues)에 첨부하세요.
 
 [문서·검증 색인](docs/README.md)에서 실제 생성 시험, 어댑터 수치 검증, CPU·CI 호환성 검사를 나누어 확인할 수 있습니다.
+
+## RS를 사용하는 프로젝트
+
+| 프로젝트 | 샘플러 활용 방식 |
+| --- | --- |
+| [chang-nagato-meng/createpicture](https://github.com/chang-nagato-meng/createpicture) | 두 인물을 좌우 또는 위아래로 배치하고 [프롬프트와 LoRA를 각각 지정합니다](https://github.com/chang-nagato-meng/createpicture/blob/c0789c4f8dc22d6c6ac5fe6eff068fb1a1440b3f/auto_gen.py#L585-L624). |
+| [BoltBlue121/dsh-moss-draw](https://github.com/BoltBlue121/dsh-moss-draw) | RS 위치 노드와 샘플러를 연결한 [MOSS-Image 2인 워크플로](https://github.com/BoltBlue121/dsh-moss-draw/blob/f761c6854de74f70c47c23911d1faf4489cc65fc/plugin/templates/characters.json#L200-L261) |
+| [loliRuriruri/gemmastudio](https://github.com/loliRuriruri/gemmastudio) | [Anima](https://github.com/loliRuriruri/gemmastudio/blob/476eeed56d5abcc94b41266abb8a0e734849fed5/asar_live/src/main.js#L2483-L2525)와 [MOSS-Image](https://github.com/loliRuriruri/gemmastudio/blob/476eeed56d5abcc94b41266abb8a0e734849fed5/asar_live/src/moss-workflow.js#L153-L195)에서 2~6명을 왼쪽부터 순서대로 배치합니다. |
+| [KeLuoVs/lu-lora-picker](https://github.com/KeLuoVs/lu-lora-picker) | 점진적 해상도 샘플러로 [두 인물 중 한 명에게만 캐릭터 LoRA를 적용합니다](https://github.com/KeLuoVs/lu-lora-picker/blob/903160c1977742edb53250ddfdb7c6f106d16ae3/lib/generate.js#L197-L226). |
+| [guaideyak/ST-BaiBai-Image](https://github.com/guaideyak/ST-BaiBai-Image) | [만화 콘티의 인물별 설명과 영역을 RS 슬롯으로 변환](https://github.com/guaideyak/ST-BaiBai-Image/blob/c8242e425f3de5e9a664e063b3434f7b308aafc0/src/backends/rsLayout.ts#L137-L161) · [Anima 워크플로](https://github.com/guaideyak/ST-BaiBai-Image/blob/c8242e425f3de5e9a664e063b3434f7b308aafc0/examples/rs-multicharacter-anima-api.json#L112-L131) |
+| [mhbzhy-lost/yugang](https://github.com/mhbzhy-lost/yugang) | [Anima 2.9B 2인 워크플로](https://github.com/mhbzhy-lost/yugang/blob/80700a2e246ba0983d9b0716d4dd9d76a03dd360/src/tools/draw/backends/anima2.9b/multi.json#L286-L295) · [RS 샘플러에 마스크 기반 img2img를 추가하는 패치](https://github.com/mhbzhy-lost/yugang/blob/80700a2e246ba0983d9b0716d4dd9d76a03dd360/experiments/anima-interaction-v1/patches/rs-img2img.patch#L167-L185) |
+
+**빌드와 3D 리소스**
+
+- [nasburi/mugi-comfyui-video](https://github.com/nasburi/mugi-comfyui-video) · [Docker 이미지에 특정 커밋의 RS를 설치](https://github.com/nasburi/mugi-comfyui-video/blob/542ae7b769ffebbecbc9343d59fcfc7076095491/Dockerfile.rs#L17-L23)하고 [CI에서 노드 등록을 확인합니다](https://github.com/nasburi/mugi-comfyui-video/blob/542ae7b769ffebbecbc9343d59fcfc7076095491/.github/workflows/build-rs.yml#L34-L51).
+- [joykst96/comfyui-kludge](https://github.com/joykst96/comfyui-kludge) · 3D 포즈용 MHR 인체 메시가 없으면 [RS에 포함된 메시도 찾습니다](https://github.com/joykst96/comfyui-kludge/blob/dba098377c20e664ff86b7f849fd9e00a9204d96/pose3d.py#L39-L42).
 
 ## 개발과 라이선스
 
