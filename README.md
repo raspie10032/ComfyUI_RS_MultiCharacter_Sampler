@@ -2,7 +2,7 @@
 
 Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, and a region, then send them to one sampler. Set regions with points, boxes, masks or a 3D scene.
 
-[한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Projects using RS](#projects-using-rs)
+[한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Thanks to everyone using my code](#thanks-to-everyone-using-my-code)
 
 **[1.5.3](docs/release-1.5.3.md)** SnapRef MOSS v4.1 · Independent character and style strengths · [Illustrated SnapRef guide](docs/snapref-mix.md)
 
@@ -280,7 +280,7 @@ UI labels and contextual help follow ComfyUI's English, Korean, Japanese, Simpli
 
 [Documentation and validation index](docs/README.md) separates generation trials, numerical adapter tests and CPU/CI compatibility checks.
 
-## Projects using RS
+## Thanks to everyone using my code
 
 | Project | How it uses the sampler |
 | --- | --- |

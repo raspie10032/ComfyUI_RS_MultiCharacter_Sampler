@@ -2,7 +2,7 @@
 
 ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し、1つのサンプラーで生成します。座標・枠・マスク・3Dシーンで各キャラクターの配置を誘導できます。
 
-[English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [RS を使うプロジェクト](#rs-を使うプロジェクト)
+[English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Thanks to everyone using my code](#thanks-to-everyone-using-my-code)
 
 **[1.5.3](docs/release-1.5.3.md)** SnapRef MOSS v4.1 · キャラクターと画風の強度を個別に調整 · [SnapRef 画像付きガイド](docs/snapref-mix.md)
 
@@ -207,7 +207,7 @@ BF16 Anima 2B では AdaLN を高速化し、画像トークン数が 1,536～16
 
 [ドキュメントと検証の索引](docs/README.md)では実生成、アダプター数値試験、CPU・CI互換性検査を区別しています。
 
-## RS を使うプロジェクト
+## Thanks to everyone using my code
 
 | プロジェクト | サンプラーの使い方 |
 | --- | --- |

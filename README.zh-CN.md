@@ -2,7 +2,7 @@
 
 在 ComfyUI 中为每个角色设置独立提示词、LoRA 和区域，再用一个采样器生成。可通过点、矩形、遮罩或 3D 场景引导角色的位置。
 
-[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [使用 RS 的项目](#使用-rs-的项目)
+[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [Thanks to everyone using my code](#thanks-to-everyone-using-my-code)
 
 **[1.5.3](docs/release-1.5.3.md)** SnapRef MOSS v4.1 · 独立调节角色与画风强度 · [SnapRef 图文指南](docs/snapref-mix.md)
 
@@ -209,7 +209,7 @@ Krea 2 和 MOSS 的区域支持为实验性。MOSS 使用 ComfyUI 普通 CFG，�
 
 [文档与验证索引](docs/README.md) 分别记录实际生成、适配器数值及 CPU/CI 兼容性检查。
 
-## 使用 RS 的项目
+## Thanks to everyone using my code
 
 | 项目 | 采样器用法 |
 | --- | --- |

@@ -2,7 +2,7 @@
 
 ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하나로 생성합니다. 좌표·박스·마스크·3D 씬으로 각 캐릭터의 위치를 유도할 수 있습니다.
 
-[English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [RS를 사용하는 프로젝트](#rs를-사용하는-프로젝트)
+[English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Thanks to everyone using my code](#thanks-to-everyone-using-my-code)
 
 **[1.5.3](docs/release-1.5.3.md)** SnapRef MOSS v4.1 · 인물·화풍 강도 독립 조절 · [SnapRef 이미지 비교와 사용법](docs/snapref-mix.md)
 
@@ -282,7 +282,7 @@ Anima만 사용하는 일반 KSampler에서는 기존 `RS Anima Boost` 노드로
 
 [문서·검증 색인](docs/README.md)에서 실제 생성 시험, 어댑터 수치 검증, CPU·CI 호환성 검사를 나누어 확인할 수 있습니다.
 
-## RS를 사용하는 프로젝트
+## Thanks to everyone using my code
 
 | 프로젝트 | 샘플러 활용 방식 |
 | --- | --- |
