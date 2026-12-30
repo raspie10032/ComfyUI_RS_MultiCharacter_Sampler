@@ -16,7 +16,7 @@ import numpy as np
 from . import mhr
 from .pose3d import read_scene
 
-BUNDLED_SCENES = Path(__file__).resolve().parent / 'presets' / 'pose3d'
+BUNDLED_SCENES = Path(__file__).resolve().parents[2] / 'presets' / 'pose3d'
 
 
 def _unit(v):

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location('rs_test_app_catalog', Path(__file__).resolve().parents[1]/'app_catalog.py')
+spec = importlib.util.spec_from_file_location('rs_test_app_catalog', Path(__file__).resolve().parents[1]/'src/workspace/app_catalog.py')
 catalog = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(catalog)
 

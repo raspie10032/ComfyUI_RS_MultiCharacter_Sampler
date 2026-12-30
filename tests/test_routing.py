@@ -7,7 +7,7 @@ import unittest
 import torch
 import torch.nn.functional as F
 
-spec = importlib.util.spec_from_file_location("routing", Path(__file__).resolve().parents[1] / "routing.py")
+spec = importlib.util.spec_from_file_location("routing", Path(__file__).resolve().parents[1] / "src/sampling/routing.py")
 r = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(r)
 

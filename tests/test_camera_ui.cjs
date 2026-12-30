@@ -40,26 +40,26 @@ assert.ok(sharedGuardSandbox.app.extensions['RS.AtelierSphereCameraControl']);
 assert.ok(sharedGuardSandbox.app.extensions['RS.UnifiedCameraControl']);
 const coordinates=[];
 for(let i=0;i<301;i++) coordinates.push({azimuth:-180+360*i/300,elevation:-90+180*(i%37)/36,distance:(i%61)/60,roll:-45+90*(i%17)/16,strength:5*(i%13)/12});
-const python=cp.spawnSync(process.env.CAMERA_PYTHON||'python',['-c','import json,sys;from camera_control import camera_weights;print(json.dumps([camera_weights(**v) for v in json.load(sys.stdin)]))'],{input:JSON.stringify(coordinates),encoding:'utf8'});
+const python=cp.spawnSync(process.env.CAMERA_PYTHON||'python',['-c','import json,sys;from src.camera.camera_control import camera_weights;print(json.dumps([camera_weights(**v) for v in json.load(sys.stdin)]))'],{input:JSON.stringify(coordinates),encoding:'utf8'});
 assert.equal(python.status,0,python.stderr);
 const expected=JSON.parse(python.stdout);
 const captionProbes=coordinates.flatMap(v=>['ComfyUI','NovelAI'].flatMap(syntax=>['weighted','plain'].map(weighting=>({weights:sandbox.cameraWeights(v),syntax,weighting}))));
-const captionsPython=cp.spawnSync(process.env.CAMERA_PYTHON||'python',['-c','import json,sys;from camera_control import camera_caption;print(json.dumps([camera_caption(**v) for v in json.load(sys.stdin)]))'],{input:JSON.stringify(captionProbes),encoding:'utf8'});
+const captionsPython=cp.spawnSync(process.env.CAMERA_PYTHON||'python',['-c','import json,sys;from src.camera.camera_control import camera_caption;print(json.dumps([camera_caption(**v) for v in json.load(sys.stdin)]))'],{input:JSON.stringify(captionProbes),encoding:'utf8'});
 assert.equal(captionsPython.status,0,captionsPython.stderr);
 assert.deepEqual(captionProbes.map(p=>sandbox.cameraCaption(p.weights,p.syntax,p.weighting)),JSON.parse(captionsPython.stdout));
 
 const seeds=[0,1,12345,0x7fffffff,0xffffffff];
 const randomProbes=['balanced','full'].flatMap(mode=>seeds.map(seed=>({mode,seed})));
-const randomPython=cp.spawnSync(process.env.CAMERA_PYTHON||'python',['-c','import json,sys;from camera_control import random_camera;print(json.dumps([random_camera(**v) for v in json.load(sys.stdin)]))'],{input:JSON.stringify(randomProbes),encoding:'utf8'});
+const randomPython=cp.spawnSync(process.env.CAMERA_PYTHON||'python',['-c','import json,sys;from src.camera.camera_control import random_camera;print(json.dumps([random_camera(**v) for v in json.load(sys.stdin)]))'],{input:JSON.stringify(randomProbes),encoding:'utf8'});
 assert.equal(randomPython.status,0,randomPython.stderr);
 assert.deepEqual(JSON.parse(JSON.stringify(randomProbes.map(v=>sandbox.randomCamera(v.mode,v.seed)))),JSON.parse(randomPython.stdout));
 const layoutProbes=coordinates.map((v,i)=>[.2,.7,v.distance,v.roll,[1,1.5,2/3][i%3]]);
-const layoutPython=cp.spawnSync(process.env.CAMERA_PYTHON||'python',['-c','import json,sys;from camera_layout import project,framing;print(json.dumps([project(x,y,framing(d,r,a)) for x,y,d,r,a in json.load(sys.stdin)]))'],{input:JSON.stringify(layoutProbes),encoding:'utf8'});
+const layoutPython=cp.spawnSync(process.env.CAMERA_PYTHON||'python',['-c','import json,sys;from src.camera.camera_layout import project,framing;print(json.dumps([project(x,y,framing(d,r,a)) for x,y,d,r,a in json.load(sys.stdin)]))'],{input:JSON.stringify(layoutProbes),encoding:'utf8'});
 assert.equal(layoutPython.status,0,layoutPython.stderr);
 JSON.parse(layoutPython.stdout).forEach((p,i)=>p.forEach((v,j)=>assert.ok(Math.abs(v-sandbox.projectLayout(...layoutProbes[i])[j])<1e-12)));
 
 const perspectiveProbes=coordinates.filter(v=>Math.abs(Math.cos(v.azimuth*Math.PI/180)*Math.cos(v.elevation*Math.PI/180))>1e-6).flatMap((v,i)=>[[.2,.3],[.8,.7]].map(([x,y])=>[x,y,v.distance,v.roll,[1,1.5,2/3][i%3],v.azimuth,v.elevation]));
-const perspectivePython=cp.spawnSync(process.env.CAMERA_PYTHON||'python',['-c','import json,sys;from camera_layout import project,perspective_framing;print(json.dumps([project(x,y,perspective_framing(d,r,a,yaw,pitch)) for x,y,d,r,a,yaw,pitch in json.load(sys.stdin)]))'],{input:JSON.stringify(perspectiveProbes),encoding:'utf8'});
+const perspectivePython=cp.spawnSync(process.env.CAMERA_PYTHON||'python',['-c','import json,sys;from src.camera.camera_layout import project,perspective_framing;print(json.dumps([project(x,y,perspective_framing(d,r,a,yaw,pitch)) for x,y,d,r,a,yaw,pitch in json.load(sys.stdin)]))'],{input:JSON.stringify(perspectiveProbes),encoding:'utf8'});
 assert.equal(perspectivePython.status,0,perspectivePython.stderr);
 JSON.parse(perspectivePython.stdout).forEach((p,i)=>p.forEach((v,j)=>assert.ok(Math.abs(v-sandbox.projectLayout(...perspectiveProbes[i],true)[j])<1e-12)));
 for(let i=0;i<coordinates.length;i++){
@@ -117,6 +117,8 @@ from pathlib import Path
 root = types.ModuleType("rs_camera")
 root.__path__ = [str(Path.cwd())]
 sys.modules[root.__name__] = root
+from rs_camera._layout import add_source_paths
+add_source_paths(root.__path__)
 from rs_camera.atelier_camera import nearest_view
 print(json.dumps([nearest_view(**v)[1] for v in json.load(sys.stdin)]))
 `],{input:JSON.stringify(viewProbes),encoding:'utf8'});

@@ -1,4 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
+from ._layout import add_source_paths as _add_source_paths
+
+_add_source_paths(__path__)
+
 from .characters import RSMultiCharacterPrompts
 from .pose_nodes import RSMultiCharacterPoseMasks
 from .pose3d_node import RSMultiCharacterPose3D

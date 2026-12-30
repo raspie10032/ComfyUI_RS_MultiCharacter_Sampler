@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-spec = importlib.util.spec_from_file_location('rs_test_wildcards', Path(__file__).resolve().parents[1] / 'app_wildcards.py')
+spec = importlib.util.spec_from_file_location('rs_test_wildcards', Path(__file__).resolve().parents[1] / 'src/workspace/app_wildcards.py')
 wc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(wc)
 

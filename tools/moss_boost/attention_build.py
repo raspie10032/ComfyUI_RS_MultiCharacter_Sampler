@@ -59,7 +59,7 @@ def main():
     if triton.__version__ != "3.8.0":
         raise RuntimeError("Use Triton 3.8.0 to build the reference kernels")
     triton.knobs.compilation.disable_line_info = True
-    output = Path(__file__).resolve().parents[2] / "moss_boost_attention_kernels.zip"
+    output = Path(__file__).resolve().parents[2] / "src/boost/moss_boost_attention_kernels.zip"
     temporary = output.with_suffix(".tmp")
     try:
         manifest = {}

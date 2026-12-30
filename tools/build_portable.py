@@ -59,7 +59,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--nvcc", default="nvcc")
     parser.add_argument("--kitchen-headers", required=True, type=Path)
-    parser.add_argument("--output", type=Path, default=HERE.parent / "portable_boost_kernels.zip")
+    parser.add_argument("--output", type=Path, default=HERE.parent / "src/boost/portable_boost_kernels.zip")
     args = parser.parse_args()
     if triton.__version__ != "3.8.0":
         raise RuntimeError("Use Triton 3.8.0 to reproduce the kernel ABI")

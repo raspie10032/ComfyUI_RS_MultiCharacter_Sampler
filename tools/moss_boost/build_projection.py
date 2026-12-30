@@ -93,7 +93,7 @@ def main():
                 **{name: pool.submit(compile_qkv, arch, captions)
                    for name, captions in (("qkv", False), ("qkv-captions", True))},
             }
-        output = ROOT.parents[1] / "moss_boost_projection_kernels.zip"
+        output = ROOT.parents[1] / "src/boost/moss_boost_projection_kernels.zip"
         with ZipFile(directory / output.name, "w", ZIP_DEFLATED) as bundle:
             manifest = {}
             for arch, kernels in archives.items():

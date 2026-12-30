@@ -158,7 +158,7 @@ def run(args):
                   latent_shape=list(latent.shape), synthetic_text_shape=list(positive[0][0].shape),
                   effective_tokens=max(args.tokens, 512) if args.family == "flux2" else args.tokens,
                   files={name: hashlib.sha256((args.package / name).read_bytes()).hexdigest()
-                         for name in ("__init__.py", "universal_boost.py", "generic_boost.py")
+                         for name in ("__init__.py", "src/boost/universal_boost.py", "src/boost/generic_boost.py")
                          if (args.package / name).is_file()},
                   audit={}, timed=[])
 

@@ -20,6 +20,7 @@ def load_modules():
     package = ModuleType("rs_boost_check")
     package.__path__ = [str(Path(__file__).resolve().parents[2])]
     sys.modules[package.__name__] = package
+    importlib.import_module(package.__name__ + "._layout").add_source_paths(package.__path__)
     return (importlib.import_module(f"{package.__name__}.gate_cuda"),
             importlib.import_module(f"{package.__name__}.generic_boost"))
 

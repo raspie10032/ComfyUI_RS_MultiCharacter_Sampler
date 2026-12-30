@@ -40,7 +40,7 @@ class ControlMapTests(unittest.TestCase):
         self.assertEqual(json.loads(outputs[6]),p.read_scene(scene))
 
     def test_weights_are_pinned_to_recorded_downloads(self):
-        specs=json.loads((ROOT/'reference_assets.json').read_text())
+        specs=json.loads((ROOT/'src/reference/reference_assets.json').read_text())
         for name in ('krea_pose','moss_pose'):
             self.assertEqual(len(specs[name]['revision']),40)
             self.assertEqual(len(specs[name]['sha256']),64)

@@ -274,7 +274,7 @@ def main():
     if triton.__version__ != "3.8.0" or torch.version.cuda != "13.0":
         raise RuntimeError("Use Triton 3.8.0 and CUDA 13.0 to build the reference kernels")
     triton.knobs.compilation.disable_line_info = True
-    output = Path(__file__).resolve().parents[2] / "anima_boost_kernels.zip"
+    output = Path(__file__).resolve().parents[2] / "src/boost/anima_boost_kernels.zip"
     temporary = output.with_suffix(".tmp")
     manifest = {}
     try:

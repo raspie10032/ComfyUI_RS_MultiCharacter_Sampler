@@ -19,7 +19,7 @@ const probes=['distance_and_roll','perspective'].flatMap(layout_sync=>[1,1.5,2/3
 const python=cp.spawnSync(process.env.CAMERA_PYTHON||'python',['-c',`
 import json,sys,base64,numpy as np
 from dataclasses import dataclass
-from camera_layout import _warp,framing,perspective_framing,project
+from src.camera.camera_layout import _warp,framing,perspective_framing,project
 @dataclass(frozen=True)
 class Mask:
     width:int

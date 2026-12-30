@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 import torch
 from torch import nn
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "boost"))
 import gated_residual as residual
 
 apply_mod = residual._apply_mod_reference

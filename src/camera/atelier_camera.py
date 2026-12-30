@@ -46,7 +46,7 @@ def direction(azimuth, elevation):
 VIEWS = tuple(
     (direction(azimuth or 0., elevation), tags, support)
     for azimuth, elevation, tags, support in json.loads(
-        Path(__file__).with_name("web").joinpath("atelier_camera_views.json").read_text()
+        Path(__file__).resolve().parents[2].joinpath("web", "atelier_camera_views.json").read_text()
     )
 )
 

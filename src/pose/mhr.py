@@ -15,7 +15,7 @@ import numpy as np
 
 @lru_cache(maxsize=1)
 def asset():
-    with gzip.open(Path(__file__).parent/'web/pose3d/mhr-body.json.gz', 'rt') as f:
+    with gzip.open(Path(__file__).resolve().parents[2]/'web/pose3d/mhr-body.json.gz', 'rt') as f:
         return json.load(f)
 
 
@@ -55,7 +55,7 @@ def bind_data():
 
 @lru_cache(maxsize=1)
 def body_profiles():
-    return json.loads((Path(__file__).parent/'web/pose3d/body-profiles.json').read_text())
+    return json.loads((Path(__file__).resolve().parents[2]/'web/pose3d/body-profiles.json').read_text())
 
 
 def morph_body(points, shoulders, profile):

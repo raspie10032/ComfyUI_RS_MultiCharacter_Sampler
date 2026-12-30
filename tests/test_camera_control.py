@@ -13,7 +13,8 @@ from unittest.mock import Mock, patch
 parent = types.ModuleType("_rs_camera_unit")
 parent.__path__ = [str(Path(__file__).resolve().parents[1])]
 sys.modules[parent.__name__] = parent
-spec = importlib.util.spec_from_file_location("_rs_camera_unit.camera_control", Path(__file__).resolve().parents[1]/"camera_control.py")
+importlib.import_module(parent.__name__ + "._layout").add_source_paths(parent.__path__)
+spec = importlib.util.spec_from_file_location("_rs_camera_unit.camera_control", Path(__file__).resolve().parents[1]/"src/camera/camera_control.py")
 camera = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(camera)
 

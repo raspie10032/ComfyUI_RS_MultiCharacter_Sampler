@@ -28,7 +28,7 @@ def compile_cubin(nvcc, work, arch, group):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--nvcc", default="nvcc", help="CUDA 12.8 or later nvcc")
-    parser.add_argument("--output", type=Path, default=HERE.parents[1] / "krea2_boost_kernels.zip")
+    parser.add_argument("--output", type=Path, default=HERE.parents[1] / "src/boost/krea2_boost_kernels.zip")
     args = parser.parse_args()
 
     with TemporaryDirectory(prefix="krea2-boost-") as directory, ThreadPoolExecutor() as executor:

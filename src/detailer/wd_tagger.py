@@ -49,7 +49,7 @@ def check_dependencies(model_name=DEFAULT_MODEL):
         if model_name == PIXAI_MODEL:
             from transformers import AutoImageProcessor, AutoModel
     except (ImportError, RuntimeError, OSError) as exc:
-        requirements = Path(__file__).with_name(
+        requirements = Path(__file__).resolve().parents[2].joinpath(
             "requirements-tagger-pixai.txt" if model_name == PIXAI_MODEL else "requirements-tagger.txt"
         )
         raise user_error("TAGGER_DEPENDENCY", RuntimeError,

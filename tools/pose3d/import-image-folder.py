@@ -190,6 +190,7 @@ def main():
     package = ModuleType(PACKAGE)
     package.__path__ = [str(ROOT)]
     sys.modules[PACKAGE] = package
+    importlib.import_module(package.__name__ + "._layout").add_source_paths(package.__path__)
     import folder_paths
     from utils.extra_config import load_extra_path_config
 
