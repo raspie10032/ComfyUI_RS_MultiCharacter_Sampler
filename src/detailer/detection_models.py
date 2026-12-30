@@ -82,8 +82,13 @@ def _check_detector(path, spec, *, downloaded=False):
 
 def ensure_detection_model(name, progress):
     spec = CATALOG.get(name)
-    if spec is None and not name.lower().endswith((".pt", ".pth")):
-        return None
+    if spec is None:
+        suffix = Path(name).suffix.lower()
+        if suffix == ".onnx":
+            return None
+        if suffix not in (".pt", ".pth"):
+            raise user_error("DETECTION_MODEL_SCAN", _DetectorFileError,
+                             f"Unsupported detector format: {name}. Select .pt, .pth or .onnx.")
     import folder_paths
 
     kind, filename = name.split("/", 1)

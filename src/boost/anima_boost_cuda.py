@@ -3,10 +3,12 @@
 
 import ctypes as ct
 import json
-from functools import lru_cache
+from contextlib import contextmanager
+from functools import lru_cache, wraps
 from pathlib import Path
 from struct import Struct
 import sys
+from threading import Lock
 from zipfile import BadZipFile, ZipFile
 
 import torch
@@ -29,6 +31,8 @@ _tensor_map_args = Struct("<128sIIQQ")
 
 def _check(function, *arguments):
     status = function(*arguments)
+    if status == 2:  # CUDA_ERROR_OUT_OF_MEMORY
+        raise torch.cuda.OutOfMemoryError(f"{function.__name__} ran out of CUDA memory")
     if status:
         raise RuntimeError(f"{function.__name__} returned CUDA error {status}")
 
@@ -77,6 +81,72 @@ def _manifest():
         raise RuntimeError("Invalid packaged Anima Boost kernels") from error
 
 
+@lru_cache(maxsize=1)
+def _context_query():
+    driver = _driver()
+    if hasattr(driver, "cuCtxGetId"):
+        return _bind_driver_function(driver, "cuCtxGetId", [_pointer, ct.POINTER(_uint64)]), True
+    # Older NVIDIA drivers expose only the current context handle.
+    return _bind_driver_function(driver, "cuCtxGetCurrent", [ct.POINTER(_pointer)]), False
+
+
+def _context_id():
+    query, unique = _context_query()
+    if unique:
+        value = _uint64()
+        _check(query, None, ct.byref(value))
+        return value.value
+    handle = _pointer()
+    _check(query, ct.byref(handle))
+    if not handle.value:
+        raise RuntimeError("No current CUDA context")
+    return handle.value
+
+
+def _context_cache(load):
+    # Callers select the device before entry. Keep the finite set of loaded
+    # symbols resident while their context may still have queued launches.
+    entries = {}
+    lock = Lock()
+
+    @wraps(load)
+    def lookup(*args):
+        key = _context_id(), args
+        if key not in entries:
+            with lock:
+                if key not in entries:
+                    entries[key] = load(*args)
+        return entries[key]
+
+    return lookup
+
+
+@contextmanager
+def _module_from_image(driver, image):
+    module = _pointer()
+    _check(driver.cuModuleLoadData, ct.byref(module), ct.cast(ct.c_char_p(image), _pointer))
+    try:
+        yield module
+    except BaseException:
+        # A group can contain several symbols. Roll back once on construction
+        # failure. Successful modules live until their owning context is freed.
+        driver.cuModuleUnload(module)
+        raise
+
+
+def _capturing(device):
+    with torch.cuda.device(device):
+        return torch.cuda.is_current_stream_capturing()
+
+
+def _stream(device, *buffers):
+    stream = torch.cuda.current_stream(device)
+    for tensor in buffers:
+        if tensor is not None and tensor.is_cuda and tensor.numel():
+            tensor.record_stream(stream)
+    return stream.cuda_stream
+
+
 def _load_module(driver, arch, name):
     try:
         if portable_cuda.use_ptx(arch, anima=True, name=name):
@@ -86,13 +156,12 @@ def _load_module(driver, arch, name):
                 image = bundle.read(f"{arch}/{name}.cubin")
     except (BadZipFile, KeyError) as error:
         raise RuntimeError(f"Missing packaged Anima Boost kernel: {arch}/{name}") from error
-    module = _pointer()
-    _check(driver.cuModuleLoadData, ct.byref(module), ct.cast(ct.c_char_p(image), _pointer))
-    return module
+    return _module_from_image(driver, image)
 
 
 class _Kernel:
     def __init__(self, driver, module, symbol, threads, shared, tensor_maps=()):
+        self.module = module
         self.function = _pointer()
         self.threads = threads
         self.shared = shared
@@ -116,19 +185,15 @@ def _arch(device):
     return str(major * 10 + minor)
 
 
-@lru_cache(maxsize=None)
+@_context_cache
 def _load_kernel(device, arch, name):
     if portable_cuda.use_ptx(arch, anima=True, name=name):
         _, metadata = portable_cuda.image(f"anima/{name}")
     else:
         metadata = _manifest()[arch][name]
     driver = _driver()
-    module = _load_module(driver, arch, name)
-    try:
+    with _load_module(driver, arch, name) as module:
         return _Kernel(driver, module, **metadata)
-    except Exception:
-        driver.cuModuleUnload(module)
-        raise
 
 
 @lru_cache(maxsize=1)
@@ -151,7 +216,7 @@ def _tensor_map(pointer, rows, cols, tile_rows, tile_cols, swizzle):
     return _tensor_map_args.pack(ct.string_at(address, 128), rows, cols, cols, 1)
 
 
-def blackwell_tma(inputs, weight, name, output, epilogue, *, image_tokens=None):
+def blackwell_tma(inputs, weight, name, output, epilogue, *, buffers=(), image_tokens=None):
     n, k = weight.shape
     m = inputs.numel() // k
     with torch.cuda.device(inputs.device):
@@ -166,7 +231,7 @@ def blackwell_tma(inputs, weight, name, output, epilogue, *, image_tokens=None):
         tile_n, _ = weight_layout["tile"]
         rows = m if image_tokens is None else image_tokens
         grid = ((rows + tile_m - 1) // tile_m * (n // tile_n), m // rows, 1)
-        kernel(grid, torch.cuda.current_stream(inputs.device).cuda_stream, arguments)
+        kernel(grid, _stream(inputs.device, inputs, weight, output, *buffers), arguments)
     return output
 
 
@@ -191,36 +256,37 @@ def _validate(normalize, device):
 
 def load_adaln(device):
     """Load the packaged AdaLN kernels and compare them with PyTorch."""
-    driver = _driver()
     with torch.cuda.device(device):
-        module = _load_module(driver, _arch(device), "adaln")
-        try:
-            plain = _Kernel(driver, module, "without_gate", 128, 0)
-            gated = _Kernel(driver, module, "with_gate", 128, 0)
+        return _load_adaln(device)
 
-            def normalize(x, scale, shift, eps, projected=None, gate=None):
-                use_gate = projected is not None
-                with torch.cuda.device(device):
-                    scale, shift = scale.contiguous(), shift.contiguous()
-                    gate = gate.contiguous() if use_gate else None
-                    result = torch.empty_like(x)
-                    residual = torch.empty_like(x) if use_gate else x
-                    buffers = (x, projected, gate, shift, scale, residual, result)
-                    if any(t is not None and t.data_ptr() % 8 for t in buffers):
-                        raise RuntimeError("unaligned AdaLN vector")
-                    # The kernel advances to the next modulation row after H*W
-                    # tokens per timestep, or T*H*W for a shared timestep.
-                    tokens_per_row = x.numel() // scale.numel()
-                    arguments = _adaln_args.pack(*(t.data_ptr() if t is not None else 0 for t in buffers),
-                                                tokens_per_row, eps)
-                    kernel = gated if use_gate else plain
-                    kernel((x.numel() // 2048, 1, 1), torch.cuda.current_stream(device).cuda_stream, arguments)
-                    return residual, result
 
-            _validate(normalize, device)
-        except Exception:
-            driver.cuModuleUnload(module)
-            raise
+@_context_cache
+def _load_adaln(device):
+    driver = _driver()
+    with _load_module(driver, _arch(device), "adaln") as module:
+        plain = _Kernel(driver, module, "without_gate", 128, 0)
+        gated = _Kernel(driver, module, "with_gate", 128, 0)
+
+        def normalize(x, scale, shift, eps, projected=None, gate=None):
+            use_gate = projected is not None
+            with torch.cuda.device(device):
+                scale, shift = scale.contiguous(), shift.contiguous()
+                gate = gate.contiguous() if use_gate else None
+                result = torch.empty_like(x)
+                residual = torch.empty_like(x) if use_gate else x
+                buffers = (x, projected, gate, shift, scale, residual, result)
+                if any(t is not None and t.data_ptr() % 8 for t in buffers):
+                    raise RuntimeError("unaligned AdaLN vector")
+                # The kernel advances to the next modulation row after H*W
+                # tokens per timestep, or T*H*W for a shared timestep.
+                tokens_per_row = x.numel() // scale.numel()
+                arguments = _adaln_args.pack(*(t.data_ptr() if t is not None else 0 for t in buffers),
+                                            tokens_per_row, eps)
+                kernel = gated if use_gate else plain
+                kernel((x.numel() // 2048, 1, 1), _stream(device, *buffers), arguments)
+                return residual, result
+
+        _validate(normalize, device)
     return normalize
 
 
@@ -232,14 +298,15 @@ def masked_attention(q, k, v, cells, priors, capability, *, variant):
             raise ValueError("This attention kernel requires a padded, aligned 128-key bias tile")
     output = q.new_empty((batch, tokens, heads, width))
     arch = str(capability[0] * 10 + capability[1])
-    kernel = _load_kernel(q.device, arch, f"attention-{variant}")
-    query_tile = kernel.threads // 2
-    grid = ((tokens + query_tile - 1) // query_tile, heads, batch)
-    buffers = (q, k, v, cells, priors, output)
-    strides = (*q.stride()[:-1], *k.stride()[:-1], *v.stride()[:-1], priors.stride(0))
-    # The compiled Triton ABI ends with two unused scratch pointers.
-    arguments = _attention_args.pack(*(t.data_ptr() for t in buffers), tokens, *strides, 0, 0)
-    kernel(grid, torch.cuda.current_stream(q.device).cuda_stream, arguments)
+    with torch.cuda.device(q.device):
+        kernel = _load_kernel(q.device, arch, f"attention-{variant}")
+        query_tile = kernel.threads // 2
+        grid = ((tokens + query_tile - 1) // query_tile, heads, batch)
+        buffers = (q, k, v, cells, priors, output)
+        strides = (*q.stride()[:-1], *k.stride()[:-1], *v.stride()[:-1], priors.stride(0))
+        # The compiled Triton ABI ends with two unused scratch pointers.
+        arguments = _attention_args.pack(*(t.data_ptr() for t in buffers), tokens, *strides, 0, 0)
+        kernel(grid, _stream(q.device, *buffers), arguments)
     return output.flatten(2)
 
 
@@ -278,7 +345,7 @@ def project(x, w, *, kind, capability, table=None, factors=(), positive=0, resid
     with torch.cuda.device(x.device):
         name = f"ada-{kind}" if ada_ffn else f"projection-{variant}-{len(factors)}-{int(tail)}"
         kernel = _load_kernel(x.device, arch, name)
-        kernel(grid, torch.cuda.current_stream(x.device).cuda_stream, arguments)
+        kernel(grid, _stream(x.device, *buffers), arguments)
     return out
 
 
@@ -309,5 +376,5 @@ def slot_updates(base, factors):
         pointers = [t.data_ptr() for t in buffers[1:]]
         arguments = _slot_args.pack(base.data_ptr(), output.data_ptr(), *pointers,
                                     *([0] * (20 - len(pointers))), m, n, layout, 0, 0)
-        kernel(((m + 63) // 64, n // 128, 1), torch.cuda.current_stream(base.device).cuda_stream, arguments)
+        kernel(((m + 63) // 64, n // 128, 1), _stream(base.device, *buffers), arguments)
     return output

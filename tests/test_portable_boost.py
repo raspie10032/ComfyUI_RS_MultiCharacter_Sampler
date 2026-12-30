@@ -86,9 +86,11 @@ class PortableBundleTests(unittest.TestCase):
         driver = type("Driver", (), {"cuModuleLoadData": staticmethod(reject_ptx)})
         with patch.object(ptx, "_FORCE", False):
             with self.assertRaisesRegex(RuntimeError, "222"):
-                cuda._load_module(driver, "86", "attention-staged-padded")
-            cuda._load_module(driver, "86", "attention-full")
-            cuda._load_module(driver, "86", "adaln")
+                with cuda._load_module(driver, "86", "attention-staged-padded"):
+                    self.fail("Unsupported PTX was accepted")
+            for name in ("attention-full", "adaln"):
+                with cuda._load_module(driver, "86", name) as module:
+                    self.assertIsInstance(module, ctypes.c_void_p)
 
 
 @unittest.skipUnless(torch.cuda.is_available() and not torch.version.hip

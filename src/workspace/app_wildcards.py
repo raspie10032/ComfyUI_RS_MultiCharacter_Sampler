@@ -176,7 +176,11 @@ def register_routes():
     async def resolving(request):
         import asyncio
         try:
-            data = await request.json()
+            import json
+            from .http_body import read_text
+            # Allow JSON escapes for every prompt plus keys and seed.
+            limit = MAX_PROMPTS * MAX_TEXT * 12 + 65536
+            data = json.loads(await read_text(request, limit, 'Wildcard request is too large.'))
             if not isinstance(data, dict):
                 raise WildcardError('wildcardInvalidRequest')
             def run():

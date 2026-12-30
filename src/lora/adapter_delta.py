@@ -180,7 +180,8 @@ def delta_forward(original, module, patches, strength, x, *args, **kwargs):
     kind = layer_kind(module)
     # Compute the correction in the input dtype, preserving the native base path.
     weight = weight.to(dtype=x.dtype) if weight is not None else None
-    bias = bias.to(dtype=x.dtype) if bias is not None else None
+    if bias is not None:
+        bias = bias.to(dtype=base.dtype if weight is None else x.dtype)
     if weight is None:
         if kind in ("linear", "layer_norm", "rms_norm"):
             return base + bias

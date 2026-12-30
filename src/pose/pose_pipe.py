@@ -2,7 +2,6 @@
 """Deferred 3D guidance: the sampler owns model-specific loading and patching."""
 import json
 import math
-import os
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +9,19 @@ import torch
 from .pose3d import read_scene
 
 ANIMA_POSE_MODELS = {'outline_7000': 'anima_pose', 'shaded_6200': 'anima_pose_shaded'}
+
+
+def _pose_patch_name(path, folder_paths):
+    verified = Path(path).resolve()
+    for folder in folder_paths.get_folder_paths('model_patches'):
+        root = Path(folder).resolve()
+        if verified.is_relative_to(root):
+            name = str(verified.relative_to(root))
+            # A higher-priority folder may contain a different file of the same name.
+            selected = folder_paths.get_full_path('model_patches', name)
+            if selected and Path(selected).resolve() == verified:
+                return name
+    raise ValueError('The verified Anima pose adapter must resolve inside a configured model_patches folder.')
 
 
 def append_pose_actions(prompt, tags):
@@ -110,10 +122,7 @@ def apply_pipe_pose(model, vae, pipe, family, width, height, node_id=None, *, co
         rgb = render_scene(scene, shaded=True)[3]
         image = torch.from_numpy(rgb.astype(np.float32) / 255)[None]
         path = _verified_adapter(ANIMA_POSE_MODELS[plan['anima_pose_model']], node_id)
-        name = next((os.path.relpath(path, root) for root in folder_paths.get_folder_paths('model_patches')
-                     if Path(path).is_relative_to(Path(root))), None)
-        if name is None:
-            raise ValueError('Anima pose adapter must be inside a configured model_patches folder.')
+        name = _pose_patch_name(path, folder_paths)
         patch = ModelPatchLoader().load_model_patch(name)[0]
         work = AnimaLLLiteApply().apply_patch(model, patch, image, plan['strength'], plan['start'], plan['end'])[0]
         validate_model_patches(work, 'Anima')

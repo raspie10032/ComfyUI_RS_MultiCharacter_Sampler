@@ -84,6 +84,8 @@ def residual_projection(boost, x, linear, inputs, mod, activation=None):
                 reference = torch.addcmul(x, projected, mod)
                 if not boost.verify(key, reference, result):
                     return None
+    except torch.cuda.OutOfMemoryError:
+        raise
     except (AttributeError, ImportError, KeyError, RuntimeError, TypeError, ValueError):
         boost.exact[key] = False
         return None

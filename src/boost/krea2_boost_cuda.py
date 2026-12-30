@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Bundled BF16 kernels for Krea 2 inference."""
 
-import ctypes as ct
-from functools import lru_cache
 from pathlib import Path
 from struct import Struct
 from threading import Lock
@@ -12,7 +10,8 @@ import torch
 from torch.nn import functional as F
 
 from . import portable_cuda
-from .anima_boost_cuda import _arch, _check, _driver, _Kernel, _pointer, supports_bundled_cuda_platform
+from .anima_boost_cuda import _context_cache, _module_from_image, _stream
+from .anima_boost_cuda import _arch, _capturing, _context_id, _driver, _Kernel, supports_bundled_cuda_platform
 
 
 BUNDLE = Path(__file__).with_name("krea2_boost_kernels.zip")
@@ -31,7 +30,7 @@ _activation_tables = {}
 _activation_lock = Lock()
 
 
-@lru_cache(maxsize=None)
+@_context_cache
 def _kernels(device, arch, group):
     driver = _driver()
     if portable_cuda.use_ptx(arch):
@@ -39,19 +38,14 @@ def _kernels(device, arch, group):
     else:
         with ZipFile(BUNDLE) as bundle:
             image = bundle.read(f"{arch}/{group}.cubin")
-    module = _pointer()
-    _check(driver.cuModuleLoadData, ct.byref(module), ct.cast(ct.c_char_p(image), _pointer))
-    try:
+    with _module_from_image(driver, image) as module:
         return {symbol: _Kernel(driver, module, symbol, _THREADS, 0) for symbol in _GROUPS[group]}
-    except Exception:
-        driver.cuModuleUnload(module)
-        raise
 
 
-def _launch(x, group, symbol, grid, arguments):
+def _launch(x, group, symbol, grid, arguments, *inputs):
     with torch.cuda.device(x.device):
         kernel = _kernels(x.device, _arch(x.device), group)[symbol]
-        kernel(grid, torch.cuda.current_stream(x.device).cuda_stream, arguments)
+        kernel(grid, _stream(x.device, x, *inputs), arguments)
 
 
 def _eligible(x, *others):
@@ -61,7 +55,7 @@ def _eligible(x, *others):
         and not x.is_neg() and all(other.device == x.device and other.dtype == x.dtype
                                    and not other.is_neg() for other in others)
         and supports_bundled_cuda_platform() and not torch.version.hip
-        and torch.cuda.get_device_capability(x.device)[0] >= 8
+        and torch.cuda.get_device_capability(x.device)[0] >= 8 and not _capturing(x.device)
     )
 
 
@@ -104,7 +98,7 @@ def norm_affine(norm, x, scale, shift):
     out = torch.empty_like(x)
     arguments = _AFFINE.pack(x.data_ptr(), norm.scale.data_ptr(), scale.data_ptr(), shift.data_ptr(),
                              out.data_ptr(), x.size(1), scale_stride, shift_stride, norm.eps)
-    _launch(x, "norm", "norm_affine_6144", (x.numel() // 6144, 1, 1), arguments)
+    _launch(x, "norm", "norm_affine_6144", (x.numel() // 6144, 1, 1), arguments, norm.scale, scale, shift)
     return out
 
 
@@ -121,13 +115,13 @@ def norm_rotary(norm, x, freqs):
     # Match the fused multiply/add operand order of Comfy's CUDA RoPE path.
     arguments = _ROTARY.pack(x.data_ptr(), norm.scale.data_ptr(), freqs.data_ptr(), out.data_ptr(),
                              rows, x.size(1), x.size(2), *x.stride()[:3], freq_stride, 1, norm.eps)
-    _launch(x, "norm", "norm_rope_128", ((rows + 3) // 4, 1, 1), arguments)
+    _launch(x, "norm", "norm_rope_128", ((rows + 3) // 4, 1, 1), arguments, norm.scale, freqs)
     return out
 
 
 def _activation_table(device, operation):
     # Build from this installation's eager CUDA operators for all BF16 encodings.
-    key = device, operation
+    key = _context_id(), device, operation
     stream = torch.cuda.current_stream(device)
     cached = _activation_tables.get(key)
     if cached is None:
@@ -159,7 +153,7 @@ def _activation_mul(x, gate, symbol, operation):
         aligned = (x.data_ptr() | gate.data_ptr()) % 16 == 0
         arguments = _ACTIVATION.pack(x.data_ptr(), gate.data_ptr(), table.data_ptr(), out.data_ptr(),
                                      count, aligned)
-        _launch(x, "pointwise", symbol, ((count + _POINTWISE_TILE - 1) // _POINTWISE_TILE, 1, 1), arguments)
+        _launch(x, "pointwise", symbol, ((count + _POINTWISE_TILE - 1) // _POINTWISE_TILE, 1, 1), arguments, gate, table)
     return out
 
 
@@ -185,5 +179,5 @@ def gated_residual(x, gate, raw):
     arguments = _RESIDUAL.pack(x.data_ptr(), gate.data_ptr(), raw.data_ptr(), out.data_ptr(),
                                elements, x.size(2), stride, aligned)
     _launch(x, "pointwise", "gated_residual",
-            ((elements + _POINTWISE_TILE - 1) // _POINTWISE_TILE, x.size(0), 1), arguments)
+            ((elements + _POINTWISE_TILE - 1) // _POINTWISE_TILE, x.size(0), 1), arguments, gate, raw)
     return out

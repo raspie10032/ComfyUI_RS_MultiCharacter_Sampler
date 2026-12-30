@@ -13,6 +13,7 @@ from zipfile import BadZipFile, ZipFile
 import torch
 
 from . import portable_cuda
+from .anima_boost_cuda import _context_cache, _module_from_image, _stream
 from .anima_boost_cuda import _Kernel, _check, _driver, _encode_tensor_map
 
 
@@ -28,7 +29,7 @@ def _manifest():
         return json.loads(bundle.read("manifest.json"))
 
 
-@lru_cache(maxsize=None)
+@_context_cache
 def _kernel(device, name):
     major, minor = torch.cuda.get_device_capability(device)
     arch = str(major * 10 + minor)
@@ -39,13 +40,8 @@ def _kernel(device, name):
         with ZipFile(_BUNDLE) as bundle:
             image = bundle.read(f"{arch}/{name}.cubin")
         metadata = _manifest()[arch][name]
-    module = ct.c_void_p()
-    _check(driver.cuModuleLoadData, ct.byref(module), ct.c_char_p(image))
-    try:
+    with _module_from_image(driver, image) as module:
         return _Kernel(driver, module, **metadata)
-    except Exception:
-        driver.cuModuleUnload(module)
-        raise
 
 
 @lru_cache(maxsize=512)
@@ -67,7 +63,7 @@ def _quantize(x, scale, shift, eps):
         kernel = _kernel(x.device, "adaln")
         args = _ADALN.pack(x.data_ptr(), scale.data_ptr(), shift.data_ptr(),
                            quantized.data_ptr(), scales.data_ptr(), eps)
-        kernel((rows, 1, 1), torch.cuda.current_stream(x.device).cuda_stream, args)
+        kernel((rows, 1, 1), _stream(x.device, x, scale, shift), args)
     return quantized, scales
 
 
@@ -89,7 +85,8 @@ def _qkv(quantized, scales, weight, weight_scales, q_weight, k_weight, pe, angle
             args += pack("@Q", angles.data_ptr())
         args += pack("@4i2Q", rows, *dimensions, 0, 0)  # Triton scratch pointers
         kernel(((rows + 127) // 128 * 72, 1, 1),
-               torch.cuda.current_stream(quantized.device).cuda_stream, args)
+               _stream(quantized.device, quantized, scales, weight, weight_scales,
+                       q_weight, k_weight, pe, angles), args)
     return q, k, v
 
 
@@ -128,7 +125,7 @@ def _native_gemm(quantized, scales, weight, weight_scales, x):
     operands = (quantized, weight, scales, weight_scales, empty, out)
     if kitchen._C.cutlass_int8_dequant(*(kitchen._wrap_for_dlpack(t) for t in operands),
                                        kitchen.DTYPE_TO_CODE[x.dtype],
-                                       torch.cuda.current_stream(x.device).cuda_stream):
+                                       _stream(x.device, *operands)):
         return out.unsqueeze(0)
     return None
 
@@ -182,6 +179,8 @@ def _try_qkv(operands, weight, weight_scales, x, boost, routing, rope):
             return None
         try:
             actual = _qkv(*operands, weight, weight_scales, wq, wk, pe, angles, dimensions)
+        except torch.cuda.OutOfMemoryError:
+            raise
         except (BadZipFile, KeyError, OSError, RuntimeError) as error:
             # A driver may accept AdaLN but reject a particular QKV kernel.
             boost.exact[key] = False
@@ -257,6 +256,8 @@ def _project_input(x, norm, mod, index, linear, boost, routing, rope=None):
             if actual is not None:
                 boost.count("fused_ada_calls")
             return actual
+    except torch.cuda.OutOfMemoryError:
+        raise
     except (AttributeError, BadZipFile, KeyError, OSError, RuntimeError, TypeError, ValueError) as error:
         boost.exact[key] = False
         boost.audit.setdefault("projection_fallback_reason", str(error))

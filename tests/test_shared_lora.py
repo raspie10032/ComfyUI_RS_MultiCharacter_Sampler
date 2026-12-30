@@ -45,6 +45,36 @@ class SharedLoraTests(unittest.TestCase):
         self.mask = torch.tensor([[1., 1., 0., 0.], [1., 1., 0., 0.]])
         self.strengths = [1., 0.]
 
+    def test_hidden_point_has_no_spatial_delta_but_keeps_caption(self):
+        from comfy.model_base import Anima
+        router = importlib.import_module(PKG + '.engine').AnimaRouting
+        routing = router([], None, "character_first", {}, 1)
+        model = SimpleNamespace(model=Anima.__new__(Anima), get_all_wrappers=lambda _: [routing.forward])
+        plan = SimpleNamespace(layer_paths=['blocks.0.mlp.layer1'], supports_shared=True)
+        loras = SimpleNamespace(hooks=[object(), None], bypasses={'a': (plan, None)},
+                                audit=[dict(character=1, name='a', strength_model=.75)])
+        regions = [SimpleNamespace(bbox=None), SimpleNamespace(bbox=(0, 0, 1, 1))]
+        shared = self.s.SharedRegionalLora(loras, model, torch.ones(2, 2, 4), regions)
+        (_, mask, strengths), = shared.entries
+        self.assertFalse(mask.any())
+        self.assertEqual(strengths, [.75, 0.])
+
+    def test_fp8_storage_does_not_round_shared_lora_or_follow_default_device(self):
+        layer = torch.nn.Linear(8, 8, bias=False)
+        layer.weight = torch.nn.Parameter(layer.weight.to(torch.float8_e4m3fn), requires_grad=False)
+        layer.forward = lambda x: F.linear(x, layer.weight.to(x))
+        self.adapter.rs_mc_full_shape = (8, 8)
+        runtime = SimpleNamespace(get_submodule=lambda path: layer)
+        plan = SimpleNamespace(layer_paths=['blocks.0.mlp.layer1'], layers=[(layer, self.adapter, self.adapter.weights)])
+        self.shared.entries = [(plan, self.mask, self.strengths)]
+        with patch('comfy.model_management.get_torch_device', return_value=torch.device('meta')):
+            with self.shared.installed(runtime, (2, 4), [2, 3, 3]):
+                for dtype in (torch.float32, torch.bfloat16, torch.float32):
+                    x = torch.randn(1, 8, 8).to(dtype)
+                    delta = F.linear(F.linear(x, self.down.to(x)), self.up.to(x))
+                    expected = F.linear(x, layer.weight.to(x)) + delta * self.mask.to(x).flatten()[None, :, None]
+                    torch.testing.assert_close(layer(x), expected, rtol=0, atol=0)
+
     def test_semantic_roles_reject_unknown_even_if_shape_matches(self):
         for name in ('self_attn.q_proj', 'self_attn.k_proj', 'cross_attn.q_proj', 'cross_attn.output_proj', 'mlp.layer1', 'mlp.layer2'):
             self.assertEqual(self.s.layer_role('blocks.2.' + name), 'image')

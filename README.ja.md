@@ -4,6 +4,8 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Thanks to everyone using my code](#thanks-to-everyone-using-my-code)
 
+**[1.5.5](docs/releases/release-1.5.5.md)** GGUF・FP8 の領域 LoRA 適用を修正 · FLUX.3 のテキストキャッシュと参照画像の併用に対応 · CUDA ストリームとメモリ管理を改善
+
 **[1.5.4](docs/releases/release-1.5.4.md)** YOLO 検出モデル（`.pt`・`.pth`）の読み込み前に静的検査を実施 · カタログ掲載ファイルの SHA-256 を照合
 
 **[1.5.3](docs/releases/release-1.5.3.md)** SnapRef MOSS v4.1 · キャラクターと画風の強度を個別に調整 · [SnapRef 画像付きガイド](docs/snapref-mix.md)

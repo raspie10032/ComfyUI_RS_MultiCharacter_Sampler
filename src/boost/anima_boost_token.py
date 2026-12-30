@@ -8,6 +8,7 @@ from functools import partial
 import torch
 from torch.nn import functional as F
 
+from .anima_boost_cuda import _capturing
 from .token_lora import caption_affinity, caption_constants, prepare_factors, selected_caption_affinity
 
 
@@ -199,6 +200,8 @@ class TokenBoost:
                 if not torch.equal(result.view(torch.int16), expected.view(torch.int16)):
                     raise RuntimeError('BF16 slot update differs from native operators')
                 self.verified[key] = True
+        except torch.cuda.OutOfMemoryError:
+            raise
         except (RuntimeError, ValueError, KeyError, OSError) as error:
             self.verified[key] = False
             log.warning('RS Anima Boost: using native slot updates for %s (%s)', key, error)
@@ -248,7 +251,7 @@ class TokenBoost:
         if self.verified.get(key) is False:
             return None
 
-        if adapter_count > 2:
+        if adapter_count > 2 or _capturing(x.device):
             return None
         ops.run_every_op()
         with ops.CastBiasWeightContext(layer, x, offloadable=True) as (weight, bias):
@@ -282,6 +285,8 @@ class TokenBoost:
                     if not torch.equal(output.view(torch.int16), expected.view(torch.int16)):
                         raise RuntimeError('BF16 output differs from native operators')
                     self.verified[key] = True
+            except torch.cuda.OutOfMemoryError:
+                raise
             except Exception as error:
                 self.verified[key] = False
                 log.warning('RS Anima Boost: using native %s on %s (%s)', kind, x.device, error)
@@ -392,6 +397,8 @@ class TokenBoost:
                     torch.index_select(selected, 2, heads, out=keys)
                     graph.replay()
                 result = value.clone()
+            except torch.cuda.OutOfMemoryError:
+                raise
             except (RuntimeError, TypeError) as error:
                 self.graph_failed = True
                 self.graphs.clear()

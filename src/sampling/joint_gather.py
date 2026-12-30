@@ -71,8 +71,12 @@ def select(runtime, q, k, v, axis):
                                  torch.equal(a.view(torch.uint8), b.view(torch.uint8))
                                  for a, b in zip(reference, candidate, strict=True))
                 break
-            except _fallback_errors() as error:
-                if runtime.gather is not _triton or isinstance(error, torch.cuda.OutOfMemoryError):
+            except torch.cuda.OutOfMemoryError:
+                if reference is None:
+                    raise
+                return reference
+            except _fallback_errors():
+                if runtime.gather is not _triton:
                     count("gather_unavailable")
                     runtime.gather = False
                     return reference

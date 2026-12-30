@@ -121,6 +121,8 @@ class _GateProduct:
                 if audit is not None:
                     audit[activation] += 1
                 return out
+            except torch.cuda.OutOfMemoryError:
+                raise
             except kernel_errors() as error:
                 self.verified[key] = False
                 log.warning("RS Model Boost used native %s for %s (%s)", activation, key, error)

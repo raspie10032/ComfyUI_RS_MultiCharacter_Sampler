@@ -26,6 +26,8 @@ def _backend():
                     return ck
             except NoCapableBackendError:
                 pass
+    except torch.cuda.OutOfMemoryError:
+        raise
     except _ERRORS:
         pass
     return None
@@ -110,6 +112,8 @@ class _Call:
             else:
                 pair = ck.quantize_int8_rowwise_convrot64(dense, 256)
                 out = _project(ops, x, a, pair)
+        except torch.cuda.OutOfMemoryError:
+            raise
         except _ERRORS:
             out = None
         if out is None:
@@ -135,6 +139,8 @@ class _Call:
         ops.run_every_op()
         try:
             out = _project(ops, x, op, pair)
+        except torch.cuda.OutOfMemoryError:
+            raise
         except _ERRORS:
             out = None
         if out is None:

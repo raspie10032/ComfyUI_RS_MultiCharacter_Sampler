@@ -108,6 +108,16 @@ def _forward(block, original, mx):
     return forward
 
 
+def _activation_table(device):
+    from ..moss_situ import _tables
+    gate, hidden, ready = _tables(device)
+    stream = torch.cuda.current_stream(device)
+    stream.wait_event(ready)
+    gate.record_stream(stream)
+    hidden.record_stream(stream)
+    return torch.cat([hidden, gate])
+
+
 class Scope:
     def __init__(self, mode):
         self.mode = mode
@@ -118,7 +128,6 @@ class Scope:
         from ..generic_boost import _patch_lock
         from ..moss_blackwell import _eligible
         from ..krea2_boost import _source_signature
-        from ..moss_situ import _tables
         from .calibrated import calibrated_weight
 
         net = guider.inner_model.diffusion_model
@@ -134,8 +143,7 @@ class Scope:
             saved = _active.set(active)
             try:
                 bad = torch.zeros(1, device=device, dtype=torch.int32)
-                gate, hidden, _ = _tables(bad.device)
-                table = torch.cat([hidden, gate])
+                table = _activation_table(bad.device)
                 with _patch_lock:
                     for block in net.layers:
                         if type(block) is not core.Block or not block.fused_qkv or "forward" in vars(block):
@@ -159,8 +167,9 @@ class Scope:
                     raise FloatingPointError("Nonfinite MXFP8 activations")
                 return result
             finally:
-                for block, fn in reversed(installed):
-                    if vars(block).get("forward") is fn:
-                        del block.forward
+                with _patch_lock:
+                    for block, fn in reversed(installed):
+                        if vars(block).get("forward") is fn:
+                            del block.forward
                 active.clear()
                 _active.reset(saved)

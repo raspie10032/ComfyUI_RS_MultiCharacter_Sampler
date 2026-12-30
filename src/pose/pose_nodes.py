@@ -211,16 +211,17 @@ def register_preview_route():
     try:
         from server import PromptServer
         from aiohttp import web
-        instance=PromptServer.instance
-    except (ImportError,AttributeError):
+    except ImportError:
+        return
+    instance = getattr(PromptServer, 'instance', None)
+    if instance is None:
         return
     @instance.routes.post('/rs_mc/pose_masks/preview')
     async def preview(request):
         try:
-            if request.content_length and request.content_length > 2*1024*1024:
-                raise ValueError('OpenPose JSON is too large.')
             import asyncio
-            args=await request.json()
+            from .http_body import read_text
+            args = json.loads(await read_text(request, 2 * 1024 * 1024, 'OpenPose JSON is too large.'))
             if not isinstance(args,dict): raise ValueError('Expected pose JSON settings.')
             result=await asyncio.to_thread(preview_payload,args.get('pose_json',''),args.get('thickness',1.),
                 args.get('confidence',.2),args.get('canvas_width',512),args.get('canvas_height',768),args.get('pose_image',NO_POSE_IMAGE))

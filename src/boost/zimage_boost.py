@@ -61,6 +61,8 @@ class ZImagePointwise:
                     self.verified[key] = torch.equal(out.view(torch.int16), reference.view(torch.int16))
                     if not self.verified[key]:
                         return reference
+            except torch.cuda.OutOfMemoryError:
+                raise
             except kernel_errors() as error:
                 self.verified[key] = False
                 log.debug("RS Z-Image pointwise kernel unavailable for %s (%s)", key, error)

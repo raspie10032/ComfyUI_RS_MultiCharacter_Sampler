@@ -11,7 +11,8 @@ from zipfile import BadZipFile, ZipFile
 import torch
 
 from . import portable_cuda
-from .anima_boost_cuda import _Kernel, _check, _driver, _encode_tensor_map, _pointer, _tensor_map
+from .anima_boost_cuda import _context_cache, _module_from_image, _stream
+from .anima_boost_cuda import _Kernel, _check, _driver, _encode_tensor_map, _tensor_map
 
 
 _BUNDLE = Path(__file__).with_name("moss_boost_attention_kernels.zip")
@@ -25,7 +26,7 @@ _QUERY_TILE = 64
 _DESCRIPTOR = Struct("<128sIIQQ")
 
 
-@lru_cache(maxsize=16)
+@_context_cache
 def _load_kernel(device, arch, name):
     try:
         if portable_cuda.use_ptx(str(arch)):
@@ -38,13 +39,8 @@ def _load_kernel(device, arch, name):
         raise RuntimeError(f"Invalid packaged MOSS Boost kernel for sm_{arch}") from error
 
     driver = _driver()
-    module = _pointer()
-    _check(driver.cuModuleLoadData, ct.byref(module), ct.cast(ct.c_char_p(image), _pointer))
-    try:
+    with _module_from_image(driver, image) as module:
         return _Kernel(driver, module, **metadata)
-    except Exception:
-        driver.cuModuleUnload(module)
-        raise
 
 
 def _supports_qkv(q, k, v, heads):
@@ -68,7 +64,8 @@ def _kv_map(pointer, rows, stride):
     return _DESCRIPTOR.pack(ct.string_at(address, 128), rows, _CHANNELS, stride, 1)
 
 
-def _launch(q, k, v, arch, name, mask_ptr, *, out=None):
+def _launch(q, k, v, arch, name, mask=None, *, out=None):
+    mask_ptr = 0 if mask is None else mask.data_ptr()
     queries, keys = q.size(1), k.size(1)
     device = q.device
     with torch.cuda.device(device):
@@ -87,7 +84,7 @@ def _launch(q, k, v, arch, name, mask_ptr, *, out=None):
                          + _TMA_TAIL.pack(out.data_ptr(), mask_ptr, queries, keys,
                                           _HEAD_WIDTH, q.stride(1), 0, 0))
         grid = ((queries + _QUERY_TILE - 1) // _QUERY_TILE, _HEADS, 1)
-        kernel(grid, torch.cuda.current_stream(device).cuda_stream, arguments)
+        kernel(grid, _stream(device, q, k, v, mask), arguments)
     return out
 
 
@@ -107,7 +104,7 @@ def masked_attention(q, k, v, heads, mask):
     if arch < 80 or ((arch != 120 or portable_cuda.prefer_ptx()) and keys < 2600):
         return None
 
-    return _launch(q, k, v, arch, "masked", mask.data_ptr())
+    return _launch(q, k, v, arch, "masked", mask)
 
 
 def unmasked_attention(q, k, v, heads):
@@ -123,10 +120,10 @@ def unmasked_attention(q, k, v, heads):
         out = q.new_empty(q.shape)
         name = "flash-64" if k.size(1) >= 3800 else "flash-32"
         for i, part in enumerate(parts):
-            _launch(*part, 120, name, 0, out=out[i:i+1])
+            _launch(*part, 120, name, out=out[i:i+1])
         return out
     if (portable_cuda.prefer_ptx() or not _supports_qkv(q, k, v, heads) or not 2600 <= k.size(1) < 6500
             or not 768 <= q.size(1) < 6500 or torch.cuda.get_device_capability(q.device) != (12, 0)):
         return None
     name = "flash-64" if k.size(1) >= 3800 else "flash-32"
-    return _launch(q, k, v, 120, name, 0)
+    return _launch(q, k, v, 120, name)

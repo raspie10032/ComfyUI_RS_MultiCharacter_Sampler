@@ -287,6 +287,17 @@ class AdapterTests(unittest.TestCase):
                 expected = F.conv2d(self.x, merged, layer.bias, padding=1)
                 torch.testing.assert_close(self.run_plan(plan,.7,base.diffusion_model), expected, atol=3e-6, rtol=2e-5)
 
+    def test_bias_only_preserves_autocast_output(self):
+        for module, x in ((torch.nn.Linear(8, 8), self.x),
+                          (torch.nn.Conv2d(8, 8, 1), torch.randn(1, 8, 2, 3))):
+            correction = torch.full((8,), .125)
+            patches = {'bias': [('layer.bias', ('diff', (correction,)), None)]}
+            with torch.autocast('cpu', dtype=torch.bfloat16):
+                base = module(x)
+                actual = self.delta.delta_forward(module, module, patches, 1., x)
+            self.assertEqual(actual.dtype, base.dtype)
+            torch.testing.assert_close(actual, base + .125, rtol=0, atol=0)
+
     def test_convolution_norm_and_bias_differences_match_native(self):
         from comfy import model_base
         cases = [(torch.nn.Conv1d(4,4,3,padding=1), torch.randn(2,4,7)),

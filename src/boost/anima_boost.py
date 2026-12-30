@@ -14,7 +14,7 @@ from .anima_attention import native_attention_override, sdpa_configuration
 from .anima_boost_blackwell import (
     AdaFeedForward, BlackwellBlockBoost, RegionalTextAttention, can_pack_key_norm, resolve_mma_tie,
 )
-from .anima_boost_cuda import supports_bundled_cuda_platform
+from .anima_boost_cuda import _capturing, _context_id, supports_bundled_cuda_platform
 from .anima_boost_cfg import int8_fast_ops
 from .anima_boost_log import SAMPLE_LOG, SampleLog, attention_label
 from .anima_boost_text import COMPACT_REFERENCE, TEXT_KV_KEY, TextKV, UncachedText, sample_text_kv
@@ -30,7 +30,8 @@ _failed_adaln_devices = set()
 
 
 @lru_cache(maxsize=None)
-def _backend(device):
+def _backend(device, context_id=None):
+    # Include the current CUDA context in the key for the validated kernel.
     if torch.cuda.get_device_capability(device)[0] < 8:
         return None
     try:
@@ -39,9 +40,25 @@ def _backend(device):
         normalize = load_adaln(device)
         log.info("RS Anima Boost: verified BF16 AdaLN on %s", torch.cuda.get_device_name(device))
         return normalize
+    except torch.cuda.OutOfMemoryError:
+        raise
     except (AttributeError, ImportError, OSError, RuntimeError) as error:
         log.warning("RS Anima Boost: using native AdaLN on %s (%s)", device, error)
         return None
+
+
+def _normalizer(device):
+    if device in _failed_adaln_devices:
+        return None
+    with torch.cuda.device(device):
+        try:
+            return _backend(device, _context_id())
+        except torch.cuda.OutOfMemoryError:
+            raise
+        except (RuntimeError, OSError) as error:
+            _failed_adaln_devices.add(device)
+            log.warning('RS Anima Boost: no CUDA context on %s (%s)', device, error)
+            return None
 
 
 def _int8_label(blocks):
@@ -209,7 +226,9 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
                     report.reasons.add('frame modulation')
                 return native()
 
-        normalize = _backend(x.device) if bundled and x.device not in _failed_adaln_devices else None
+        if _capturing(x.device):
+            return native()
+        normalize = _normalizer(x.device) if bundled else None
 
         if (token_compatible and cfg is not None and options.get(TOKEN_BOOST_KEY) is None
                 and block.use_adaln_lora and isinstance(rope_emb, torch.Tensor) and rope_emb.shape[0] == 1):
@@ -263,6 +282,8 @@ def _boosted_block(block, original, norm_types, core, token_compatible, blackwel
                 core.comfy.ops.run_every_op()
                 try:
                     result = normalize(residual, scale, shift, norm.eps, update, gate)
+                except torch.cuda.OutOfMemoryError:
+                    raise
                 except (OSError, RuntimeError) as error:
                     _failed_adaln_devices.add(residual.device)
                     log.warning('RS Anima Boost: using native AdaLN on %s (%s)', residual.device, error)
@@ -627,6 +648,8 @@ class RegionalAttentionBoost:
                     by_tokens = self.audit.setdefault('blackwell_attention_calls_by_tokens', {})
                     by_tokens[tokens] = by_tokens.get(tokens, 0) + 1
                 break
+            except torch.cuda.OutOfMemoryError:
+                raise
             except Exception as error:
                 self.verified[signature] = False
                 log.warning('RS Anima Boost: regional attention variant failed on %s (%s)', q.device, error)

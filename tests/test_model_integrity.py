@@ -196,6 +196,14 @@ class DetectorTests(unittest.TestCase):
             self.resolve()
         self.download.assert_not_called()
 
+    def test_unknown_detector_suffix_stops_before_provider_dispatch(self):
+        for name in ('file.bin', 'file.PKL', 'file.ckpt', 'weights', 'model.onnx.zip'):
+            with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, "DETECTION_MODEL_SCAN"):
+                det.ensure_detection_model('bbox/' + name, self.progress)
+        self.download.assert_not_called()
+        self.paths.get_full_path.assert_not_called()
+        self.assertIsNone(det.ensure_detection_model('bbox/foo.ONNX', self.progress))
+
     def test_custom_pt_and_pth_must_pass_and_are_never_downloaded(self):
         self.scan.side_effect = pt.scan_detector
         self.target.write_bytes(detector())

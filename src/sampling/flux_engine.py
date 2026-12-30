@@ -175,8 +175,10 @@ class FluxRouting(JointRouting):
             index = int((sigmas - timestep[0]).abs().argmin())
             sigma = sigmas[min(index+1, len(sigmas)-1)].reshape(1).to(x)
             target = dm.ref_time_in(timestep_embedding(sigma, 256))
+        # Early text and image blocks can both carry regional adapter deltas.
+        cacheable = not dm.flow_map and not self.regional_loras
+
         def refine(c, key):
-            cacheable = not dm.flow_map and not self.regional_loras
             if cacheable and key in self.text_cache:
                 return self.text_cache[key]
             states, _ = dm.preprocess_conds(c.to(x), vec_target=target, transformer_options=options)
@@ -192,11 +194,17 @@ class FluxRouting(JointRouting):
             states = None
             if refs:
                 cache_key = ('refs', str(xb.device), str(xb.dtype))
-                if not dm.flow_map and cache_key in self.text_cache:
+                if cacheable and cache_key in self.text_cache:
                     states = self.text_cache[cache_key]
                 else:
-                    _, states = dm.preprocess_conds(context[:1].to(xb), refs, vec_target=target, transformer_options=branch_options)
-                    if not dm.flow_map: self.text_cache[cache_key] = states
+                    # ComfyUI may supply only refined common states. Early modes
+                    # run independently, so a single raw region token suffices
+                    # for the discarded text branch, even with cached text.
+                    raw = context if context is not None else previous[0][0]
+                    _, states = dm.preprocess_conds(raw[:1, :1].to(xb), refs, vec_target=target,
+                                                    transformer_options=branch_options)
+                    if cacheable:
+                        self.text_cache[cache_key] = states
             self.reference_lengths = [r.shape[-2]*r.shape[-1] for r in refs]
             self.reference_audit['reference_lengths'] = self.reference_lengths
             return executor(xb, tb, context=None, transformer_options=branch_options,

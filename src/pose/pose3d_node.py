@@ -185,11 +185,8 @@ def register_routes():
     async def pose3d_preview(request):
         try:
             import asyncio
-            if request.content_length and request.content_length > 100_000:
-                raise ValueError('3D scene exceeds 100 KB.')
-            raw = await request.text()
-            if len(raw) > 100_000:
-                raise ValueError('3D scene exceeds 100 KB.')
+            from .http_body import read_text
+            raw = await read_text(request, 100_000, '3D scene exceeds 100 KB.')
             return web.json_response(await asyncio.to_thread(preview_payload, raw))
         except (ValueError, TypeError, KeyError) as error:
             return web.json_response({'error': str(error)}, status=400)

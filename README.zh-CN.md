@@ -4,6 +4,8 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [Thanks to everyone using my code](#thanks-to-everyone-using-my-code)
 
+**[1.5.5](docs/releases/release-1.5.5.md)** 修复 GGUF 和 FP8 区域 LoRA 的应用问题 · FLUX.3 可同时使用文本缓存与参考图 · 改进 CUDA 流与显存管理
+
 **[1.5.4](docs/releases/release-1.5.4.md)** 加载 YOLO 检测模型（`.pt`、`.pth`）前进行静态检查 · 校验目录中模型的 SHA-256
 
 **[1.5.3](docs/releases/release-1.5.3.md)** SnapRef MOSS v4.1 · 独立调节角色与画风强度 · [SnapRef 图文指南](docs/snapref-mix.md)

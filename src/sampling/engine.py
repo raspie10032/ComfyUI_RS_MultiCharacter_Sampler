@@ -215,8 +215,8 @@ class AnimaRouting:
         weighted = self.mode in WEIGHTED
         weak_spatial = self.mode in ("weighted_static", "character_first")
         separation = 0.
+        progress = sigma_progress(record["sigma"], self.sigmas)
         if weighted:
-            progress = sigma_progress(record["sigma"], self.sigmas)
             if weak_spatial:
                 if self.spatial_separation_schedule == "step_3x0.1":
                     separation = stepped_spatial_separation(progress, len(self.sigmas), self.initial_spatial_separation)
@@ -227,7 +227,10 @@ class AnimaRouting:
                 elif self.spatial_separation_schedule == "hold2_step1x0.4":
                     separation = hold2_decay_spatial_separation(progress, len(self.sigmas), self.initial_spatial_separation)
                 elif self.spatial_separation_schedule == "hold_decay":
-                    separation = hold_decay_spatial_separation(progress, len(self.sigmas), self.initial_spatial_separation, self.boundary_hold_steps, self.boundary_decrement)
+                    # Schedulers may coalesce repeated steps (e.g. beta).
+                    separation = hold_decay_spatial_separation(
+                        progress, len(self.sigmas), self.initial_spatial_separation,
+                        min(self.boundary_hold_steps, len(self.sigmas)), self.boundary_decrement)
                 elif self.spatial_separation_schedule == "release_step2":
                     separation = release_step2_spatial_separation(progress, len(self.sigmas), self.initial_spatial_separation)
                 else:

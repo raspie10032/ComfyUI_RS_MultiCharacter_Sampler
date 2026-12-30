@@ -128,8 +128,17 @@ class JointGatherTests(unittest.TestCase):
                     fn.side_effect = torch.cuda.OutOfMemoryError("simulated kernel allocation failure")
                 pack = gather.select(runtime, q, k, v, 1)
                 self.assert_bytes(pack(ids, ids, None), expected)
-                self.assertIsNone(pack(ids, ids, None))
-                self.assertEqual(fn.call_count, int(error != "budget"))
+                if error == "oom":
+                    fn.side_effect = None
+                    fn.return_value = expected
+                    self.assert_bytes(pack(ids, ids, None), expected)
+                    self.assertEqual(fn.call_count, 2)
+                    fn.side_effect = torch.cuda.OutOfMemoryError("after verification")
+                    with self.assertRaises(torch.cuda.OutOfMemoryError):
+                        pack(ids, ids, None)
+                else:
+                    self.assertIsNone(pack(ids, ids, None))
+                    self.assertEqual(fn.call_count, int(error != "budget"))
         runtime = boost.Runtime(65536, torch.cuda.current_stream())
         runtime.gather = fn = Mock(return_value=expected)
         pack = gather.select(runtime, q, k, v, 1)

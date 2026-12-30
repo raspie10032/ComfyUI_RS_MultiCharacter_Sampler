@@ -132,6 +132,8 @@ class KreaBoost:
         reference = native() if verified is None and reference_first else None
         try:
             out = candidate()
+        except torch.cuda.OutOfMemoryError:
+            raise
         except _KERNEL_ERRORS as error:
             self.audit.setdefault('kernel_fallback_reason', str(error))
             self.verified[key] = False

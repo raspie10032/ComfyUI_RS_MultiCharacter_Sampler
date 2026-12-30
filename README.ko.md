@@ -4,6 +4,8 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Thanks to everyone using my code](#thanks-to-everyone-using-my-code)
 
+**[1.5.5](docs/releases/release-1.5.5.md)** GGUF·FP8 지역 LoRA 적용 오류 수정 · FLUX.3 텍스트 캐시와 참조 이미지 호환 · CUDA 스트림 및 메모리 처리 개선
+
 **[1.5.4](docs/releases/release-1.5.4.md)** YOLO 검출 모델(`.pt`·`.pth`) 로드 전 정적 검사 · 카탈로그 파일 SHA-256 검증
 
 **[1.5.3](docs/releases/release-1.5.3.md)** SnapRef MOSS v4.1 · 인물·화풍 강도 독립 조절 · [SnapRef 이미지 비교와 사용법](docs/snapref-mix.md)

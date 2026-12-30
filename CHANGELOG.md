@@ -6,6 +6,7 @@ versions and downloadable assets, see [GitHub Releases](https://github.com/raspi
 
 | Version | Main change | Details |
 | --- | --- | --- |
+| **1.5.5** | Restore regional LoRA effects on packed weights, fix FLUX.3 reference caching and improve CUDA and loader reliability. | [Sampling fixes and compatibility](docs/releases/release-1.5.5.md) |
 | **1.5.4** | Check YOLO detector files before loading, verify catalog and SnapRef model hashes and reorganize sources and examples. | [Detector checks and compatibility](docs/releases/release-1.5.4.md) |
 | **1.5.3** | Independent character and style strengths for SnapRef MOSS v4. | [Controls and migration](docs/releases/release-1.5.3.md) |
 | **1.5.2** | Fuse MOSS MXFP8 scale restoration and BF16 conversion on Blackwell. | [Sampling benchmarks](docs/releases/release-1.5.2.md) |

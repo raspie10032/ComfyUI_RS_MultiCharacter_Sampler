@@ -1,20 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Runtime-width gated products. The CUDA driver compiles the embedded PTX."""
 
-import ctypes as ct
-from functools import lru_cache
 from struct import Struct
-from threading import Lock
 
 import torch
 
-from .anima_boost_cuda import _Kernel, _bind_driver_function, _check, _driver
+from .anima_boost_cuda import _Kernel, _context_cache, _driver, _module_from_image, _stream
 
 
 _THREADS = 128
 _ARGS = Struct("=8Q")
-_module_lock = Lock()
-_kernels = {}
 
 
 def _kernel_source(dtype, lanes):
@@ -104,28 +99,12 @@ ROW:
     return symbol, source.encode("ascii")
 
 
-@lru_cache(maxsize=1)
-def _get_context():
-    return _bind_driver_function(_driver(), "cuCtxGetCurrent", [ct.POINTER(ct.c_void_p)])
-
-
-def _kernel(context, dtype, lanes):
-    key = (context, dtype, lanes)
-    kernel = _kernels.get(key)
-    if kernel is not None:
-        return kernel
-    with _module_lock:
-        if key not in _kernels:
-            symbol, source = _kernel_source(dtype, lanes)
-            driver = _driver()
-            module = ct.c_void_p()
-            _check(driver.cuModuleLoadData, ct.byref(module), ct.c_char_p(source))
-            try:
-                _kernels[key] = _Kernel(driver, module, symbol, _THREADS, 0)
-            except Exception:
-                driver.cuModuleUnload(module)
-                raise
-        return _kernels[key]
+@_context_cache
+def _kernel(dtype, lanes):
+    symbol, source = _kernel_source(dtype, lanes)
+    driver = _driver()
+    with _module_from_image(driver, source) as module:
+        return _Kernel(driver, module, symbol, _THREADS, 0)
 
 
 def launch(value, gate, lookup, out, width, value_row_stride, gate_row_stride, activation):
@@ -146,7 +125,5 @@ def launch(value, gate, lookup, out, width, value_row_stride, gate_row_stride, a
     grid = ((width + columns_per_block - 1) // columns_per_block, min(rows, 65535), 1)
     arguments = _ARGS.pack(*pointers, width, value_row_stride, gate_row_stride, rows)
     with torch.cuda.device(value.device):
-        stream = torch.cuda.current_stream(value.device)
-        context = ct.c_void_p()
-        _check(_get_context(), ct.byref(context))
-        _kernel(context.value, dtype, lanes)(grid, stream.cuda_stream, arguments)
+        stream = _stream(value.device, value, gate, lookup, out)
+        _kernel(dtype, lanes)(grid, stream, arguments)

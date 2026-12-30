@@ -34,6 +34,17 @@ def layer_role(path):
     raise SharedLoraUnsupported(f"Shared regional LoRA does not support layer {path!r}.")
 
 
+def _delta(adapter, x, base):
+    # The packed storage type and the default GPU can both differ from the
+    # running layer. Keep one compute copy, always recasting from the source.
+    up, down = adapter.weights[:2]
+    if (up.device != x.device or down.device != x.device
+            or up.dtype != x.dtype or down.dtype != x.dtype):
+        source = adapter.rs_mc_source_weights
+        adapter.weights = (source[0].to(x), source[1].to(x), *source[2:])
+    return adapter.h(x, base).to(dtype=base.dtype)
+
+
 class SharedRegionalLora:
     def __init__(self, loras, model, masks, regions):
         try:
@@ -75,7 +86,7 @@ class SharedRegionalLora:
                 by_name[name] = [plan, torch.zeros_like(masks[0]), [0.] * len(regions), set()]
             entry = by_name[name]
             entry[2][slot] = record['strength_model']
-            if hook not in entry[3]:
+            if hook in grouped and hook not in entry[3]:
                 entry[1] += grouped[hook] * record['strength_model']
                 entry[3].add(hook)
         for plan, mask, strengths, _ in by_name.values():
@@ -134,7 +145,7 @@ class SharedRegionalLora:
             if role == 'image' and reference_frame and x.numel()//(x.shape[0]*x.shape[-1]) == (1+int(reference_frame))*grid[0]*grid[1]:
                 weights = torch.cat([weights]+[torch.zeros_like(weights)]*int(reference_frame))
             weights = weights.reshape((1, *x.shape[1:-1], 1))
-            base = base + adapter.h(x, base) * weights
+            base = base + _delta(adapter, x, base) * weights
             self.audit['adapter_calls'] += 1
         return base
 
@@ -154,7 +165,7 @@ class SharedRegionalLora:
             grid = original_grid
         for adapter, mask, strengths in adapters:
             weights = self.token_weights(mask, strengths, grid, lengths, base.device, base.dtype, role)
-            base = base + adapter.h(x, base) * weights[None, :, None]
+            base = base + _delta(adapter, x, base) * weights[None, :, None]
             self.audit['adapter_calls'] += 1
         return base
 
@@ -163,7 +174,8 @@ class SharedRegionalLora:
         from comfy.weight_adapter.bypass import BypassForwardHook
         layers = {}
         for plan, mask, strengths in self.entries:
-            for path, (_, adapter, _) in zip(plan.layer_paths, plan.layers):
+            for path, (_, adapter, source) in zip(plan.layer_paths, plan.layers):
+                adapter.rs_mc_source_weights = source
                 layers.setdefault(path, []).append((adapter, mask, strengths))
         previous = []
         try:
@@ -172,10 +184,8 @@ class SharedRegionalLora:
                 if not linear_layer(module) or any(tuple(module.weight.shape) != a.rs_mc_full_shape for a, _, _ in adapters):
                     raise ValueError(f"Shared regional LoRA: incompatible runtime layer {path!r}.")
                 for adapter, _, _ in adapters:
-                    # Native setup handles dtype/device and adapter alpha/rank.
-                    helper = BypassForwardHook(module, adapter, multiplier=1.)
-                    from comfy.model_management import get_torch_device
-                    helper._move_adapter_weights_to_device(get_torch_device(), module.weight.dtype)
+                    # Initialize native layer metadata and multiplier only.
+                    BypassForwardHook(module, adapter, multiplier=1.)
                 state = {k: module.__dict__[k] for k in ('forward', 'comfy_force_forward') if k in module.__dict__}
                 previous.append((module, state))
                 layer_forward = self.sdxl_layer_forward if getattr(self, 'is_sdxl', False) else self.layer_forward

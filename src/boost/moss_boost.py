@@ -6,7 +6,7 @@ from contextlib import contextmanager
 import torch
 
 from . import portable_cuda
-from .anima_boost_cuda import supports_bundled_cuda_platform
+from .anima_boost_cuda import _capturing, supports_bundled_cuda_platform
 
 
 def _layout(tensor):
@@ -81,7 +81,7 @@ class MossAttentionBoost:
                 or patcher is None or patcher.current_hooks is not None or patcher.forced_hooks is not None
                 or getattr(patcher, "weight_wrapper_patches", None)
                 or getattr(patcher, "object_patches", None) or getattr(patcher, "object_patches_backup", None)
-                or patcher.model_options.get("model_function_wrapper")):
+                or patcher.model_options.get("model_function_wrapper") or _capturing(x.device)):
             yield
             return
         from .moss_boost_projection import projection_scope
@@ -94,7 +94,7 @@ class MossAttentionBoost:
             self.active = False
 
     def kernel_attention(self, original, q, k, v, heads, mask, **kwargs):
-        if (not self.active or kwargs.get("skip_reshape") or kwargs.get("skip_output_reshape")
+        if (not self.active or (q.is_cuda and _capturing(q.device)) or kwargs.get("skip_reshape") or kwargs.get("skip_output_reshape")
                 or kwargs.get("enable_gqa") or kwargs.get("scale") is not None):
             return None
         key = ("attention", _sdpa_settings(original), heads, *map(_layout, (q, k, v)),
@@ -119,6 +119,8 @@ class MossAttentionBoost:
                         self.exact[key] = False
                         return None
                 candidate = kernels.unmasked_attention(q, k, v, heads)
+        except torch.cuda.OutOfMemoryError:
+            raise
         except (ImportError, KeyError, OSError, RuntimeError, TypeError, ValueError):
             self.exact[key] = False
             self.count("attention_kernel_fallbacks")
@@ -139,13 +141,15 @@ class MossAttentionBoost:
                   heads, kwargs.get('scale'), kwargs.get('enable_gqa'),
                   kwargs.get('skip_reshape'), kwargs.get('skip_output_reshape'))
         verified = self.layouts.get(layout)
-        if verified is False:
+        if verified is False or (verified is None and q.is_cuda and _capturing(q.device)):
             self.audit['dense_fallback_calls'] += 1
             return original(q, k, v, heads, mask=mask.contiguous(), **kwargs)
         if verified is None:
             dense = original(q, k, v, heads, mask=mask.contiguous(), **kwargs)
             try:
                 compact = original(q, k, v, heads, mask=mask, **kwargs)
+            except torch.cuda.OutOfMemoryError:
+                raise
             except (RuntimeError, NotImplementedError):
                 matches = False
             else:
@@ -160,6 +164,8 @@ class MossAttentionBoost:
         else:
             try:
                 compact = original(q, k, v, heads, mask=mask, **kwargs)
+            except torch.cuda.OutOfMemoryError:
+                raise
             except (RuntimeError, NotImplementedError):
                 self.layouts[layout] = False
                 self.audit['rejected_layouts'] += 1

@@ -76,7 +76,7 @@ def token_groups(masks, height, width, device=None, boxes=False):
                 membership[slot] = (owners == point) & ~occupied & (coverage[slot] > 1e-6)
     if not membership.any(1).all():
         raise ValueError("A region has no image tokens. Boxes may fully cover a point region; reduce/move them, spread the points, or increase image size. / 상자가 좌표 영역을 완전히 덮었거나 영역이 너무 작습니다. 상자 크기·위치나 좌표 간격을 조정해 주세요.")
-    codes = (membership.long() * (2 ** torch.arange(len(masks)))[:, None]).sum(0)
+    codes = (membership.long() * (2 ** torch.arange(len(masks), device=masks.device))[:, None]).sum(0)
     cells = [(tuple(i for i in range(len(masks)) if code & (1 << i)),
               (codes == code).nonzero().flatten().to(device)) for code in codes.unique().tolist()]
     groups = [row.nonzero().flatten().to(device) for row in membership]

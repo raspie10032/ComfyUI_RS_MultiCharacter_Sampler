@@ -166,6 +166,8 @@ class GatedResidual:
                     launch(x, branch, gate, out)
                     reference = x.clone().add_(branch * gate)
                     self.verified[key] = torch.equal(out.view(torch.int16), reference.view(torch.int16))
+                except torch.cuda.OutOfMemoryError:
+                    raise
                 except Exception as error:
                     # Optional Triton versions have different driver/compiler exception types.
                     self.verified[key] = False

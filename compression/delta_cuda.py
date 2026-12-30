@@ -1,35 +1,36 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """RSDELTA1 rANS on the current PyTorch stream. No local compiler or shared library."""
 import ctypes as ct
-from functools import lru_cache
 from pathlib import Path
 from zipfile import ZipFile
 
 import numpy as np
 import torch
 
-from ..anima_boost_cuda import _driver, _check
+from ..anima_boost_cuda import _driver, _check, _context_cache, _module_from_image
 
 T = 16384
 CDF_BYTES = 2 * 257 * 2  # Second CDF is alignment padding in the byte format.
 
 
-@lru_cache(None)
+@_context_cache
 def _module(device, name):
     with ZipFile(Path(__file__).with_name('kernels.zip')) as bundle:
         ptx = bundle.read(name + '.ptx')
-    module = ct.c_void_p()
     try:
-        _check(_driver().cuModuleLoadData, ct.byref(module), ct.c_char_p(ptx))
+        with _module_from_image(_driver(), ptx) as module:
+            return module
+    except torch.cuda.OutOfMemoryError:
+        raise
     except RuntimeError as exc:
         raise RuntimeError("RSDELTA1 requires an NVIDIA GPU (SM80+) and a driver supporting CUDA 13 PTX.") from exc
-    return module
 
 
-@lru_cache(None)
+@_context_cache
 def _function(device, name, symbol):
     function = ct.c_void_p()
-    _check(_driver().cuModuleGetFunction, ct.byref(function), _module(device, name), symbol.encode())
+    function.module = _module(device, name)
+    _check(_driver().cuModuleGetFunction, ct.byref(function), function.module, symbol.encode())
     return function
 
 

@@ -122,7 +122,7 @@ def installed_models():
                     else:
                         encoder, clip_type, vae = ENCODERS[base]
                         def find(files, target):
-                            return next((file for file in files if file.rsplit('/', 1)[-1] == target), None)
+                            return next((file for file in files if file.replace('\\', '/').rsplit('/', 1)[-1] == target), None)
                         item.update(encoder=find(encoders, encoder), clip_type=clip_type, vae=find(vaes, vae))
                         if not item['encoder']:
                             item['missing'].append(f'Text encoder: {encoder}')

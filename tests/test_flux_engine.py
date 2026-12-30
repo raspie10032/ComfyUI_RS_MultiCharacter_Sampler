@@ -189,6 +189,25 @@ class NativeFluxTests(unittest.TestCase):
                 refined, _ = net.preprocess_conds(common)
                 cached = forward(executor,x,t,None,txt_states=refined,transformer_options=options)
                 torch.testing.assert_close(out,cached,atol=0,rtol=0)
+            if family == 'FLUX3' and not boxes and not flow_map:
+                routing.reference_plan = [dict(slot=0, strength=1.)]
+                routing.reference_latents = [torch.randn_like(x)]
+                routing.reference_audit = dict(calls=0, blocks_seen=[])
+                # Cold reference cache with only ComfyUI's processed common text.
+                cold = forward(executor, x, t, None, txt_states=refined, transformer_options=options)
+                routing.text_cache.clear()
+                uncached = forward(executor, x, t, common, transformer_options=options)
+                torch.testing.assert_close(cold, uncached, rtol=0, atol=0)
+                # Change only the image-conditioning projection between two LoRA passes.
+                routing.regional_loras = True
+                routing.text_cache.clear()
+                first = forward(executor, x, t, common, transformer_options=options)
+                net.emb_in["image_cond"].weight.neg_()
+                second = forward(executor, x, t, common, transformer_options=options)
+                self.assertFalse(torch.equal(first, second))
+                self.assertFalse(routing.text_cache)
+                routing.regional_loras = False
+                routing.reference_latents = []
             def broken(*args, **kwargs):
                 executor(*args, **kwargs)
                 raise RuntimeError('injected denoising failure')

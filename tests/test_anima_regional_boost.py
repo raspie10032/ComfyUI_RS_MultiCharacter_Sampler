@@ -91,7 +91,10 @@ class RegionalKernelTests(unittest.TestCase):
         core = SimpleNamespace(comfy=SimpleNamespace(ops=SimpleNamespace(run_every_op=lambda: None)))
         forward = boost._boosted_block(block, native, (type(norm),), core, False, None)
         opts = {boost.BOOST_KEY: True, boost.COUNT_ADALN: count}
-        result = forward(x, emb, None, adaln_lora_B_T_3D=offset, transformer_options=opts)
+        caption = x.new_ones(2, 3, 1024)
+        result = forward(x, emb, caption, adaln_lora_B_T_3D=offset, transformer_options=opts)
+        self.assertIsNone(attention.call_args_list[0].args[1])
+        self.assertIs(attention.call_args_list[1].args[1], caption)
         self.assertTrue(torch.equal(result, x))
         self.assertEqual(count.call_count, 3)
         self.assertEqual([c.args[0].shape for c in attention.call_args_list], [(2, 70, 2048)] * 2)

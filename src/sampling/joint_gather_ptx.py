@@ -1,18 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """One driver-JIT launch for regional Q/K/V gathers, including the optional value gain."""
-import ctypes as ct
 from struct import Struct
-from threading import Lock
 
 import torch
 
-from .anima_boost_cuda import _Kernel, _check, _driver
-from .gate_cuda import _get_context
+from .anima_boost_cuda import _Kernel, _context_cache, _driver, _module_from_image, _stream
 
 
 _ARGS = Struct("=9Q13I")
-_lock = Lock()
-_kernels = {}
 
 
 def _source(dtype, lanes):
@@ -129,23 +124,11 @@ NEXT:
 """.encode("ascii")
 
 
-def _kernel(context, dtype, lanes):
-    key = context, dtype, lanes
-    kernel = _kernels.get(key)
-    if kernel is not None:
-        return kernel
-    with _lock:
-        if key not in _kernels:
-            driver = _driver()
-            module = ct.c_void_p()
-            source = _source(dtype, lanes)
-            _check(driver.cuModuleLoadData, ct.byref(module), ct.c_char_p(source))
-            try:
-                _kernels[key] = _Kernel(driver, module, "gather", 128 // lanes, 0)
-            except Exception:
-                driver.cuModuleUnload(module)
-                raise
-        return _kernels[key]
+@_context_cache
+def _kernel(dtype, lanes):
+    driver = _driver()
+    with _module_from_image(driver, _source(dtype, lanes)) as module:
+        return _Kernel(driver, module, "gather", 128 // lanes, 0)
 
 
 def launch(q, k, v, queries, keys, gain, axis):
@@ -161,8 +144,6 @@ def launch(q, k, v, queries, keys, gain, axis):
     lanes = 4 if all(s % 4 == 0 for s in strides) and all(
         p % 8 == 0 for p in (*pointers[:3], *pointers[-3:])) else 1
     args = _ARGS.pack(*pointers, nq, nk, qrows, rows, width, q.shape[axis], k.shape[axis], *strides)
-    context = ct.c_void_p()
-    _check(_get_context(), ct.byref(context))
-    stream = torch.cuda.current_stream(q.device)
-    _kernel(context.value, q.dtype, lanes)((width // 128, min(rows, 65535), 1), stream.cuda_stream, args)
+    stream = _stream(q.device, *inputs, queries, keys, gain)
+    _kernel(q.dtype, lanes)((width // 128, min(rows, 65535), 1), stream, args)
     return outputs

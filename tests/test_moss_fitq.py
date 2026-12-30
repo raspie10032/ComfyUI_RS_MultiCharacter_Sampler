@@ -102,8 +102,8 @@ class MossFitqTests(unittest.TestCase):
         kernels = importlib.import_module(root.name + ".moss_boost_attention")
         q = torch.zeros(2, 4096, 4)
         q[1].fill_(7)
-        def launch(qi, ki, vi, arch, name, mask_ptr, *, out):
-            self.assertEqual((arch, name, mask_ptr), (120, "flash-64", 0))
+        def launch(qi, ki, vi, arch, name, mask=None, *, out):
+            self.assertEqual((arch, name, mask), (120, "flash-64", None))
             self.assertEqual(qi.size(0), 1)
             out.copy_(qi + ki + vi)
 

@@ -446,6 +446,25 @@ class NativeModelTests(unittest.TestCase):
     def test_krea_shape_native_attention_and_negative(self): self.joint('Krea2',boxes='shape')
     def test_moss_shape_native_attention_and_negative(self): self.joint('MOSS',boxes='shape')
 
+    def test_anima_cross_modes_and_shortened_hold_schedule(self):
+        engine = importlib.import_module(PKG + '.engine')
+        def invoke(x, t, context, **kwargs):
+            return context
+        invoke.class_obj = SimpleNamespace(blocks=[], patch_spatial=1)
+        for mode in ('cross', 'cross_self', 'cross_compact', 'cross_exclusive', 'character_first'):
+            with self.subTest(mode=mode):
+                audit = dict(forwards=[], restored_forwards=0)
+                router = engine.AnimaRouting([], torch.ones(1, 2, 2), mode, audit, 1,
+                                             spatial_separation_schedule='hold_decay', boundary_hold_steps=3)
+                router.contexts = [torch.randn(1, 1, 8)]
+                router.sigmas = [1., .5]
+                t = torch.tensor([.5])
+                out = router.forward(invoke, torch.randn(1, 4, 1, 2, 2), t, torch.randn(1, 1, 8),
+                                     transformer_options=dict(cond_or_uncond=[0], sigmas=t))
+                self.assertEqual(out.shape, (1, 2, 8))
+                if mode == 'character_first':
+                    self.assertEqual(audit['forwards'][0]['spatial_separation'], router.initial_spatial_separation)
+
     def test_anima_native_tensor_containers_and_backend_argument(self):
         from comfy import model_base
         if not hasattr(model_base, "Anima"):

@@ -186,7 +186,7 @@ class BlackwellBlockBoost:
                         return None
                     output = torch.empty_like(query)
                     args = _rope_args.pack(norm.weight.data_ptr(), rope.data_ptr(), output.data_ptr(), 0, 0)
-                    cuda.blackwell_tma(query, weight, f"tma-qk-rope-{batch}-{tokens}", output, args)
+                    cuda.blackwell_tma(query, weight, f"tma-qk-rope-{batch}-{tokens}", output, args, buffers=(norm.weight, rope))
                     results.append(output.unflatten(-1, (16, 128)))
             results.append(module.v_norm(module.v_proj(query).unflatten(-1, (16, 128))))
             if not checked:
@@ -196,6 +196,8 @@ class BlackwellBlockBoost:
             if count is not None:
                 count('qk_rope', tokens)
             return tuple(results)
+        except torch.cuda.OutOfMemoryError:
+            raise
         except _LOAD_ERRORS as error:
             self.verified[key] = False
             log.warning("RS Anima Boost: using native Q/K RoPE (%s)", error)
@@ -236,16 +238,18 @@ class BlackwellBlockBoost:
                     pointers = tuple(t.data_ptr() if t is not None else 0 for t in (out, table, skip, scale))
                     if tokens in TOKENS:
                         name = f"tma-ffn-{epilogue}-{batch}-{tokens}"
-                        cuda.blackwell_tma(values, weight, name, out, _ffn_args.pack(*pointers, 0, 0))
+                        cuda.blackwell_tma(values, weight, name, out, _ffn_args.pack(*pointers, 0, 0), buffers=(table, skip, scale))
                     else:
                         name = f"tma-ffn-runtime-{epilogue}"
                         args = _runtime_ffn_args.pack(*pointers, tokens, 0, 0)
-                        cuda.blackwell_tma(values, weight, name, out, args, image_tokens=tokens)
+                        cuda.blackwell_tma(values, weight, name, out, args, buffers=(table, skip, scale), image_tokens=tokens)
                     if not checked:
                         native = F.linear(values, weight)
                         native = gelu(native) if epilogue == 1 else torch.addcmul(skip, scale, native)
                         if not self._accept(key, _same(out, native)):
                             return None
+            except torch.cuda.OutOfMemoryError:
+                raise
             except _LOAD_ERRORS as error:
                 self.verified[key] = False
                 log.warning("RS Anima Boost: using native %s (%s)", part, error)
@@ -314,6 +318,8 @@ class AdaFeedForward:
                     if not self.verified[key]:
                         log.warning('RS Anima Boost: using native Ada FFN after a BF16 mismatch')
                         return None
+        except torch.cuda.OutOfMemoryError:
+            raise
         except _LOAD_ERRORS as error:
             self.verified[key] = False
             log.warning('RS Anima Boost: using native Ada FFN (%s)', error)
@@ -353,6 +359,8 @@ class AdaFeedForward:
                     if not self.verified[key]:
                         log.warning('RS Anima Boost: using native Ada FFN down after a BF16 mismatch')
                         return native
+        except torch.cuda.OutOfMemoryError:
+            raise
         except _LOAD_ERRORS as error:
             self.verified[key] = False
             log.warning('RS Anima Boost: using native Ada FFN down (%s)', error)
@@ -446,7 +454,7 @@ class RegionalTextAttention:
                     self.bias = torch.cat([_caption_bias(q, weights, 512, (512,) * n, None)
                                            for n in (1, 2)], 1)
                     self.bias_key = tuple(weights)
-                out = self._indexed(q, k, v, kinds, stream.cuda_stream, gain)
+                out = self._indexed(q, k, v, kinds, gain)
                 if not self.checked:
                     expected = route_cross(q, k, v, groups, lengths, kinds, weights=weights,
                                            character_gain=gain, attend=self.attend)
@@ -465,7 +473,7 @@ class RegionalTextAttention:
             log.warning('RS Anima Boost: using cell routing (%s)', error)
             return None
 
-    def _indexed(self, q, k, v, kinds, stream, gain):
+    def _indexed(self, q, k, v, kinds, gain):
         plan, background = self.plan
         pos = kinds.index(0)
         rows = q.shape[1]
@@ -479,6 +487,7 @@ class RegionalTextAttention:
             vb = scaled
         parts = kb.shape[1] // 32
         flags = torch.empty((parts, 16), dtype=torch.int32, device=q.device)
+        stream = cuda._stream(q.device, qb, kb, vb, self.bias, plan)
         args = _flags_args.pack(kb.data_ptr(), vb.data_ptr(), flags.data_ptr(), 2048, 2048, 0, 0)
         cuda._load_kernel(q.device, self.arch, 'text-index-flags')((parts, 16, 1), stream, args)
         args = _indexed_args.pack(*(t.data_ptr() for t in (qb, kb, vb, self.bias, dst, flags, plan)), rows, 0, 0)
@@ -542,7 +551,7 @@ class RegionalTextAttention:
                     self.verified[key] = False
                     return native(q, k, v, bias)
             with torch.cuda.device(q.device):
-                stream = torch.cuda.current_stream(q.device).cuda_stream
+                stream = cuda._stream(q.device, q, k, v, bias)
                 n = q.shape[1]
                 if not masked and not self._zero_tail(k, v, stream):
                     # Dense captions need just one failed probe per text entry.
@@ -581,6 +590,8 @@ class RegionalTextAttention:
                     else:
                         self.verified[key] = matches[0]
                     out = reference
+        except torch.cuda.OutOfMemoryError:
+            raise
         except _LOAD_ERRORS as error:
             self.verified[key] = False
             log.warning("RS Anima Boost: using native text attention (%s)", error)

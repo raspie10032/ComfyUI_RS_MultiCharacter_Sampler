@@ -101,6 +101,24 @@ class GGUFTests(unittest.TestCase):
                 self.assertNotIn("forward", self.layer.__dict__)
                 self.assertNotIn("comfy_force_forward", self.layer.__dict__)
 
+    def test_shared_lora_uses_activation_dtype_on_packed_weights(self):
+        shared = importlib.import_module(PKG + ".shared_lora").SharedRegionalLora
+        router = shared.__new__(shared)
+        router.audit = dict(base_layer_calls=0, adapter_calls=0)
+        router.mask_cache = {}
+        plan, _ = self.bypass.prepare_bypass(self.model, self.patches)
+        plan.layer_paths = ["blocks.0.mlp.layer1"]
+        router.entries = [(plan, torch.ones(1, 5), [1.])]
+        runtime = SimpleNamespace(get_submodule=lambda path: self.layer)
+        base = self.layer(self.x)
+        expected = base + F.linear(F.linear(self.x, self.down), self.up) * .5
+        self.assertFalse(torch.equal(base, expected))
+        with router.installed(runtime, (1, 5), [1, 1]):
+            torch.testing.assert_close(self.layer(self.x), expected, atol=0, rtol=0)
+            self.assertEqual(plan.layers[0][1].weights[0].dtype, self.x.dtype)
+        plan.release()
+        self.assertIs(plan.layers[0][1].weights[0], self.up)
+
     def test_incoming_global_lora_is_preserved_without_double_application(self):
         self.layer.weight.patches = [([(0.4, self.adapter, 1., None, None)], "diffusion_model.0.weight")]
         baseline = self.base.diffusion_model(self.x)

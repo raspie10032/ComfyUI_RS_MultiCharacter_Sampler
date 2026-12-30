@@ -79,6 +79,8 @@ class MossSiTU:
                     self.checked[key] = torch.equal(reference.view(torch.int16), out.view(torch.int16))
                     if not self.checked[key]:
                         out = reference
+            except torch.cuda.OutOfMemoryError:
+                raise
             except kernel_errors() as error:
                 self.checked[key] = False
                 log.warning("MOSS SiTU using native path on %s (%s)", key, error)

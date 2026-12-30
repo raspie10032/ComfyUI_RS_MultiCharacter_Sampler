@@ -39,6 +39,10 @@ def encode(x, bad, *, gains=None):
         raise ValueError('invalid weight gains')
     pad = triton.cdiv(m, 16) * 16
     tiles = triton.cdiv(m, 128)
+    # The kernel computes signed offsets for the full final 128-row tile,
+    # including lanes masked out of the input and padded value stores.
+    if tiles * 128 * k >= 2**31 or k // 128 > 65535:
+        raise ValueError("GB206 panel grid exceeds the supported index range")
     v = torch.empty((pad, k), device=x.device, dtype=torch.float8_e4m3fn)
     s = torch.empty((tiles, k//128, 32, 4, 4), device=x.device, dtype=torch.uint8)
     _encode[(tiles*8, k//128)](x, v, s, bad, gains, m, pad, k, 16, num_warps=4)

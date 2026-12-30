@@ -96,7 +96,7 @@ def _vocab_hooks(table):
     def insert_rows(_, args, output):
         entry = original_ids.get()
         original_ids.set(None)
-        if entry is not None:
+        if entry is not None and output is not None:
             ids, mask = entry
             rows = table[ids[mask].cpu().long() - T5_SIZE]
             output[mask] = rows.to(output)
@@ -107,10 +107,15 @@ def _vocab_hooks(table):
 
 def _patch_vocab(model, table):
     path = "diffusion_model.llm_adapter.embed"
-    for attribute, hook in zip(("_forward_pre_hooks", "_forward_hooks"), _vocab_hooks(table)):
+    before, after = _vocab_hooks(table)
+    # Mirror register_forward_hook(always_call=True) in the clone's patch maps.
+    # Even a failed embedding must drop the context-local IDs and mask.
+    for attribute, hook, value in (("_forward_pre_hooks", before, before),
+                                   ("_forward_hooks", after, after),
+                                   ("_forward_hooks_always_called", after, True)):
         key = f"{path}.{attribute}"
         hooks = OrderedDict(model.get_model_object(key))
-        hooks[id(hook)] = hook
+        hooks[id(hook)] = value
         model.add_object_patch(key, hooks)
 
 
@@ -225,7 +230,7 @@ class KoreanTextRegions:
             adapter = self.text_adapter.installed(diffusion_model, self.strength)
         before, after = _vocab_hooks(self.table)
         embedding = diffusion_model.llm_adapter.embed
-        with embedding.register_forward_pre_hook(before), embedding.register_forward_hook(after):
+        with embedding.register_forward_pre_hook(before), embedding.register_forward_hook(after, always_call=True):
             try:
                 with adapter:
                     yield

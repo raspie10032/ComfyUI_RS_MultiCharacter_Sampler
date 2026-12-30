@@ -20,11 +20,13 @@ class TaggerProgress:
                 self._bar = ProgressBar(1000)
                 return
 
-            from server import PromptServer
-
             self._bar = ProgressBar(1000, node_id=node_id)
-            self._server = PromptServer.instance
-            self._client_id = self._server.client_id
+            try:
+                from server import PromptServer
+            except ImportError:
+                return
+            self._server = getattr(PromptServer, "instance", None)
+            self._client_id = getattr(self._server, "client_id", None)
 
     def report(self, text, fraction=0, *, force=False, failed=False):
         if not failed:
