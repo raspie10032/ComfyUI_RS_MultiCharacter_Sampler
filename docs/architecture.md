@@ -6,7 +6,9 @@
 
 The sampler independently encodes the common prompt, common negative and each character. Anima's text adapter processes each character separately. Normalized XY centers determine nearest-center regions, then image tokens receive a region owner. This ownership stays active throughout sampling.
 
-For positive cross-attention each image token reads the common text and its own character text. Other characters' text is excluded. A common-text prior biases the shared softmax, while a separate character gain scales the character value vectors. These are different operations; neither is the global CFG value. Negative conditioning uses the common negative only.
+For positive cross-attention each image token reads the common text and its own character text. Other characters' text is excluded. A common-text prior biases the shared softmax, while a separate character gain scales the character value vectors. These are different operations; neither is the global CFG value.
+
+When all slot negatives are empty, the sampler encodes the common negative once. Otherwise, `regional_negatives` combines each slot’s negative with the common negative and passes the result to ComfyUI with that slot’s conditioning mask. Uncovered areas use the common negative. For example, if the common negative is `blur` and the left slot excludes `blue hair`, the left region receives `blur, blue hair` and the right region still receives `blur`.
 
 Self-attention adds `log(1 - separation)` to foreign-region keys on both CFG branches. At separation zero this extra bias is absent; cross-attention ownership still remains. This is not a trained ControlNet and does not enforce an exact subject count.
 
@@ -29,7 +31,7 @@ SDXL base-family U-Nets use ComfyUI's clone-local `attn1` / `attn2` replacement 
 
 The common prompt's pooled CLIP-G embedding remains the native global ADM input, with requested size/crop information. Character pooled embeddings are not averaged into this vector because it has no spatial axis. Consequently, a zero common attention prior does not disable all common-prompt influence on SDXL. This design preserves native SDXL conditioning, but does not enforce exact counts or eliminate panel artifacts. The SDXL example uses milder initial strengths than Anima; see [live validation](sdxl-validation.md).
 
-Callbacks are installed only on a cloned ModelPatcher; sampling/forward state and per-forward bias caches are cleared even after errors. Input model attention patches are rejected before installation. Only four-channel SDXL base-family U-Nets are accepted; Refiner and inpainting variants are excluded. No ControlNet or per-character negative routing is added.
+Callbacks are installed only on a cloned ModelPatcher; sampling/forward state and per-forward bias caches are cleared even after errors. Input model attention patches are rejected before installation. Only four-channel SDXL base-family U-Nets are accepted; Refiner and inpainting variants are excluded. The attention patch does not add ControlNet. ComfyUI handles the negative masks outside the patch.
 
 ## Experimental Krea 2 / MOSS joint-attention paths
 
@@ -93,11 +95,11 @@ The image loader returns original character texts and centers, common text and p
 
 `use_image_settings` restores local settings only when the local versioned object is present. Connected model/CLIP/VAE/LoRA are never replaced. The metadata contains filenames, not weights or content hashes, so a changed model file with the same name is not detected. Exact replay also depends on the runtime and hardware.
 
-Character negative strings can be stored and read, but the regional sampler rejects them before generation because per-character negative attention is not implemented. EXIF orientation that changes the coordinate system is rejected. Metadata decoding is data-only; it does not execute workflow nodes or fetch models.
+Imported character negatives follow the same mask rules as those in a connected character pipe. EXIF orientation that changes the coordinate system is rejected. Metadata decoding is data-only; it does not execute workflow nodes or fetch models.
 
 ## Local detailer
 
-`RSMultiCharacterDetailer` consumes the same dedicated `character_pipe` from the sampler or image loader, an IMAGE, and the caller's MODEL/CLIP/VAE. It uses ordinary local masked img2img for each crop, with common text plus one matched character's original positive/negative text. It does not install the full-frame regional attention patch on a face crop. Sampler character-negative restrictions above apply to full-frame generation; the detailer can encode one matched character's negative text normally.
+`RSMultiCharacterDetailer` consumes the same dedicated `character_pipe` from the sampler or image loader, an IMAGE, and the caller's MODEL/CLIP/VAE. It uses ordinary local masked img2img for each crop, with common text plus one matched character's original positive/negative text. It does not install the full-frame regional attention patch on a face crop.
 
 `RSMultiCharacterDetectionLoader` returns a separate detection bundle. SEGM takes priority and skips BBOX and SAM loading. With SEGM OFF, BBOX returns rectangles or SAM-refined masks. OFF models are neither downloaded nor loaded. `RSMultiCharacterTaggerLoader` exposes three revision-pinned choices and keeps download progress separate from saved widget values. No NovelAI extension or API is needed.
 

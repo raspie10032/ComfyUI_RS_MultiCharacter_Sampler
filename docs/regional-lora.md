@@ -112,10 +112,11 @@ Identical model-LoRA combinations share a hook group. Model weights are restored
 ComfyUI after the sampling call, including error/interruption cleanup. Supported
 Anima/SDXL linear LoRAs instead use the factor-only path below without patching base weights.
 
-CLIP LoRA applies when encoding that character's positive prompt. Common positive,
-common negative and text-region prompts use the incoming CLIP. The sampler retains
-its existing limitation that per-character negative captions are metadata for the
-detailer rather than independently sampled regional negatives.
+CLIP LoRA applies to the character's positive prompt. If any slot has a negative
+caption, the sampler also uses each character's CLIP to encode the common negative
+plus that slot's exclusions for its mask. Background and text regions use the
+incoming CLIP. With all slot negatives empty, the sampler encodes the common
+negative once with the incoming CLIP.
 
 The detailer uses the LoRA of the character selected by its normal matching step.
 It samples one crop at a time using that character's selected LoRA backend and CLIP; it retains

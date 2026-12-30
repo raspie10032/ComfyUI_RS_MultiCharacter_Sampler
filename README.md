@@ -272,7 +272,7 @@ UI labels and contextual help follow ComfyUI's English, Korean, Japanese, Simpli
 ## Limits and troubleshooting
 
 - One image per execution, up to 10 input slots. Dense layouts and crossing props can duplicate or omit people, mix attributes or form panels. A single character owns the full canvas; moving its only point does not move the person.
-- The regional sampler uses a common negative prompt. Per-character negative captions and scheduled text conditioning are unsupported by the sampler.
+- If a character pipe supplies a slot negative, the sampler adds it to the common negative only within that slot’s mask. Leave the slot negative blank to use only the common negative. Scheduled text conditioning is unsupported.
 - SD2, inpainting/refiner checkpoints, FLUX Fill/Control and external ControlNet/attention patches are unsupported by the regional sampler. The optional image-reference feature has its own documented backends and limits.
 - The sampler accepts **1–10000 steps and CFG 0–100**. Presets do not identify the connected model or guarantee quality. Model-specific workflows are the best starting point.
 - Restoration requires the original image metadata and matching assets/runtime. Social platforms can strip metadata. Autosave does not retain unrelated EXIF/GPS/camera data.

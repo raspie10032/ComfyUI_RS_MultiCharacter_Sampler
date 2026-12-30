@@ -8,7 +8,7 @@ The checkpoint's MODEL, dual CLIP and VAE connect to the existing sampler and ch
 
 The common prompt supplies SDXL's native pooled ADM and image-size conditioning. Per-character pooled embeddings are not mixed into that global vector. This is regional text control, not a trained ControlNet, exact body placement, or a person-count constraint. The common pooled vector remains active even if the common cross-attention prior is zero.
 
-The implementation supports separate and batched CFG branches, different text lengths, and the U-Net's ceil-divided attention grids. It uses model-clone patches rather than globally replacing model functions. Unsupported model/attention layouts are rejected; exceptions clear routing state. Character negatives remain unsupported for generation, as in the Anima path.
+The implementation supports separate and batched CFG branches, different text lengths, and the U-Net's ceil-divided attention grids. It uses model-clone patches rather than globally replacing model functions. Unsupported model/attention layouts are rejected; exceptions clear routing state. The 0.1.2 tests predate [masked negative conditioning](architecture.md#runtime).
 
 ## Live test scope
 

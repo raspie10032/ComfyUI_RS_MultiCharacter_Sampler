@@ -147,7 +147,7 @@ class RSMultiCharacterPrompts:
                 f"character{i}_enable": ("BOOLEAN", {"default": True}),
                 f"character{i}": ("STRING", {"default": "", "multiline": True}),
                 f"character{i}_uc": ("STRING", {"default": "", "multiline": True,
-                    "tooltip": "Sampler merges character negatives into its common negative branch. Detailer uses each matched character's negative separately."}),
+                    "tooltip": "The sampler adds this negative prompt to the common negative only in this slot's region. Detailer uses each matched character's negative separately."}),
                 f"character{i}_x": ("FLOAT", {"default": .5, "min": 0., "max": 1., "step": .05}),
                 f"character{i}_y": ("FLOAT", {"default": .5, "min": 0., "max": 1., "step": .05}),
             })

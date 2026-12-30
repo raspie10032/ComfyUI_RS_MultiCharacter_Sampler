@@ -40,7 +40,7 @@ vm.runInContext(require("./ui_source.cjs")('web/widget_tooltips.js')
 const {fieldHelp,hoverController,HOVER_DELAY}=sandbox;
 assert.equal(HOVER_DELAY,2000);
 for(const lang of ['ko','ja','en','zh','zh-TW']) {
-  for(const name of ['character1_lora','character10_kind','character10_width','steps','batch_size','initial_common_prior','boundary_decrement','save_format']) {
+  for(const name of ['character1_lora','character10_uc','character10_kind','character10_width','steps','batch_size','initial_common_prior','boundary_decrement','save_format']) {
     const text=fieldHelp('RSMultiCharacterSampler',name,lang);
     assert.ok(text.length>8,`${lang}:${name}`);
     assert.ok(text.length<=200,`${lang}:${name}: too long`);
@@ -52,6 +52,7 @@ for (const name of vm.runInContext('Object.keys(tips)', sandbox)) {
     assert.match(fieldHelp('RSMultiCharacterSampler',name,lang), /[\u3400-\u9fff]/, `${lang}:${name}`);
   }
 }
+assert.match(fieldHelp('RSMultiCharacterPrompts','character1_uc','en'),/this region only/);
 assert.match(fieldHelp('','character1_width','en'),/fraction/);
 assert.match(fieldHelp('','width','en'),/pixels/);
 assert.match(fieldHelp('','batch_size','ko'),/캐릭터 수가 아닙니다/);

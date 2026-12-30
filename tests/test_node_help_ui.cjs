@@ -52,6 +52,7 @@ const help=node=>sandbox.nodeHelp(node).join('\n');
     assert.deepEqual(node.widgets.filter(w=>w.serialize!==false).map(w=>[w.name,w.value]),before);
   }
   lang='en';
+  assert.match(help(nodes.RSMultiCharacterPrompts), /in its own region/);
   const interaction=nodes.RSMultiCharacterInteraction;
   assert.match(help(interaction),/Baseline: no extra/);
   choose(interaction,'preset','delay3');assert.match(help(interaction),/decay follows the sampler/);

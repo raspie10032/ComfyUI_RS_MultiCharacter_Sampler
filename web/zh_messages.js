@@ -263,9 +263,9 @@ export const zhMessages = {
     "新工作流请将提示词、LoRA、位置按任意顺序连接后汇总。本旧版节点保留用于兼容已有工作流。",
     "新工作流請將提示詞、LoRA、位置按任意順序連線後彙總。本舊版節點保留用於相容已有工作流。"
   ],
-  "Layout: {0}. Text requires boxes/mixed and the literal-text field. Per-character negatives are unsupported; use the common negative.": [
-    "布局：{0}。文字需使用 boxes/mixed 及实际文字输入。不支持单独角色负向，请使用公共负向。",
-    "佈局：{0}。文字需使用 boxes/mixed 及實際文字輸入。不支援單獨角色負向，請使用公共負向。"
+  "Layout: {0}. Text requires boxes/mixed and the literal-text field. Each slot adds its negative prompt to the common negative in its own region.": [
+    "布局：{0}。文字需使用 boxes/mixed 及实际文字输入。每个槽位的负向提示词仅在对应区域叠加到公共负向提示词上。",
+    "佈局：{0}。文字需使用 boxes/mixed 及實際文字輸入。每個槽位的負向提示詞只在對應區域加入共用負向提示詞。"
   ],
   "Connected control values are resolved at execution; this panel describes local widget selections.": [
     "连接的设置值在执行时确定；此面板说明当前节点中的选择。",
@@ -635,9 +635,9 @@ export const zhMessages = {
     "旧版文字槽位的实际文字。新版提示词节点使用共用 STRING 输入。",
     "舊版文字槽位的實際文字。新版提示詞節點使用共用 STRING 輸入。"
   ],
-  "Per-character negatives are unsupported. Leave empty and use the sampler's common negative prompt.": [
-    "不支持单独角色负向提示词，请留空并使用采样器公共负向。",
-    "不支援單獨角色負向提示詞，請留空並使用取樣器公共負向。"
+  "Add exclusions to the common negative for this region only. Leave blank to use just the common negative.": [
+    "只在该区域将这里的排除项添加到公共负向提示词中。留空时仅使用公共负向提示词。",
+    "只在此區域將這裡的排除項目加入共用負向提示詞。留空時僅使用共用負向提示詞。"
   ],
   "LoRA for this character; None disables it. Use a compatible base model; text slots cannot use LoRAs.": [
     "此角色的 LoRA，None 为禁用。须匹配基础模型，文字槽位不可使用。",
@@ -683,9 +683,9 @@ export const zhMessages = {
     "公共场景、风格和总人数。图像管线自带的提示词优先于此项。",
     "公共場景、風格和總人數。影像管線自帶的提示詞優先於此項。"
   ],
-  "Shared unwanted features; image-derived negatives can override it. Remove text exclusions when generating lettering.": [
-    "公共排除项，图像管线的负向可能覆盖此项。生成文字时移除 text 等排除词。",
-    "公共排除項，影像管線的負向可能覆蓋此項。生成文字時移除 text 等排除詞。"
+  "The sampler combines these exclusions with any common negative from the image. Remove text exclusions when generating lettering.": [
+    "采样器会将这些排除项与从图像中读取的公共负向提示词合并。生成文字时移除 text 等排除词。",
+    "取樣器會將這些排除項目與從影像中讀取的共用負向提示詞合併。生成文字時移除 text 等排除詞。"
   ],
   "Output width in pixels, multiple of 8 for SDXL/SD1.5 or 16 otherwise. Larger images need more time and VRAM.": [
     "输出宽度，单位像素，SDXL/SD1.5 为 8，其他为 16 的倍数。越大越耗时和显存。",

@@ -168,7 +168,7 @@ export function nodeHelp(node) {
         case "RSMultiCharacterPrompts":
             add("Legacy prompt node · workflow compatibility", "이전 통합 프롬프트 노드 · 호환용", "旧統合プロンプトノード · 互換用");
             add("New workflows can use Prompt → LoRA → Position → Finalize in any role order. This legacy node stays available for existing graphs.", "새 워크플로는 프롬프트·LoRA·위치를 원하는 순서로 연결한 뒤 최종 파이프로 마무리하세요. 이 노드는 기존 워크플로 호환용입니다.", "新規ワークフローはPrompt・LoRA・Positionを任意順で接続し、Finalizeで仕上げてください。このノードは既存グラフの互換用です。");
-            add(`Layout: ${v("layout_mode", "points")}. Text requires boxes/mixed and the literal-text field. Per-character negatives are unsupported; use the common negative.`, `배치 방식: ${v("layout_mode", "points")}. 텍스트는 boxes/mixed와 별도 글자 입력을 사용합니다. 캐릭터별 UC는 지원하지 않으니 공통 네거티브를 쓰세요.`, `配置：${v("layout_mode", "points")}。テキストはboxes/mixedと文字入力欄を使います。個別UCは未対応のため共通ネガティブを使ってください。`);
+            add(`Layout: ${v("layout_mode", "points")}. Text requires boxes/mixed and the literal-text field. Each slot adds its negative prompt to the common negative in its own region.`, `배치 방식: ${v("layout_mode", "points")}. 텍스트는 boxes/mixed와 별도 글자 입력을 사용합니다. 슬롯별 네거티브는 해당 영역에서만 공통 네거티브에 더합니다.`, `配置：${v("layout_mode", "points")}。テキストはboxes/mixedと文字入力欄を使います。各枠のネガティブはその領域だけで共通ネガティブに追加します。`);
             break;
     }
     if (lines.length && node.inputs?.some(i => i.link != null && node.widgets?.some(w => w.name === i.name)))
