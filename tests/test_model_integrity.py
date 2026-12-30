@@ -66,6 +66,31 @@ class DetectorTests(unittest.TestCase):
         self.download.assert_not_called()
         self.assertEqual(other.read_bytes(), b"changed")
 
+    def test_export_provider_skips_pt_and_never_retries_a_failed_export(self):
+        class ExportProvider:
+            verified_entry = Mock(return_value={"export_sha256": "a" * 64})
+            doit = Mock(return_value=("bbox", "segm"))
+
+        loader = bundle.RSMultiCharacterDetectionLoader()
+        with patch.object(bundle, "provider", return_value=ExportProvider), \
+             patch.object(bundle, "available_models", return_value=([det.DEFAULT_SEGM], [])):
+            result, = loader.load()
+            self.assertEqual(result.segm_detector, "segm")
+            ExportProvider.verified_entry.assert_called_once_with(det.DEFAULT_SEGM)
+            ExportProvider.doit.side_effect = ValueError("wrong export")
+            with self.assertRaisesRegex(ValueError, "wrong export"):
+                loader.load()
+            ExportProvider.doit.reset_mock()
+            ExportProvider.verified_entry.return_value = {"export_sha256": "bad"}
+            with self.assertRaisesRegex(ValueError, "export hash"):
+                loader.load()
+            ExportProvider.verified_entry.side_effect = ValueError("unknown detector")
+            with self.assertRaisesRegex(ValueError, "unknown detector"):
+                loader.load()
+            ExportProvider.doit.assert_not_called()
+        self.paths.get_full_path.assert_not_called()
+        self.download.assert_not_called()
+
     def test_fallback_path_rechecks_after_replacement_and_truncation(self):
         self.target.write_bytes(b"current")
         self.assertEqual(self.resolve(), self.target)

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Hugging Face byte progress on the executing ComfyUI loader node."""
 
+from inspect import signature
 import time
 
 from .runtime_control import check_interrupted
@@ -14,6 +15,11 @@ class TaggerProgress:
         self._bar = None
         if node_id is not None:
             from comfy.utils import ProgressBar
+            # Older ComfyUI builds only support the global progress hook.
+            if "node_id" not in signature(ProgressBar).parameters:
+                self._bar = ProgressBar(1000)
+                return
+
             from server import PromptServer
 
             self._bar = ProgressBar(1000, node_id=node_id)

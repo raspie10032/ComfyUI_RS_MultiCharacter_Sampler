@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Detection-only loader for the local multi-character detailer."""
 from dataclasses import dataclass
+import re
 
 from .detection_models import CATALOG, DEFAULT_SEGM, ensure_detection_model
 from .runtime_control import is_interruption
@@ -128,7 +129,16 @@ class RSMultiCharacterDetectionLoader:
             if loader is None:
                 loader = provider("UltralyticsDetectorProvider")()
             if name not in cache:
-                ensure_detection_model(name, progress)
+                # RS PT Safe uses the saved name as an ID. Its provider checks
+                # the export bytes in doit(). Never fetch a .pt or retry on error.
+                lookup = getattr(type(loader), "verified_entry", None)
+                if lookup is None:
+                    ensure_detection_model(name, progress)
+                else:
+                    entry = lookup(name)
+                    digest = entry.get("export_sha256") if isinstance(entry, dict) else None
+                    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+                        raise ValueError("Missing verified detector export hash")
                 progress.report(f"Loading: {name}", force=True)
                 cache[name] = loader.doit(name)
             return cache[name][slot]

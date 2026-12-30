@@ -107,11 +107,13 @@ Imported character negatives follow the same mask rules as those in a connected 
 
 ### Detector file checks
 
-The RS loader checks the selected catalog file's size and SHA-256 before calling Impact Subpack. The [catalog](../src/detailer/detection_model_catalog.json) lists the current file for each name. Older hashes in `accepted_installed` apply only to existing copies of that name. Downloads must match the current entry.
+With standard Impact Subpack, the RS loader checks the selected catalog file's size and SHA-256 before calling Impact Subpack. The [catalog](../src/detailer/detection_model_catalog.json) lists the current file for each name. Older hashes in `accepted_installed` apply only to existing copies of that name. Downloads must match the current entry.
 
 If you see `DETECTION_MODEL_MISMATCH`, check the path in the error, including any additional ComfyUI model directories. RS stops and leaves the file in place. Move the conflicting file out of the search path and queue again to fetch the catalog version.
 
 This check covers catalog SEGM and BBOX detectors, including the eye selector. Custom names and SAM are outside its scope. Impact reopens the model by name, so the model folders must stay trusted and stable during loading. A hash match identifies a known file. It does not scan the contents for malware or disable pickle loading.
+
+With an optional RS PT Safe provider, saved names identify local safetensors exports. The loader requires an export SHA-256 from the provider's `verified_entry(name)`. The provider verifies those bytes during loading. Failed lookups and loads stop without downloading or opening a PT file. This repository does not install that provider or include converted models.
 
 ### Matching and correction
 

@@ -474,6 +474,22 @@ class DetailerTests(unittest.TestCase):
         self.assertNotIn("black hair",matching.prompt_tags("without black hair",{"black hair":.9}))
         self.assertEqual(chars[1].prompt,"short black hair, red jacket")
 
+    def test_legacy_progress_bar_uses_global_hook(self):
+        calls = []
+
+        class LegacyProgress:
+            def __init__(self, total):
+                calls.append(total)
+
+            def update_absolute(self, value, total):
+                calls.append((value, total))
+
+        with patch.dict(sys.modules, {"comfy.utils": NS(ProgressBar=LegacyProgress), "server": None}):
+            reporter = progress.TaggerProgress("123")
+            reporter.report("Loading", 0.25, force=True)
+        self.assertEqual(calls, [1000, (250, 1000)])
+        self.assertIsNone(reporter._server)
+
     def test_download_progress_is_separate_and_preserves_byte_counts(self):
         events=[]
         reporter=progress.TaggerProgress()
