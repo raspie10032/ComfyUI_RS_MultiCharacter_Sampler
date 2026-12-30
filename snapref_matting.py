@@ -18,6 +18,9 @@ from collections import OrderedDict
 import numpy as np
 
 REPO, FILENAME, SCALE = "skytnt/anime-seg", "isnetis.onnx", 1024
+REVISION = "493cb60893f47441b26ec4fb9a306bce9e342982"
+MODEL_SIZE = 176069933
+MODEL_SHA256 = "f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99"
 log = logging.getLogger("snapref_moss")
 _lock = threading.Lock()
 _session = None
@@ -50,15 +53,15 @@ def find_model(download: bool = True) -> str:
         raise Unavailable(f"{FILENAME} was not found in {', '.join(search_dirs) or 'the model folders'} "
                           "and huggingface_hub is not installed to fetch it") from e
     try:
-        return hf_hub_download(REPO, FILENAME, local_files_only=True)
+        return hf_hub_download(REPO, FILENAME, revision=REVISION, local_files_only=True)
     except Exception:  # noqa: BLE001 - not in the cache
         pass
     if not download or _truthy("SNAPREF_MOSS_NO_DOWNLOAD") or _truthy("HF_HUB_OFFLINE"):
         raise Unavailable(f"{FILENAME} is not on this machine. Put it in {search_dirs[0] if search_dirs else 'models/snapref_moss'} "
-                          f"(from https://huggingface.co/{REPO}) or allow the download.")
+                          f"(from https://huggingface.co/{REPO}/blob/{REVISION}/{FILENAME}) or allow the download.")
     log.info("[SnapRef Moss] downloading %s from %s (once, about 170 MB) for background removal", FILENAME, REPO)
     try:
-        return hf_hub_download(REPO, FILENAME)
+        return hf_hub_download(REPO, FILENAME, revision=REVISION)
     except Exception as e:  # noqa: BLE001
         raise Unavailable(f"could not download {FILENAME} from {REPO}: {type(e).__name__}: {e}") from e
 
@@ -82,6 +85,19 @@ def status() -> dict:
     return out
 
 
+def _verified_model(path: str) -> bytes:
+    # Give ORT exactly the bytes we checked, including for environment overrides.
+    try:
+        with open(path, "rb") as source:
+            data = source.read(MODEL_SIZE + 1)
+    except OSError as exc:
+        raise Unavailable(f"Cannot read {path}: {exc}") from exc
+    if len(data) != MODEL_SIZE or hashlib.sha256(data).hexdigest() != MODEL_SHA256:
+        raise Unavailable(f"{path} failed size/SHA-256 verification. Replace it with "
+                          f"https://huggingface.co/{REPO}/resolve/{REVISION}/{FILENAME}")
+    return data
+
+
 def _get_session():
     global _session
     if _session is None:
@@ -91,10 +107,11 @@ def _get_session():
             raise Unavailable("onnxruntime is not installed. Install it into ComfyUI's Python (pip install onnxruntime), "
                               "give the picture a mask, or use a picture with a transparent background.") from e
         path = find_model()
+        data = _verified_model(path)
         opts = ort.SessionOptions()
         opts.log_severity_level = 3
         try:
-            _session = ort.InferenceSession(path, sess_options=opts, providers=["CPUExecutionProvider"])
+            _session = ort.InferenceSession(data, sess_options=opts, providers=["CPUExecutionProvider"])
         except Exception as e:  # noqa: BLE001
             raise Unavailable(f"onnxruntime could not open {path}: {type(e).__name__}: {e}") from e
     return _session

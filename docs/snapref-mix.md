@@ -78,7 +78,7 @@ flowchart LR
 | 배치 입력 | `use_batch=true` | 배치 안의 장수도 합산합니다. Anima와 MOSS v4 최대 8장, MOSS PRE1 최대 4장입니다. |
 | 배경 영향 줄이기 | `target=moss`, 입력 1~4, 대응하는 MASK 연결 | `auto`는 마스크·알파를 우선합니다. 자동 분리 실패 시 배경을 유지합니다. `remove`는 실패 시 중단하고 `keep`은 분리를 생략합니다. |
 
-MOSS 자동 분리는 선택 패키지 `onnxruntime`이 필요하고 처음에 모델 약 170 MB를 받을 수 있습니다. 다운로드를 막으려면 `SNAPREF_MOSS_NO_DOWNLOAD=1`을 설정합니다.
+MOSS 자동 분리는 선택 패키지 `onnxruntime`이 필요하고 처음에 모델 약 170 MB를 받을 수 있습니다. 다운로드를 막으려면 `SNAPREF_MOSS_NO_DOWNLOAD=1`을 설정합니다. 로컬 파일과 `SNAPREF_MOSS_ISNETIS`로 지정한 파일도 [지정 버전](https://huggingface.co/skytnt/anime-seg/blob/493cb60893f47441b26ec4fb9a306bce9e342982/isnetis.onnx)의 크기와 SHA-256이 일치해야 사용합니다.
 
 ### Anima 전용 Guidance
 

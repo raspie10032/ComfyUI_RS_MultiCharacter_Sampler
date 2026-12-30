@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Fetch selected catalog detectors on execution, verified before installation."""
+"""Verify installed catalog detectors and fetch missing ones on execution."""
 import hashlib
 import json
 import os
@@ -18,6 +18,38 @@ CATALOG = json.loads((Path(__file__).with_name("detection_model_catalog.json")).
 _download_lock = threading.Lock()
 
 
+class _InstalledDetectorError(RuntimeError):
+    pass
+
+
+def _installed_path(folder_paths, name, category, filename):
+    # Match Impact Subpack's lookup order, including additional model paths.
+    return (folder_paths.get_full_path("ultralytics", name)
+            or folder_paths.get_full_path(category, filename))
+
+
+def _check_installed(path, spec):
+    # Older releases are allowed only for this filename, never for downloads.
+    versions = (spec, *spec.get("accepted_installed", ()))
+    try:
+        with path.open("rb") as stream:
+            size = os.fstat(stream.fileno()).st_size
+            expected = {v["sha256"] for v in versions if v["size"] == size}
+            if expected:
+                digest = hashlib.sha256()
+                while chunk := stream.read(1024 * 1024):
+                    check_interrupted()
+                    digest.update(chunk)
+                if digest.hexdigest() in expected:
+                    return path
+    except OSError as error:
+        raise user_error("DETECTION_MODEL_READ", _InstalledDetectorError,
+                         f"Cannot check the installed detector at {path}. {error}") from error
+    raise user_error("DETECTION_MODEL_MISMATCH", _InstalledDetectorError,
+                     f"Installed detector failed size/SHA-256 verification: {path}. "
+                     "The file was left in place. Move it aside and queue again to download the catalog version.")
+
+
 def ensure_detection_model(name, progress):
     if name not in CATALOG:
         return None  # User-installed models are resolved by Impact Subpack.
@@ -33,17 +65,15 @@ def ensure_detection_model(name, progress):
     temporary = None
     try:
         check_interrupted()
-        # Match Impact Subpack's lookup order, including additional model paths.
-        existing = folder_paths.get_full_path("ultralytics", name)
-        existing = existing or folder_paths.get_full_path(category, filename)
+        existing = _installed_path(folder_paths, name, category, filename)
         if existing is not None:
-            return Path(existing)
+            return _check_installed(Path(existing), spec)
         roots = folder_paths.get_folder_paths(category)
         if not roots:
             raise RuntimeError("Install ComfyUI-Impact-Subpack and restart ComfyUI. / Impact-Subpack 설치 후 다시 시작해 주세요.")
         target = Path(roots[0]) / filename
         if target.is_file():
-            return target
+            return _check_installed(target, spec)
         target.parent.mkdir(parents=True, exist_ok=True)
         progress.report(f"Downloading {filename}: 0% (0 / {expected_size / 1024**2:.1f} MiB)", force=True)
         digest, received = hashlib.sha256(), 0
@@ -64,6 +94,10 @@ def ensure_detection_model(name, progress):
         check_interrupted()
         if received != expected_size or digest.hexdigest() != spec["sha256"]:
             raise ValueError("Model download verification failed (size/SHA-256)")
+        # Another installer may have populated a higher-priority path while we downloaded.
+        existing = _installed_path(folder_paths, name, category, filename)
+        if existing or target.is_file():
+            return _check_installed(Path(existing) if existing else target, spec)
         os.replace(temporary, target)
         temporary = None
         # Invalidate ComfyUI's file listing after installing the complete file.
@@ -71,6 +105,8 @@ def ensure_detection_model(name, progress):
             folder_paths.filename_list_cache.pop(category, None)
         progress.report(f"Downloaded: {filename}", 1, force=True)
         return target
+    except _InstalledDetectorError:
+        raise
     except Exception as error:
         if is_interruption(error):
             raise
@@ -79,6 +115,8 @@ def ensure_detection_model(name, progress):
                    f"({type(error).__name__}: {error})")
         raise user_error("DETECTION_MODEL_DOWNLOAD", RuntimeError, message) from error
     finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-        _download_lock.release()
+        try:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+        finally:
+            _download_lock.release()

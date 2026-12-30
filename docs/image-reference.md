@@ -96,10 +96,13 @@ every picture in a batch counts toward the limit and shares its input weight.
 - **moss** accepts four pictures on inputs 1–4. Weights balance pictures
   within the character's attention. Strength scales the combined result.
   Auto uses a supplied mask, alpha or optional CPU onnxruntime with
-  [isnetis](https://huggingface.co/skytnt/anime-seg) (first use may download
-  170 MB). Set SNAPREF_MOSS_NO_DOWNLOAD=1 to prevent that download. Auto
-  falls back to all tokens if unavailable. Remove requires a mask or working
-  segmentation. Keep skips segmentation. An empty foreground reads all tokens.
+  [isnetis.onnx](https://huggingface.co/skytnt/anime-seg/blob/493cb60893f47441b26ec4fb9a306bce9e342982/isnetis.onnx)
+  (about 170 MB). Set `SNAPREF_MOSS_NO_DOWNLOAD=1` to disable automatic download.
+  Before creating the CPU session, RS checks the size and SHA-256 of the
+  selected file, including local copies and `SNAPREF_MOSS_ISNETIS` overrides.
+  If verification fails, Auto logs a warning and keeps the background.
+  Remove requires a supplied foreground or working segmentation. Keep skips
+  segmentation. An empty foreground reads all tokens.
 
 Connect **RS SnapRef Guidance** to `snapref_guidance` on either RS sampler
 for Anima. Caption describes the references. Negative attention receives
