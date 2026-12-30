@@ -30,15 +30,15 @@ The labels and guidance follow ComfyUI's English, Korean or Japanese language se
 
 ## Evidence and limits
 
-The XY presets come from the original model examples. Mixed presets use the [model-specific comparison settings](mixed-layout-tuning.md); MOSS 8-step uses the [MOSS mixed example](../examples/epsilon/moss-mixed.json). The SDXL presets are based on the documented Illustrious workflow, not a quality guarantee for all SDXL derivatives. SD1.5 remains a compatibility check for distinguishable people and visible lettering; natural anatomy and exact spelling are not established.
+The XY presets come from the original model examples. Mixed presets use the [model-specific comparison settings](validation/mixed-layout-tuning.md); MOSS 8-step uses the [MOSS mixed example](../examples/epsilon/moss-mixed.json). The SDXL presets are based on the documented Illustrious workflow, not a quality guarantee for all SDXL derivatives. SD1.5 remains a compatibility check for distinguishable people and visible lettering; natural anatomy and exact spelling are not established.
 
 The prompt, seed and box placement also influence the image. Copying these numbers into a different scene does not guarantee the example result. Use the full examples to reproduce the documented comparisons.
 
-The character-LoRA presets use the [2026-10-21 comparison settings](character-lora-matrix-20261021.md). Set Krea2 to **768×512**, or Illustrious to **1024×768**, and choose a matching character LoRA separately (tested model strength **1**, CLIP **0**). Applying these does not change the canvas or load a LoRA. Illustrious uses stronger separation and may show seams in other scenes.
+The character-LoRA presets use the [2026-10-21 comparison settings](validation/character-lora-matrix-20261021.md). Set Krea2 to **768×512**, or Illustrious to **1024×768**, and choose a matching character LoRA separately (tested model strength **1**, CLIP **0**). Applying these does not change the canvas or load a LoRA. Illustrious uses stronger separation and may show seams in other scenes.
 
-See the [preset UI and real-generation validation record](model-presets-validation.md) for the checks performed on this feature.
+See the [preset UI and real-generation validation record](validation/model-presets-validation.md) for the checks performed on this feature.
 
-The existing **Anima — mixed** and **Krea 2 Turbo** presets also supplied the settings for [two people plus ten different boxed objects](object-layout-validation.md). No separate object preset is needed: the sampler values are identical. Load an [object workflow](../examples/epsilon/objects) for its prompts and geometry. Bounds are approximate, and the generic object slot remains a face-matching candidate if this pipe is passed to the detailer.
+The existing **Anima — mixed** and **Krea 2 Turbo** presets also supplied the settings for [two people plus ten different boxed objects](validation/object-layout-validation.md). No separate object preset is needed: the sampler values are identical. Load an [object workflow](../examples/epsilon/objects) for its prompts and geometry. Bounds are approximate, and the generic object slot remains a face-matching candidate if this pipe is passed to the detailer.
 
 ## 한국어
 

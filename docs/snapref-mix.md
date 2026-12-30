@@ -1,6 +1,6 @@
 # SnapRef Mix · 두 장으로 한 캐릭터 만들기
 
-[1.4.1 · 1K·2K 측정 결과 / Benchmarks](release-1.4.1.md)
+[1.4.1 · 1K·2K 측정 결과 / Benchmarks](releases/release-1.4.1.md)
 
 [English instructions](#english) · [어댑터 설치와 모델별 호환성](image-reference.md)
 
@@ -17,7 +17,7 @@
 혼합 결과에는 A의 안경과 노란 우비, B의 붉은 머리와 베레모가 보입니다. 같은 가중치라도 두 이미지의 특징이 절반씩 나뉘지는 않습니다. A만 쓴 결과에서는 눈 색도 원본과 다릅니다.
 
 ## MOSS-Image · SnapRef Moss v4
-[독립 강도 설정과 이전 워크플로 변환 / Strength settings and migration](release-1.5.3.md)
+[독립 강도 설정과 이전 워크플로 변환 / Strength settings and migration](releases/release-1.5.3.md)
 
 MOSS-Image Base와 Flux2 VAE를 연결합니다. **RS SnapRef Mix**에서 `target=moss_v4`(FP32) 또는 `moss_v4_fp8`을 선택합니다. 기존 `moss`는 PRE1입니다. 처음 사용하면 선택한 [가중치](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-v4)를 받아 SHA-256을 검사합니다. 직접 설치할 때는 원본 파일명으로 `models/snapref_moss/`에 넣으세요.
 
@@ -40,7 +40,7 @@ Blackwell SM120에서 MOSS Base BF16을 쓸 때는 모델 로더와 샘플러 �
 
 한 그룹에 배치를 포함해 최대 8장을 연결합니다. `weight_i=0`이면 해당 입력을 건너뜁니다. 인물과 화풍의 각 그룹에서 가장 큰 가중치가 그 그룹의 전체 강도에도 곱해집니다. 인물별 영역을 직접 지정하려면 Mix를 직렬로 연결하고 `character_id`를 다르게 설정합니다. 화풍도 해당 슬롯 영역을 따릅니다. 모든 슬롯에 같은 버전과 정밀도를 선택하세요. 단일 인물은 Reference 노드에서 `moss_method=snapref_moss_v4` 또는 `snapref_moss_v4_fp8`로도 연결할 수 있습니다. 원본 SnapRef 노드를 MODEL 경로에 중복 연결하지 마세요.
 
-[v1.5.3 강도 설정표와 이전 워크플로 변환 안내](release-1.5.3.md) · 기존 비율 0.35를 유지하려면 인물 0.65, 화풍 0.35를 사용하세요. 두 역할을 모두 쓰는 경우에 해당합니다.
+[v1.5.3 강도 설정표와 이전 워크플로 변환 안내](releases/release-1.5.3.md) · 기존 비율 0.35를 유지하려면 인물 0.65, 화풍 0.35를 사용하세요. 두 역할을 모두 쓰는 경우에 해당합니다.
 
 ## 연결 순서
 

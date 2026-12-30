@@ -19,7 +19,7 @@ Slots 1–2 use character points. Slot 3 uses a generic `character` box containi
 | basketball | [Workflow](09-basketball-anima.json) / [API](09-basketball-anima-api.json) | [Workflow](09-basketball-krea2.json) / [API](09-basketball-krea2-api.json) | 2050307009 |
 | cactus | [Workflow](10-cactus-anima.json) / [API](10-cactus-anima-api.json) | [Workflow](10-cactus-krea2.json) / [API](10-cactus-krea2-api.json) | 915598712 |
 
-[All images, observations and limits](../../../docs/object-layout-validation.md) · [Preset controls](../../../docs/model-presets.md)
+[All images, observations and limits](../../../docs/validation/object-layout-validation.md) · [Preset controls](../../../docs/model-presets.md)
 
 The existing preset only copies sampler values. It does not fill in object prompts, change region count or set the box; load the workflow for that setup. These settings do not guarantee exact object bounds or a general success rate.
 

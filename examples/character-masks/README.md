@@ -3,7 +3,7 @@
 [Detailed guide / 한국어 / 日本語](../../docs/character-masks.md)
 
 1. Put `character-1.png` and `character-2.png` in ComfyUI's `input` directory, or upload each through **Load Image (as Mask)**. Select the `red` channel.
-2. Open `two-character-masks-anima.json` in ComfyUI. The `.api.json` file is for API clients.
+2. Open the [workflow](two-character-masks-anima.json) in ComfyUI. Use the [API prompt](two-character-masks-anima-api.json) for API clients.
 3. Select your Anima model, compatible text encoder and VAE. The supplied filenames are examples; models are not included. No style LoRA is required.
 4. Keep character IDs 1 and 2 matched to their Prompt rows. Mask 1 and Mask 2 connect along the building pipe before Finalize.
 5. Adjust `scale`, `offset_x`, `offset_y` and `margin`. The colored diagram shows each character's approximate support and overlap. Scaling uses the canvas center; anything beyond the canvas is clipped.

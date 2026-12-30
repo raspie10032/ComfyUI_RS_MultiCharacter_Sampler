@@ -306,4 +306,4 @@ Edit v2、FLUXはネイティブ参照へ切り替えます。FLUX.1はKontext�
 
 Full experiment reports and images remain external release assets; they are not
 bundled into git installations. Integration evidence is summarized in
-[the replacement validation report](reference-replacement-validation.md).
+[the replacement validation report](validation/reference-replacement-validation.md).

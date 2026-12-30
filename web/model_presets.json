@@ -15,7 +15,7 @@
       "zh": "Anima base v1.0 坐标布局的起始设置。混合布局请尝试专用预设。",
       "zh-TW": "Anima base v1.0 座標佈局的起始設定。混合佈局請嘗試專用預設。"
     },
-    "source": "examples/two-characters-anima.json",
+    "source": "examples/basic/two-characters-anima.json",
     "settings": {
       "steps": 30,
       "cfg": 4.0,
@@ -77,7 +77,7 @@
       "zh": "基于 Illustrious 示例的 SDXL 坐标布局起点。混合布局另有预设；并未在所有 SDXL 检查点上验证。",
       "zh-TW": "基於 Illustrious 示例的 SDXL 座標佈局起點。混合佈局另有預設；並未在所有 SDXL 檢查點上驗證。"
     },
-    "source": "examples/two-characters-sdxl.json",
+    "source": "examples/basic/two-characters-sdxl.json",
     "settings": {
       "steps": 30,
       "cfg": 5.5,
@@ -170,7 +170,7 @@
       "zh": "MOSS 基础模型，50 步、CFG 3，regional 模式。模型和 LoRA 需单独连接。",
       "zh-TW": "MOSS 基礎模型，50 步、CFG 3，regional 模式。模型和 LoRA 需單獨連線。"
     },
-    "source": "examples/two-characters-moss.json",
+    "source": "examples/basic/two-characters-moss.json",
     "settings": {
       "steps": 50,
       "cfg": 3.0,

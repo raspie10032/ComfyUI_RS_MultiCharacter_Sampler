@@ -1,0 +1,234 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "anima-aesthetic-v1.1.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "3": {
+    "class_type": "RSMultiCharacterProgressiveSampler",
+    "inputs": {
+      "prompt": "An anime illustration of two adult women standing side by side in a sunny university garden, medium shot. Flowers, trees and a brick campus building form one continuous background.",
+      "negative_prompt": "worst quality, low quality, bad anatomy, extra arms, extra legs, extra person, watermark, nude, naked, white background, blank background, reference sheet, character sheet, collage, panels, border, extra people, extra person",
+      "width": 1152,
+      "height": 1728,
+      "start_scale": 0.67,
+      "seed": 250917,
+      "steps": 30,
+      "cfg": 4.0,
+      "sampler_name": "euler_ancestral",
+      "scheduler": "sgm_uniform",
+      "autosave": true,
+      "save_format": "PNG",
+      "webp_quality": 90,
+      "prompt_syntax": "ComfyUI",
+      "use_image_settings": false,
+      "region_feather": 0.04,
+      "initial_common_prior": 0.05,
+      "common_after_step3_boost": 0.1,
+      "initial_character_gain": 1.7,
+      "initial_spatial_separation": 0.9,
+      "boundary_hold_steps": 3,
+      "boundary_decrement": 0.2,
+      "layout_method": "regional",
+      "flux_guidance": 3.5,
+      "model": [
+        "1",
+        0
+      ],
+      "clip": [
+        "4",
+        0
+      ],
+      "vae": [
+        "5",
+        0
+      ],
+      "character_pipe": [
+        "16",
+        0
+      ]
+    }
+  },
+  "4": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen_3_06b_base.safetensors",
+      "type": "stable_diffusion",
+      "device": "default"
+    }
+  },
+  "5": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "qwen_image_vae.safetensors"
+    }
+  },
+  "90": {
+    "class_type": "PreviewImage",
+    "inputs": {
+      "images": [
+        "3",
+        0
+      ]
+    }
+  },
+  "30": {
+    "class_type": "PrimitiveStringMultiline",
+    "inputs": {
+      "value": "An adult woman with short black bob hair, red jacket over a black shirt and black trousers, standing casually on a university garden path."
+    }
+  },
+  "31": {
+    "class_type": "PrimitiveStringMultiline",
+    "inputs": {
+      "value": "An adult woman with long blonde hair, white blouse and a blue skirt, standing casually on a university garden path."
+    }
+  },
+  "10": {
+    "class_type": "RSMultiCharacterPosition",
+    "inputs": {
+      "character_count": 2,
+      "character1_geometry": "point",
+      "character1_x": 0.25,
+      "character1_y": 0.6,
+      "character1_width": 0.4,
+      "character1_height": 0.8,
+      "character2_geometry": "point",
+      "character2_x": 0.75,
+      "character2_y": 0.6,
+      "character2_width": 0.4,
+      "character2_height": 0.8,
+      "character3_geometry": "point",
+      "character3_x": 0.5,
+      "character3_y": 0.5,
+      "character3_width": 0.4,
+      "character3_height": 0.8,
+      "character4_geometry": "point",
+      "character4_x": 0.5,
+      "character4_y": 0.5,
+      "character4_width": 0.4,
+      "character4_height": 0.8,
+      "character5_geometry": "point",
+      "character5_x": 0.5,
+      "character5_y": 0.5,
+      "character5_width": 0.4,
+      "character5_height": 0.8,
+      "character6_geometry": "point",
+      "character6_x": 0.5,
+      "character6_y": 0.5,
+      "character6_width": 0.4,
+      "character6_height": 0.8,
+      "character7_geometry": "point",
+      "character7_x": 0.5,
+      "character7_y": 0.5,
+      "character7_width": 0.4,
+      "character7_height": 0.8,
+      "character8_geometry": "point",
+      "character8_x": 0.5,
+      "character8_y": 0.5,
+      "character8_width": 0.4,
+      "character8_height": 0.8,
+      "character9_geometry": "point",
+      "character9_x": 0.5,
+      "character9_y": 0.5,
+      "character9_width": 0.4,
+      "character9_height": 0.8,
+      "character10_geometry": "point",
+      "character10_x": 0.5,
+      "character10_y": 0.5,
+      "character10_width": 0.4,
+      "character10_height": 0.8,
+      "mask_transforms": "{}"
+    }
+  },
+  "11": {
+    "class_type": "RSMultiCharacterLoRA",
+    "inputs": {
+      "character_count": 2,
+      "character1_lora": "None",
+      "character1_lora_strength": 1.0,
+      "character1_lora_clip_strength": 0.0,
+      "character2_lora": "None",
+      "character2_lora_strength": 1.0,
+      "character2_lora_clip_strength": 0.0,
+      "character3_lora": "None",
+      "character3_lora_strength": 1.0,
+      "character3_lora_clip_strength": 1.0,
+      "character4_lora": "None",
+      "character4_lora_strength": 1.0,
+      "character4_lora_clip_strength": 1.0,
+      "character5_lora": "None",
+      "character5_lora_strength": 1.0,
+      "character5_lora_clip_strength": 1.0,
+      "character6_lora": "None",
+      "character6_lora_strength": 1.0,
+      "character6_lora_clip_strength": 1.0,
+      "character7_lora": "None",
+      "character7_lora_strength": 1.0,
+      "character7_lora_clip_strength": 1.0,
+      "character8_lora": "None",
+      "character8_lora_strength": 1.0,
+      "character8_lora_clip_strength": 1.0,
+      "character9_lora": "None",
+      "character9_lora_strength": 1.0,
+      "character9_lora_clip_strength": 1.0,
+      "character10_lora": "None",
+      "character10_lora_strength": 1.0,
+      "character10_lora_clip_strength": 1.0,
+      "lora_application_mode": "precision",
+      "building_pipe": [
+        "10",
+        0
+      ]
+    }
+  },
+  "12": {
+    "class_type": "RSMultiCharacterPrompt",
+    "inputs": {
+      "character_count": 2,
+      "character1_enable": true,
+      "character1_kind": "character",
+      "character2_enable": true,
+      "character2_kind": "character",
+      "character3_enable": true,
+      "character3_kind": "character",
+      "character4_enable": true,
+      "character4_kind": "character",
+      "character5_enable": true,
+      "character5_kind": "character",
+      "character6_enable": true,
+      "character6_kind": "character",
+      "character7_enable": true,
+      "character7_kind": "character",
+      "character8_enable": true,
+      "character8_kind": "character",
+      "character9_enable": true,
+      "character9_kind": "character",
+      "character10_enable": true,
+      "character10_kind": "character",
+      "building_pipe": [
+        "11",
+        0
+      ],
+      "character1": [
+        "30",
+        0
+      ],
+      "character2": [
+        "31",
+        0
+      ]
+    }
+  },
+  "16": {
+    "class_type": "RSMultiCharacterFinalize",
+    "inputs": {
+      "building_pipe": [
+        "12",
+        0
+      ]
+    }
+  }
+}

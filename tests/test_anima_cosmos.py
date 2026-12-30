@@ -23,7 +23,7 @@ interaction = importlib.import_module(root.name + '.interaction')
 class CosmosTests(unittest.TestCase):
     def test_examples_are_self_contained_and_encode_once(self):
         for name in ('anima-cosmos-regional', 'universal-boost-ksampler-anima-cosmos'):
-            path = root / 'examples'
+            path = root / 'examples' / ('boost' if name.startswith('universal-') else 'cosmos')
             ui = json.loads((path / (name + '.json')).read_text(encoding='utf-8'))
             api = json.loads((path / (name + '-api.json')).read_text(encoding='utf-8'))
             nodes = {n['id']: n for n in ui['nodes']}

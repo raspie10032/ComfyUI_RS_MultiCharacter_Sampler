@@ -110,7 +110,7 @@ image references; the app displays compatibility before execution. Anima 2.9B
 supports Role Ref KV v2/v3, SnapRef v2a, v2s PRE1 and v3, and Reference Frame v2.
 
 Graph routing checks do not prove image quality or every combination. See the
-[release validation](app-workspace-validation.md) for tested paths and actual execution evidence.
+[release validation](validation/app-workspace-validation.md) for tested paths and actual execution evidence.
 
 ## Downloadable example
 

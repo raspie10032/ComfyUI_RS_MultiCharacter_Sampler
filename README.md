@@ -4,40 +4,47 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Thanks to everyone using my code](#thanks-to-everyone-using-my-code)
 
-**[1.5.3](docs/release-1.5.3.md)** SnapRef MOSS v4.1 · Independent character and style strengths · [Illustrated SnapRef guide](docs/snapref-mix.md)
+**[1.5.3](docs/releases/release-1.5.3.md)** SnapRef MOSS v4.1 · Independent character and style strengths · [Illustrated SnapRef guide](docs/snapref-mix.md)
 
-**[1.3.0](docs/release-1.3.0.md)** Blend initial noise with a second seed using SLERP or linear interpolation. Strength defaults to zero.
+[Workflows](examples/README.md) · [Source map](src/README.md) · [Experiments](docs/README.md#validation-reports)
 
-**[1.2.9 Hangeul](docs/release-1.2.9.md)** adds checked MOSS Image BF16 acceleration on NVIDIA SM120 with Triton. Enable Model Boost in your existing workflow.
+<details>
+<summary>Earlier highlights (1.1.31–1.3.0)</summary>
 
-**[1.2.8 Hangeul](docs/release-1.2.8.md)** speeds up Anima token LoRAs across up to ten slots, including mixed ranks and SnapRef. Older workflows can run without SnapRef images when no reference is active.
+**[1.3.0](docs/releases/release-1.3.0.md)** Blend initial noise with a second seed using SLERP or linear interpolation. Strength defaults to zero.
 
-**[1.2.7 Hangeul](docs/release-1.2.7.md)** lets Anima Cosmos keep Boost on both CFG rows after a separate bitwise check if sharing fails. It also restores text K/V reuse for supported LoRAs, including INT8 Fast Stochastic.
+**[1.2.9 Hangeul](docs/releases/release-1.2.9.md)** adds checked MOSS Image BF16 acceleration on NVIDIA SM120 with Triton. Enable Model Boost in your existing workflow.
 
-**[1.2.6 Hangeul](docs/release-1.2.6.md)** lets Anima Cosmos share work when both CFG inputs match with Comfy Kitchen INT8 attention enabled. This works with BF16 weights and supported INT8 models. Turbo at CFG 1 already runs one branch.
+**[1.2.8 Hangeul](docs/releases/release-1.2.8.md)** speeds up Anima token LoRAs across up to ten slots, including mixed ranks and SnapRef. Older workflows can run without SnapRef images when no reference is active.
 
-With **[1.2.5 Hangeul](docs/release-1.2.5.md)**, look for `[RS Anima Boost]` in the ComfyUI console after sampling. One line shows which optimizations ran and why Cosmos may have skipped CFG sharing.
+**[1.2.7 Hangeul](docs/releases/release-1.2.7.md)** lets Anima Cosmos keep Boost on both CFG rows after a separate bitwise check if sharing fails. It also restores text K/V reuse for supported LoRAs, including INT8 Fast Stochastic.
 
-**[1.2.4 Hangeul](docs/release-1.2.4.md)** lets Anima Cosmos share matching CFG inputs with dynamic VRAM and a standard LoRA, even without a text cache. With both prompts empty, a 1278 × 1600 coloring test on an RTX 4070 Ti SUPER took 18.80 s for 20 steps, down from 33.82 s in v1.2.3.
+**[1.2.6 Hangeul](docs/releases/release-1.2.6.md)** lets Anima Cosmos share work when both CFG inputs match with Comfy Kitchen INT8 attention enabled. This works with BF16 weights and supported INT8 models. Turbo at CFG 1 already runs one branch.
 
-**[1.2.3 Hangeul](docs/release-1.2.3.md)** speeds up BF16 Anima on NVIDIA Ada GPUs. With dynamic VRAM and a coloring LoRA, Anima Turbo ran 4.4–5.5% faster than v1.2.2 on an RTX 4070 Ti SUPER with empty or short prompts.
+With **[1.2.5 Hangeul](docs/releases/release-1.2.5.md)**, look for `[RS Anima Boost]` in the ComfyUI console after sampling. One line shows which optimizations ran and why Cosmos may have skipped CFG sharing.
 
-**[1.2.2 Hangeul](docs/release-1.2.2.md)** adds [Anima Cosmos Reference](docs/anima-cosmos.md) for page coloring in KSampler and both RS samplers. Model Boost can share work when the two CFG inputs match. This release also speeds up SnapRef, Role K/V and Reference Frame.
+**[1.2.4 Hangeul](docs/releases/release-1.2.4.md)** lets Anima Cosmos share matching CFG inputs with dynamic VRAM and a standard LoRA, even without a text cache. With both prompts empty, a 1278 × 1600 coloring test on an RTX 4070 Ti SUPER took 18.80 s for 20 steps, down from 33.82 s in v1.2.3.
 
-**[1.2.1 Hangeul](docs/release-1.2.1.md)** moves RS Workspace to the canvas context menu. Right-click an empty area of the canvas to open it. The bottom-right controls stay clear.
+**[1.2.3 Hangeul](docs/releases/release-1.2.3.md)** speeds up BF16 Anima on NVIDIA Ada GPUs. With dynamic VRAM and a coloring LoRA, Anima Turbo ran 4.4–5.5% faster than v1.2.2 on an RTX 4070 Ti SUPER with empty or short prompts.
 
-**[1.2.0 Hangeul](docs/release-1.2.0.md)** adds [RS Universal Compression Streaming](docs/compression.md). Pack supported models into `.comp.safetensors` copies and stream them through the RS loader. Start with the [Krea 2 INT8 example](examples/compression/krea2-int8-2048.json).
+**[1.2.2 Hangeul](docs/releases/release-1.2.2.md)** adds [Anima Cosmos Reference](docs/anima-cosmos.md) for page coloring in KSampler and both RS samplers. Model Boost can share work when the two CFG inputs match. This release also speeds up SnapRef, Role K/V and Reference Frame.
 
-**[1.1.33 Hangeul](docs/release-1.1.33.md)** keeps Anima Model Boost active with compatible built-in Kitchen INT8 and SOL selectors. Try the 13 paired workflows, including two opt-in regional settings.
+**[1.2.1 Hangeul](docs/releases/release-1.2.1.md)** moves RS Workspace to the canvas context menu. Right-click an empty area of the canvas to open it. The bottom-right controls stay clear.
 
-**[1.1.32 Hangeul](docs/release-1.1.32.md)** adds Model Boost for compatible MOSS FITQ blocks and experimental MiniMax H3 modulation. See the four-model FITQ results and seven example workflows. FITQ checkpoints require [ComfyUI-FITQ](https://github.com/IHaBiS02/ComfyUI-FITQ) separately.
+**[1.2.0 Hangeul](docs/releases/release-1.2.0.md)** adds [RS Universal Compression Streaming](docs/compression.md). Pack supported models into `.comp.safetensors` copies and stream them through the RS loader. Start with the [Krea 2 INT8 example](examples/compression/krea2-int8-2048.json).
 
-**[1.1.31 Hangeul](docs/release-1.1.31.md)** adds **RS Universal Model Boost** for KSampler and shared regional caches for RS sampling. Anima now supports [SnapRef v3](docs/image-reference.md#snapref-v3) with a two-character option and automatic adapter downloads.
+**[1.1.33 Hangeul](docs/releases/release-1.1.33.md)** keeps Anima Model Boost active with compatible built-in Kitchen INT8 and SOL selectors. Try the 13 paired workflows, including two opt-in regional settings.
+
+**[1.1.32 Hangeul](docs/releases/release-1.1.32.md)** adds Model Boost for compatible MOSS FITQ blocks and experimental MiniMax H3 modulation. See the four-model FITQ results and seven example workflows. FITQ checkpoints require [ComfyUI-FITQ](https://github.com/IHaBiS02/ComfyUI-FITQ) separately.
+
+**[1.1.31 Hangeul](docs/releases/release-1.1.31.md)** adds **RS Universal Model Boost** for KSampler and shared regional caches for RS sampling. Anima now supports [SnapRef v3](docs/image-reference.md#snapref-v3) with a two-character option and automatic adapter downloads.
+
+</details>
 
 ## Download a workflow
 
 - **Two-character starter.** Set a common scene and two character prompts, then adjust their positions. [Anima workflow JSON](examples/modular/two-characters-anima.json) · [Setup](#start-with-a-workflow)
-- **Korean lettering with Anima 2B.** Place Korean and English in separate text boxes. The sampler uses the beta Korean pack in the active Korean boxes and downloads it on the first run. [BBox workflow JSON](https://huggingface.co/raspie/RS-Anima-Korean-Text/resolve/main/RS-Anima-Korean-Text-BBox.json) · [Setup](docs/release-1.1.17.md)
+- **Korean lettering with Anima 2B.** Place Korean and English in separate text boxes. The sampler uses the beta Korean pack in the active Korean boxes and downloads it on the first run. [BBox workflow JSON](https://huggingface.co/raspie/RS-Anima-Korean-Text/resolve/main/RS-Anima-Korean-Text-BBox.json) · [Setup](docs/releases/release-1.1.17.md)
 - **Five-character all-in-one.** Set five numbered prompts with RS TIPO Native, add character LoRAs if needed, and edit the 3D scene. Generation uses one RS Progressive Resolution Sampler. The Anima 2B example uses LLLite to guide a five-person huddle viewed from below. [ZIP with English illustrated guide, workflow JSON and PNG](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases/download/v1.1.16/RS-All-in-One-Anima-5-EN.zip) · [Korean-labeled workflow JSON](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases/download/v1.1.16/RS-All-in-One-Anima-5.json)
 
 For the five-character workflow, use a ComfyUI build with native Anima LLLite support, RS MultiCharacter Sampler 1.1.16, RS TIPO Native 0.2.15 and Impact Pack for the wildcard inputs. Extract the ZIP and open `guide.html` for the model setup and feature-by-feature screenshots. [RS TIPO Native](https://github.com/raspie10032/ComfyUI_RS_TIPO_Native/releases/tag/v0.2.15) · [ComfyUI-Impact-Pack](https://github.com/ltdrdata/ComfyUI-Impact-Pack)
@@ -60,7 +67,7 @@ RS Workspace follows the ComfyUI language setting. Menus, mask tools and workspa
 
 ## What you can do
 
-![Two-character Anima example without LoRA](examples/two-characters-result.png)
+![Two-character Anima example without LoRA](https://raw.githubusercontent.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/ff28f9dd1fd746fc9f1dcac9ace6b7b75d4252cc/examples/two-characters-result.png)
 
 **Sampling.** RS uses ComfyUI's samplers and schedulers. Set `start_scale` below 1.0 in the progressive node to start smaller and upscale with Lanczos during sampling. Lower starting scales can save time at the cost of detail or changes in composition. [Progressive resolution](docs/progressive-resolution.md)
 
@@ -109,7 +116,7 @@ Optional features have separate setup:
 
 ## Start with a workflow
 
-Load the [modular two-character Anima workflow](examples/modular/two-characters-anima.json), or choose your model in the table below. Use the UI JSON; files ending in `-api.json` are for API clients. The original [workflow PNG](examples/two-characters-workflow.png) can also be dropped onto the canvas.
+Load the [modular two-character Anima workflow](examples/modular/two-characters-anima.json), or choose your model in the table below. Use the UI JSON; files ending in `-api.json` are for API clients. The original [workflow PNG](https://raw.githubusercontent.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/ff28f9dd1fd746fc9f1dcac9ace6b7b75d4252cc/examples/two-characters-workflow.png) can also be dropped onto the canvas.
 
 1. Select the installed **MODEL, CLIP and VAE** in the loader nodes. For the Anima example, keep Load CLIP type `stable_diffusion`.
 2. Connect STRING text nodes to **RS Character Prompt**, one character's appearance and action per numbered row. Write the scene, style and total person count in the sampler's common prompt; use its common negative prompt for exclusions.
@@ -130,13 +137,13 @@ These are example starting points, not universal quality settings. FLUX variants
 | Model family | Workflow | Starting point and scope |
 | --- | --- | --- |
 | **Anima** | [Two characters](examples/modular/two-characters-anima.json) | Main example; matching encoder and Qwen Image VAE. Default sampler pair: Euler ancestral / SGM uniform. |
-| **SDXL / Illustrious** | [Two characters](examples/two-characters-sdxl.json) · [Character LoRA](examples/character-lora/illustrious.json) | Load Checkpoint supplies MODEL/CLIP/VAE. Basic example: 30 steps, CFG 5.5, Euler ancestral / normal. [Tested derivatives and limits](docs/sdxl-validation.md) |
-| **FLUX.1 / 2 / 3** | [Model-specific workflows](examples/flux) | Includes Dev, Schnell and Klein variants. [Variant matrix and validation](docs/flux-validation.md) |
-| **Krea 2 Turbo** | [Two characters](examples/two-characters-krea2.json) · [Character LoRA](examples/character-lora/krea2.json) | 8 steps, CFG 1, Euler / simple; Qwen3-VL 4B (`krea2`) + Qwen Image VAE. Common negative has no effect at CFG 1. |
-| **MOSS-Image SFT** | [Base](examples/two-characters-moss.json) · [8-step LoRA](examples/moss-8step/two-cfg3.json) | Base: 50 steps, CFG 3, Euler / simple; Qwen3.5 9B (`moss_image`) + Flux2 VAE. [8-step setup](docs/moss-8step.md) requires a separate acceleration LoRA. |
-| **SD1.5 · experimental, unstable** | [Two characters](examples/two-characters-sd15.json) | Execution tested; people count and attribute separation are unstable. [Trial and limits](docs/sd15-validation.md) |
+| **SDXL / Illustrious** | [Two characters](examples/basic/two-characters-sdxl.json) · [Character LoRA](examples/character-lora/illustrious.json) | Load Checkpoint supplies MODEL/CLIP/VAE. Basic example: 30 steps, CFG 5.5, Euler ancestral / normal. [Tested derivatives and limits](docs/validation/sdxl-validation.md) |
+| **FLUX.1 / 2 / 3** | [Model-specific workflows](examples/flux) | Includes Dev, Schnell and Klein variants. [Variant matrix and validation](docs/validation/flux-validation.md) |
+| **Krea 2 Turbo** | [Two characters](examples/basic/two-characters-krea2.json) · [Character LoRA](examples/character-lora/krea2.json) | 8 steps, CFG 1, Euler / simple; Qwen3-VL 4B (`krea2`) + Qwen Image VAE. Common negative has no effect at CFG 1. |
+| **MOSS-Image SFT** | [Base](examples/basic/two-characters-moss.json) · [8-step LoRA](examples/moss-8step/two-cfg3.json) | Base: 50 steps, CFG 3, Euler / simple; Qwen3.5 9B (`moss_image`) + Flux2 VAE. [8-step setup](docs/moss-8step.md) requires a separate acceleration LoRA. |
+| **SD1.5 · experimental, unstable** | [Two characters](examples/basic/two-characters-sd15.json) | Execution tested; people count and attribute separation are unstable. [Trial and limits](docs/validation/sd15-validation.md) |
 
-Krea 2 and MOSS regional support is experimental. MOSS uses ordinary ComfyUI CFG, without the official pipeline's negative-branch layer-22 skipping. [Assets and validation](docs/krea-moss-validation.md)
+Krea 2 and MOSS regional support is experimental. MOSS uses ordinary ComfyUI CFG, without the official pipeline's negative-branch layer-22 skipping. [Assets and validation](docs/validation/krea-moss-validation.md)
 
 ## Character LoRAs and adapters
 
@@ -151,7 +158,7 @@ Choose each character's file and model/CLIP strengths in **RS Character LoRA**. 
 
 **Native quantization:** packed FP8/INT8 regional LoRAs use the connected loader’s native operations across supported model families. Kernel availability and image quality depend on the quantized release, ComfyUI and GPU. See [formats, tests and limits](docs/quantization-compatibility.md).
 
-**T-LoRA, GLoKr, other custom tensor types and shape-changing patches are outside the adapter path's supported scope.** Model/CLIP restrictions and numerical checks are documented in the [adapter format guide](docs/adapter-formats.md). See also [LoRA setup](docs/regional-lora.md), [mode comparisons](docs/shared-lora-experiment.md) and [tested character-LoRA combinations](docs/character-lora-matrix-20261021.md).
+**T-LoRA, GLoKr, other custom tensor types and shape-changing patches are outside the adapter path's supported scope.** Model/CLIP restrictions and numerical checks are documented in the [adapter format guide](docs/adapter-formats.md). See also [LoRA setup](docs/regional-lora.md), [mode comparisons](docs/validation/shared-lora-experiment.md) and [tested character-LoRA combinations](docs/validation/character-lora-matrix-20261021.md).
 
 ## Model Boost
 
@@ -159,14 +166,14 @@ Thanks to the author of the Blackwell FlashAttention 2 kernel patch. Their post 
 
 **RS Universal Model Boost** selects shared optimizations for the operations in your model and adds compatible model-specific kernels. Choose one way to enable it.
 
-[Anima KSampler example](examples/universal-boost-ksampler-anima.json) · [API JSON](examples/universal-boost-ksampler-anima-api.json)
+[Anima KSampler example](examples/boost/universal-boost-ksampler-anima.json) · [API JSON](examples/boost/universal-boost-ksampler-anima-api.json)
 
 | Model | Workflow | API | Steps | CFG |
 |---|---|---|---:|---:|
-| FLUX.2 Klein 4B | [JSON](examples/universal-boost-ksampler-flux2-klein-4b.json) | [JSON](examples/universal-boost-ksampler-flux2-klein-4b-api.json) | 4 | 1 |
-| FLUX.3 Klein | [JSON](examples/universal-boost-ksampler-flux3-klein.json) | [JSON](examples/universal-boost-ksampler-flux3-klein-api.json) | 16 | 1 |
-| MOSS Image Base INT8 | [JSON](examples/universal-boost-ksampler-moss-image-base-int8.json) | [JSON](examples/universal-boost-ksampler-moss-image-base-int8-api.json) | 50 | 3 |
-| Krea 2 Genesis V2 | [JSON](examples/universal-boost-ksampler-krea2-genesis-v2.json) | [JSON](examples/universal-boost-ksampler-krea2-genesis-v2-api.json) | 8 | 1 |
+| FLUX.2 Klein 4B | [JSON](examples/boost/universal-boost-ksampler-flux2-klein-4b.json) | [JSON](examples/boost/universal-boost-ksampler-flux2-klein-4b-api.json) | 4 | 1 |
+| FLUX.3 Klein | [JSON](examples/boost/universal-boost-ksampler-flux3-klein.json) | [JSON](examples/boost/universal-boost-ksampler-flux3-klein-api.json) | 16 | 1 |
+| MOSS Image Base INT8 | [JSON](examples/boost/universal-boost-ksampler-moss-image-base-int8.json) | [JSON](examples/boost/universal-boost-ksampler-moss-image-base-int8-api.json) | 50 | 3 |
+| Krea 2 Genesis V2 | [JSON](examples/boost/universal-boost-ksampler-krea2-genesis-v2.json) | [JSON](examples/boost/universal-boost-ksampler-krea2-genesis-v2-api.json) | 8 | 1 |
 
 These four examples use 1024×1024 and Euler/simple with one shared prompt in KSampler. Use the RS sampler to assign character regions. Select your local model files in the loaders if their names differ.
 
@@ -193,7 +200,7 @@ The bundled **Anima, MOSS and Krea 2** kernels require 64-bit Linux or Windows, 
 
 The portable bundle requires a driver that understands **PTX 8.7**. If the driver cannot compile a kernel or a bitwise check fails, RS can try another compatible kernel or use the standard operation. The first run can take longer while the driver compiles kernels and RS checks the results. For internal development and diagnostics only, setting `RS_BOOST_PORTABLE=1` before starting ComfyUI selects the PTX path even on GPUs with tuned kernels. Leave it unset for normal use.
 
-**Hardware tested** on Linux includes the RTX 4070 Ti SUPER and RTX 5060 Ti only. Other GPUs and Windows GPU execution remain unverified. The [published Anima benchmark](docs/release-1.1.22.md) used ComfyUI 0.46.0, PyTorch 2.14.0+cu130 and driver 620.70.06. Speed depends on the GPU, driver and workflow.
+**Hardware tested** on Linux includes the RTX 4070 Ti SUPER and RTX 5060 Ti only. Other GPUs and Windows GPU execution remain unverified. The [published Anima benchmark](docs/releases/release-1.1.22.md) used ComfyUI 0.46.0, PyTorch 2.14.0+cu130 and driver 620.70.06. Speed depends on the GPU, driver and workflow.
 
 ### Shared optimizations
 
@@ -225,7 +232,7 @@ Eligible **Anima Token LoRA** workflows also fuse image Q/K/V, output and FFN pr
 
 **Anima on SM 12.0** has additional tuned kernels for Q/K projection with RMSNorm and RoPE, FFN projection with GELU or the residual update, and unmasked 512-token text attention. Fixed-size projection kernels cover 1,849, 2,809 and 4,096 image tokens with one or two CFG rows. At other sizes from 1,849 to 16,384 image tokens, the FFN kernel uses the current token count and handles partial tiles. `RS Universal Model Boost` selects it automatically for eligible BF16 Anima in standard KSampler. These SM 12.0 specializations are unavailable in portable mode.
 
-**Krea 2** requires compatible ComfyUI Krea 2 code. With BF16 activations it can reuse FP8 projection inputs and fuse RMSNorm, RoPE and pointwise operations. With FP16 activations and ComfyUI PyTorch SDPA it can reuse compact regional masks and use grouped K/V when the dense mask exceeds the existing 64 MiB cache limit. The first optimized result is checked against the standard path. Enable **Model Boost** and check `routing_audit.krea_boost` in `generation_info`. Active references, pose controls and unsupported hooks use the standard path. [FP16 requirements and benchmarks](docs/release-1.1.27.md) · [FP8 scaled benchmarks](docs/release-1.1.25.md)
+**Krea 2** requires compatible ComfyUI Krea 2 code. With BF16 activations it can reuse FP8 projection inputs and fuse RMSNorm, RoPE and pointwise operations. With FP16 activations and ComfyUI PyTorch SDPA it can reuse compact regional masks and use grouped K/V when the dense mask exceeds the existing 64 MiB cache limit. The first optimized result is checked against the standard path. Enable **Model Boost** and check `routing_audit.krea_boost` in `generation_info`. Active references, pose controls and unsupported hooks use the standard path. [FP16 requirements and benchmarks](docs/releases/release-1.1.27.md) · [FP8 scaled benchmarks](docs/releases/release-1.1.25.md)
 
 **MOSS-Image** uses bundled masked attention and ConvRot projection kernels for RS regional sampling, plus fused residual updates from comfy-kitchen. The tuned unmasked attention kernel is exclusive to SM 12.0. For MOSS Image INT8 ConvRot, use BF16 activations and ComfyUI's PyTorch SDPA. ComfyUI 0.46.0 and comfy-kitchen 0.2.41 are the verified baseline on Linux. In RS Workspace, enable **Use RS regional layout** and **Model Boost**. Regular and progressive sampling use the available kernels after their first bitwise comparison. Compact masks can still work if a kernel is unavailable. Native image references and pose controls disable the regional MOSS kernels. SnapRef Moss PRE1 can reuse compatible regional operations without character LoRAs or pose controls. Native layout can use compatible ConvRot projection kernels. Check `routing_audit.moss_boost` in `generation_info` for actual execution.
 
@@ -243,11 +250,11 @@ For **two people plus a word**, use three slots: two `character` point regions a
 
 **RS OpenPose Masks (Experimental)** builds approximate person masks; it does not send a skeleton into the model. Optional body-part name guidance defaults OFF and supports Anima/SDXL. **RS Character Interaction** can delay separation decay outside overlapping regions on Anima/SDXL and experimental SD1.5. Exact joints and contact are not guaranteed. [Pose inputs, previews and limits](docs/openpose-mask-guides.md) · [Pose example](examples/openpose)
 
-For local detailing, load the [generation + detailer workflow](examples/two-characters-detailer-anima.json). Connect the image, character pipe and same MODEL/CLIP/VAE to **RS MultiCharacter Detailer**, plus **RS Detection Combine Loader** and **RS Character Tagger Loader**. Start with face SEGM, WD ViT v3 and denoise **0.25**. Tagging selects an original character prompt; it does not append inferred tags. Check the reported character assignments. [Execution checks and limits](docs/detailer-validation.md)
+For local detailing, load the [generation + detailer workflow](examples/detailer/two-characters-detailer-anima.json). Connect the image, character pipe and same MODEL/CLIP/VAE to **RS MultiCharacter Detailer**, plus **RS Detection Combine Loader** and **RS Character Tagger Loader**. Start with face SEGM, WD ViT v3 and denoise **0.25**. Tagging selects an original character prompt; it does not append inferred tags. Check the reported character assignments. [Execution checks and limits](docs/validation/detailer-validation.md)
 
 ## Restore generation settings
 
-Open an original saved PNG/WebP in **RS MultiCharacter Load Image** and connect its character pipe to the sampler. Image prompts and characters replace the common prompt fields. Enable **use_image_settings** to also restore seed, dimensions and sampling/regional controls; disable it when applying a preset or using current widgets.
+Open an original saved PNG/WebP in **RS MultiCharacter Load Image** and connect its character pipe to the sampler. The image supplies the characters and common positive prompt. The sampler combines its own negative prompt with the common negative from the image. Enable **use_image_settings** to also restore seed, dimensions and sampling/regional controls; disable it when applying a preset or using current widgets.
 
 Model, LoRA, CLIP and VAE connections must be supplied explicitly. Metadata does not download or load those assets. Reference images must be reconnected. This is text-and-seed regeneration; the detailer separately performs masked img2img. NAI V4-style character captions can be imported, but their sampling settings cannot be replayed locally. [Metadata and restoration boundaries](docs/architecture.md)
 

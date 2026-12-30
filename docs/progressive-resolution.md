@@ -18,7 +18,7 @@ The first expansion is at approximately 8/30 of the total schedule and the final
 
 The panel previews the plan; the executed plan in the result/metadata is authoritative for connected inputs and restored image settings. The **total steps** is shared across all stages, not repeated for each stage.
 
-[Anima example PNG](../examples/progressive/two-characters-anima.png) · [workflow JSON](../examples/progressive/two-characters-anima.json): uses the same modular character inputs as the ordinary sampler, with no required style LoRA. Select locally installed model/encoder/VAE files before running. The PNG contains the editable ComfyUI workflow.
+[Anima example PNG](https://raw.githubusercontent.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/ff28f9dd1fd746fc9f1dcac9ace6b7b75d4252cc/examples/progressive/two-characters-anima.png) · [workflow JSON](../examples/progressive/two-characters-anima.json): uses the same modular character inputs as the ordinary sampler, with no required style LoRA. Select locally installed model/encoder/VAE files before running. The PNG contains the editable ComfyUI workflow.
 
 ## Regional behavior and limitations
 

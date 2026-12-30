@@ -44,7 +44,7 @@ node schemas (input order/defaults, outputs and execution method) matched the
 This is a set of tested snapshots, not certification of every intervening
 ComfyUI version. Selecting Anima/Krea/MOSS still requires a host that implements
 that architecture. At that compatibility baseline, SD1.5 was outside the supported regional
-sampler contract; the subsequent [SD1.5 experiment](sd15-validation.md) adds
+sampler contract; the subsequent [SD1.5 experiment](validation/sd15-validation.md) adds
 limited, unstable generation support. Arbitrary model patches and ControlNet
 remain outside the supported regional sampler contract. No Windows GPU run was performed.
 
@@ -71,7 +71,7 @@ the compatibility patch in this checkpoint case.
 
 The three READMEs previously said only Anima detailing was tested. The retained
 SDXL/Krea/MOSS executions have now been checked against their saved result and
-mask hashes and documented in [the detailer report](detailer-validation.md#subsequent-012-model-compatibility-smoke-checks).
+mask hashes and documented in [the detailer report](validation/detailer-validation.md#subsequent-012-model-compatibility-smoke-checks).
 No new detailer algorithm was introduced.
 
 [The test workflow](../.github/workflows/tests.yml) runs CPU checks on Linux with
@@ -95,7 +95,7 @@ passing offline-only suite therefore does not prove native model compatibility.
 Full local logs and generated smoke images are retained in
 `RS_MC_compatibility/validation` beside the source checkout.
 
-The 1.0.7 [legacy xFormers checks](xformers-validation.md) additionally ran real
+The 1.0.7 [legacy xFormers checks](validation/xformers-validation.md) additionally ran real
 GPU kernels on PyTorch 2.5.1 / xFormers 0.0.28.post3 / ComfyUI v0.3.76.
 This validates attention API/numerical behavior, not full image generation on
 every backend. New Anima features require a newer core that includes Anima.

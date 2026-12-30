@@ -4,35 +4,42 @@ ComfyUIでキャラクターごとのプロンプト・LoRA・領域を設定し
 
 [English](README.md) · [한국어](README.ko.md) · [ドキュメント](docs/README.md) · [変更履歴](CHANGELOG.md) · [リリース](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Thanks to everyone using my code](#thanks-to-everyone-using-my-code)
 
-**[1.5.3](docs/release-1.5.3.md)** SnapRef MOSS v4.1 · キャラクターと画風の強度を個別に調整 · [SnapRef 画像付きガイド](docs/snapref-mix.md)
+**[1.5.3](docs/releases/release-1.5.3.md)** SnapRef MOSS v4.1 · キャラクターと画風の強度を個別に調整 · [SnapRef 画像付きガイド](docs/snapref-mix.md)
 
-**[1.3.0](docs/release-1.3.0.md)** 第2シードの初期ノイズを SLERP または線形補間で混合できます。強さの初期値は 0 です。
+[ワークフロー一覧](examples/README.md) · [ソース構成](src/README.md) · [実験資料](docs/README.md#validation-reports)
 
-**[1.2.9 Hangeul](docs/release-1.2.9.md)** では NVIDIA SM120 と Triton の環境で MOSS Image BF16 の生成も高速化します。既存のワークフローで Model Boost を有効にしてください。
+<details>
+<summary>以前の主な変更点 (1.1.31–1.3.0)</summary>
 
-**[1.2.8 Hangeul](docs/release-1.2.8.md)** では、異なるランクや SnapRef を組み合わせた Anima のトークン LoRA を最大 10 スロットまで高速化します。参照を使わない旧ワークフローも参照画像なしで実行できます。
+**[1.3.0](docs/releases/release-1.3.0.md)** 第2シードの初期ノイズを SLERP または線形補間で混合できます。強さの初期値は 0 です。
 
-**[1.2.7 Hangeul](docs/release-1.2.7.md)** では、Anima Cosmos の CFG 共有チェックに失敗しても、両方の条件を計算した結果が元の出力とビット単位で一致すれば Boost を継続できます。INT8 Fast の Stochastic モードなど、対応する LoRA 環境でテキスト K/V を再利用できます。
+**[1.2.9 Hangeul](docs/releases/release-1.2.9.md)** では NVIDIA SM120 と Triton の環境で MOSS Image BF16 の生成も高速化します。既存のワークフローで Model Boost を有効にしてください。
 
-**[1.2.6 Hangeul](docs/release-1.2.6.md)** では、Comfy Kitchen INT8 アテンションを有効にしたまま、Anima Cosmos の両方の CFG 入力が一致するときに計算を共有できます。BF16 モデルと対応する INT8 モデルで利用できます。Turbo は CFG 1 ではもともと片方のみを計算します。
+**[1.2.8 Hangeul](docs/releases/release-1.2.8.md)** では、異なるランクや SnapRef を組み合わせた Anima のトークン LoRA を最大 10 スロットまで高速化します。参照を使わない旧ワークフローも参照画像なしで実行できます。
 
-**[1.2.5 Hangeul](docs/release-1.2.5.md)** では、サンプリング終了後に ComfyUI コンソールの `[RS Anima Boost]` の行で、実際に使われた高速化機能や Cosmos が CFG 計算を共有できなかった理由を確認できます。
+**[1.2.7 Hangeul](docs/releases/release-1.2.7.md)** では、Anima Cosmos の CFG 共有チェックに失敗しても、両方の条件を計算した結果が元の出力とビット単位で一致すれば Boost を継続できます。INT8 Fast の Stochastic モードなど、対応する LoRA 環境でテキスト K/V を再利用できます。
 
-**[1.2.4 Hangeul](docs/release-1.2.4.md)** では、動的 VRAM と標準 LoRA を併用する場合でも、Anima Cosmos の CFG 入力が一致すればテキストキャッシュなしで計算を共有できます。RTX 4070 Ti SUPER で両方のプロンプトを空にして 1278 × 1600 の原稿を着色したところ、20 ステップのサンプリング時間が v1.2.3 の 33.82 秒から 18.80 秒に短縮されました。
+**[1.2.6 Hangeul](docs/releases/release-1.2.6.md)** では、Comfy Kitchen INT8 アテンションを有効にしたまま、Anima Cosmos の両方の CFG 入力が一致するときに計算を共有できます。BF16 モデルと対応する INT8 モデルで利用できます。Turbo は CFG 1 ではもともと片方のみを計算します。
 
-**[1.2.3 Hangeul](docs/release-1.2.3.md)** では NVIDIA Ada GPU 向けに Anima の BF16 演算を最適化しました。RTX 4070 Ti SUPER で動的 VRAM と着色 LoRA を有効にし、空または短いプロンプトで測定したところ、Anima Turbo の処理速度が v1.2.2 比で 4.4～5.5% 向上しました。
+**[1.2.5 Hangeul](docs/releases/release-1.2.5.md)** では、サンプリング終了後に ComfyUI コンソールの `[RS Anima Boost]` の行で、実際に使われた高速化機能や Cosmos が CFG 計算を共有できなかった理由を確認できます。
 
-**[1.2.2 Hangeul](docs/release-1.2.2.md)** では、KSampler と両方の RS サンプラーで [Anima Cosmos 参照](docs/anima-cosmos.md) を使って原稿を着色できます。モデルブーストは CFG の入力が一致するときに重複計算を減らします。SnapRef、Role K/V、Reference Frame の処理も改善しました。
+**[1.2.4 Hangeul](docs/releases/release-1.2.4.md)** では、動的 VRAM と標準 LoRA を併用する場合でも、Anima Cosmos の CFG 入力が一致すればテキストキャッシュなしで計算を共有できます。RTX 4070 Ti SUPER で両方のプロンプトを空にして 1278 × 1600 の原稿を着色したところ、20 ステップのサンプリング時間が v1.2.3 の 33.82 秒から 18.80 秒に短縮されました。
 
-**[1.2.1 Hangeul](docs/release-1.2.1.md)** では、右下の操作ボタンに重なっていた RS Workspace の固定ボタンを削除しました。キャンバスの空白部分を右クリックして開けます。
+**[1.2.3 Hangeul](docs/releases/release-1.2.3.md)** では NVIDIA Ada GPU 向けに Anima の BF16 演算を最適化しました。RTX 4070 Ti SUPER で動的 VRAM と着色 LoRA を有効にし、空または短いプロンプトで測定したところ、Anima Turbo の処理速度が v1.2.2 比で 4.4～5.5% 向上しました。
 
-**[1.2.0 Hangeul](docs/release-1.2.0.md)**では [RS Universal Compression Streaming](docs/compression.md) を追加しました。対応モデルを `.comp.safetensors` に可逆圧縮し、専用ノードで読み込めます。[Krea 2 INT8 の例](examples/compression/krea2-int8-2048.json)
+**[1.2.2 Hangeul](docs/releases/release-1.2.2.md)** では、KSampler と両方の RS サンプラーで [Anima Cosmos 参照](docs/anima-cosmos.md) を使って原稿を着色できます。モデルブーストは CFG の入力が一致するときに重複計算を減らします。SnapRef、Role K/V、Reference Frame の処理も改善しました。
 
-**[1.1.33 Hangeul](docs/release-1.1.33.md)** では、Anima で対応する内蔵 Kitchen INT8・SOL 選択ノードとモデルブーストを併用できます。5 スロット用の設定 2 種を含む 13 組のワークフローで、ブーストの有無を比較できます。
+**[1.2.1 Hangeul](docs/releases/release-1.2.1.md)** では、右下の操作ボタンに重なっていた RS Workspace の固定ボタンを削除しました。キャンバスの空白部分を右クリックして開けます。
 
-**[1.1.32 Hangeul](docs/release-1.1.32.md)** では MOSS FITQ の KSampler 高速化と MiniMax H3 の変調演算の最適化（試験対応）を追加しました。FITQ モデル 4 種の測定結果とワークフロー 7 種を公開しています。FITQ モデルには [ComfyUI-FITQ](https://github.com/IHaBiS02/ComfyUI-FITQ) が別途必要です。
+**[1.2.0 Hangeul](docs/releases/release-1.2.0.md)**では [RS Universal Compression Streaming](docs/compression.md) を追加しました。対応モデルを `.comp.safetensors` に可逆圧縮し、専用ノードで読み込めます。[Krea 2 INT8 の例](examples/compression/krea2-int8-2048.json)
 
-**[1.1.31 Hangeul](docs/release-1.1.31.md)** では KSampler 用の **RS Universal Model Boost** と RS サンプラー用の領域キャッシュを追加しました。Anima では [SnapRef v3](docs/image-reference.md#snapref-v3) の2人モードとアダプターの自動ダウンロードを利用できます。
+**[1.1.33 Hangeul](docs/releases/release-1.1.33.md)** では、Anima で対応する内蔵 Kitchen INT8・SOL 選択ノードとモデルブーストを併用できます。5 スロット用の設定 2 種を含む 13 組のワークフローで、ブーストの有無を比較できます。
+
+**[1.1.32 Hangeul](docs/releases/release-1.1.32.md)** では MOSS FITQ の KSampler 高速化と MiniMax H3 の変調演算の最適化（試験対応）を追加しました。FITQ モデル 4 種の測定結果とワークフロー 7 種を公開しています。FITQ モデルには [ComfyUI-FITQ](https://github.com/IHaBiS02/ComfyUI-FITQ) が別途必要です。
+
+**[1.1.31 Hangeul](docs/releases/release-1.1.31.md)** では KSampler 用の **RS Universal Model Boost** と RS サンプラー用の領域キャッシュを追加しました。Anima では [SnapRef v3](docs/image-reference.md#snapref-v3) の2人モードとアダプターの自動ダウンロードを利用できます。
+
+</details>
 
 ## ワークフローのダウンロード
 
@@ -55,7 +62,7 @@ RS Workspace は ComfyUI の言語設定に従います。メニュー、マス�
 
 ## 主な機能
 
-![LoRAなしのAnima 2人生成例](examples/two-characters-result.png)
+![LoRAなしのAnima 2人生成例](https://raw.githubusercontent.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/ff28f9dd1fd746fc9f1dcac9ace6b7b75d4252cc/examples/two-characters-result.png)
 
 **サンプリング。** ComfyUIのサンプラーとスケジューラーを使用します。段階的解像度ノードで `start_scale` を1.0未満にすると、小さい解像度から始めてサンプリング中にLanczosで拡大します。開始倍率を下げると処理時間を短縮できる場合があり、細部や構図が変わることがあります。 [段階的解像度の使い方](docs/progressive-resolution.md)
 
@@ -104,7 +111,7 @@ Python **3.11以上**とTorch・NumPy・Pillowが必要です。ComfyUI本体が
 
 ## ワークフローから始める
 
-[役割別Anima 2人ワークフロー](examples/modular/two-characters-anima.json)を読み込むか、下の表からモデルに合う例を選びます。UIでは通常のJSONを使用し、`-api.json` はAPIクライアント用です。[元のワークフローPNG](examples/two-characters-workflow.png)をキャンバスにドロップすることもできます。
+[役割別Anima 2人ワークフロー](examples/modular/two-characters-anima.json)を読み込むか、下の表からモデルに合う例を選びます。UIでは通常のJSONを使用し、`-api.json` はAPIクライアント用です。[元のワークフローPNG](https://raw.githubusercontent.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/ff28f9dd1fd746fc9f1dcac9ace6b7b75d4252cc/examples/two-characters-workflow.png)をキャンバスにドロップすることもできます。
 
 1. ローダーで導入済みの **MODEL・CLIP・VAE** を選びます。Anima例のLoad CLIPタイプは `stable_diffusion` です。
 2. STRING文章ノードを **RS Character Prompt** の番号別入力に接続し、各人物の外見・動作を書きます。場面・画風・総人数はサンプラーの共通プロンプト、除外内容は共通ネガティブに記入します。
@@ -125,13 +132,13 @@ Python **3.11以上**とTorch・NumPy・Pillowが必要です。ComfyUI本体が
 | モデル系統 | ワークフロー | 開始設定・範囲 |
 | --- | --- | --- |
 | **Anima** | [2人の例](examples/modular/two-characters-anima.json) | 基本例。対応エンコーダーとQwen Image VAEを使用。既定ペアはEuler ancestral / SGM uniformです。 |
-| **SDXL / Illustrious** | [2人の例](examples/two-characters-sdxl.json) · [人物LoRA](examples/character-lora/illustrious.json) | Load CheckpointからMODEL・CLIP・VAEを取得。基本例は30ステップ・CFG 5.5・Euler ancestral / normalです。[検証した派生モデルと制限](docs/sdxl-validation.md) |
-| **FLUX.1 / 2 / 3** | [モデル別の例](examples/flux) | Dev・Schnell・Kleinを含みます。[検証した組み合わせ](docs/flux-validation.md) |
-| **Krea 2 Turbo** | [2人の例](examples/two-characters-krea2.json) · [人物LoRA](examples/character-lora/krea2.json) | 8ステップ・CFG 1・Euler / simple。Qwen3-VL 4B（`krea2`）+ Qwen Image VAE。CFG 1では共通ネガティブは適用されません。 |
-| **MOSS-Image SFT** | [基本](examples/two-characters-moss.json) · [8ステップLoRA](examples/moss-8step/two-cfg3.json) | 基本は50ステップ・CFG 3・Euler / simple。Qwen3.5 9B（`moss_image`）+ Flux2 VAE。[8ステップ設定](docs/moss-8step.md)には別の加速LoRAが必要です。 |
-| **SD1.5・実験的・不安定** | [2人の例](examples/two-characters-sd15.json) | 実行は確認済みですが、人数・外見の分離は不安定です。[試験と制限](docs/sd15-validation.md) |
+| **SDXL / Illustrious** | [2人の例](examples/basic/two-characters-sdxl.json) · [人物LoRA](examples/character-lora/illustrious.json) | Load CheckpointからMODEL・CLIP・VAEを取得。基本例は30ステップ・CFG 5.5・Euler ancestral / normalです。[検証した派生モデルと制限](docs/validation/sdxl-validation.md) |
+| **FLUX.1 / 2 / 3** | [モデル別の例](examples/flux) | Dev・Schnell・Kleinを含みます。[検証した組み合わせ](docs/validation/flux-validation.md) |
+| **Krea 2 Turbo** | [2人の例](examples/basic/two-characters-krea2.json) · [人物LoRA](examples/character-lora/krea2.json) | 8ステップ・CFG 1・Euler / simple。Qwen3-VL 4B（`krea2`）+ Qwen Image VAE。CFG 1では共通ネガティブは適用されません。 |
+| **MOSS-Image SFT** | [基本](examples/basic/two-characters-moss.json) · [8ステップLoRA](examples/moss-8step/two-cfg3.json) | 基本は50ステップ・CFG 3・Euler / simple。Qwen3.5 9B（`moss_image`）+ Flux2 VAE。[8ステップ設定](docs/moss-8step.md)には別の加速LoRAが必要です。 |
+| **SD1.5・実験的・不安定** | [2人の例](examples/basic/two-characters-sd15.json) | 実行は確認済みですが、人数・外見の分離は不安定です。[試験と制限](docs/validation/sd15-validation.md) |
 
-Krea 2・MOSSの領域生成は実験的対応です。MOSSは通常のComfyUI CFGを使用し、公式パイプラインのネガティブ分岐におけるレイヤー22のスキップは行いません。[モデルファイルと検証範囲](docs/krea-moss-validation.md)
+Krea 2・MOSSの領域生成は実験的対応です。MOSSは通常のComfyUI CFGを使用し、公式パイプラインのネガティブ分岐におけるレイヤー22のスキップは行いません。[モデルファイルと検証範囲](docs/validation/krea-moss-validation.md)
 
 ## キャラクターLoRAとアダプター
 
@@ -146,7 +153,7 @@ Krea 2・MOSSの領域生成は実験的対応です。MOSSは通常のComfyUI C
 
 **ネイティブ量子化:** 対応モデル系列のFP8・INT8圧縮重みを保持し、接続したローダーの演算で人物別LoRAを適用します。利用できるカーネルと画質は量子化モデル・ComfyUI・GPUによって異なります。[形式・検証範囲・制限](docs/quantization-compatibility.md)
 
-**T-LoRA・GLoKr・その他の独自テンソル・レイヤー形状を変更するパッチは、このアダプター経路の対応範囲外です。** モデル・CLIPの制限と数値検証は[形式ガイド](docs/adapter-formats.md)を参照してください。[LoRA設定](docs/regional-lora.md) · [モード比較](docs/shared-lora-experiment.md) · [人物LoRAの検証組み合わせ](docs/character-lora-matrix-20261021.md)
+**T-LoRA・GLoKr・その他の独自テンソル・レイヤー形状を変更するパッチは、このアダプター経路の対応範囲外です。** モデル・CLIPの制限と数値検証は[形式ガイド](docs/adapter-formats.md)を参照してください。[LoRA設定](docs/regional-lora.md) · [モード比較](docs/validation/shared-lora-experiment.md) · [人物LoRAの検証組み合わせ](docs/validation/character-lora-matrix-20261021.md)
 
 ## モデル高速化
 
@@ -158,7 +165,7 @@ RS MultiCharacter Sampler または Progressive Sampler の **モデル高速化
 
 **NVIDIA 向けの共通カーネル**には、64 ビット版の Linux または Windows、CUDA 対応の PyTorch、BF16 をハードウェアで処理できる NVIDIA GPU（SM 8.0 以上）が必要です。RS は GPU 向けに最適化したコンパイル済みカーネルを優先します。該当するものがない場合、PTX 8.7 対応のドライバーが同梱の PTX を実行時にコンパイルします。Triton や CUDA Toolkit の追加インストールは不要です。
 
-カーネルが使えない場合やビット単位の比較で差が出た場合は、その演算だけ通常の処理に戻ります。実機での検証は Linux 上の RTX 4070 Ti SUPER と RTX 5060 Ti に限られます。[Anima の Linux 測定結果](docs/release-1.1.22.md)
+カーネルが使えない場合やビット単位の比較で差が出た場合は、その演算だけ通常の処理に戻ります。実機での検証は Linux 上の RTX 4070 Ti SUPER と RTX 5060 Ti に限られます。[Anima の Linux 測定結果](docs/releases/release-1.1.22.md)
 
 BF16 Anima 2B では AdaLN を高速化し、画像トークン数が 1,536～16,384 の場合に領域セルフアテンションの高速化を試みます。対応する Token LoRA では、画像の Q/K/V・出力投影と FFN の投影を融合し、キャプションのスコアを CUDA Graph で計算します。投影の融合は正の CFG 行 1 つと最大 2 つのランク 32 加算 LoRA に対応します。実際に使われたカーネルは `generation_info` に記録されます。
 
@@ -172,11 +179,11 @@ BF16 Anima 2B では AdaLN を高速化し、画像トークン数が 1,536～16
 
 **RS OpenPose Masks (Experimental)** は概略の人物マスクを生成します。骨格自体はモデルに入力しません。部位名による誘導は既定OFFでAnima・SDXLに対応します。**RS Character Interaction** の追加分離保持はAnima・SDXL・実験的SD1.5で重ならない領域に適用します。正確な関節や接触は保証しません。[入力・プレビュー・制限](docs/openpose-mask-guides.md) · [ポーズ例](examples/openpose)
 
-部分補正は[生成 + ディテイラー例](examples/two-characters-detailer-anima.json)から始めてください。画像・人物パイプ・同じMODEL/CLIP/VAEを **RS MultiCharacter Detailer** に接続し、**RS Detection Combine Loader**・**RS Character Tagger Loader** を追加します。顔SEGM・WD ViT v3・denoise **0.25** が開始点です。タグ付けは元の人物文章を選択するために使い、推定タグを補正文章に追加しません。人物の割り当て報告を確認してください。[実行検証と制限](docs/detailer-validation.md)
+部分補正は[生成 + ディテイラー例](examples/detailer/two-characters-detailer-anima.json)から始めてください。画像・人物パイプ・同じMODEL/CLIP/VAEを **RS MultiCharacter Detailer** に接続し、**RS Detection Combine Loader**・**RS Character Tagger Loader** を追加します。顔SEGM・WD ViT v3・denoise **0.25** が開始点です。タグ付けは元の人物文章を選択するために使い、推定タグを補正文章に追加しません。人物の割り当て報告を確認してください。[実行検証と制限](docs/validation/detailer-validation.md)
 
 ## 画像から生成設定を復元
 
-元のPNG/WebPを **RS MultiCharacter Load Image** で開き、人物パイプをサンプラーに接続します。画像の文章・人物情報が共通プロンプト欄を置き換えます。**use_image_settings** を有効にするとシード・解像度・サンプリング・領域設定も復元します。プリセットや現在のノード設定を使う場合は無効にします。
+元のPNG/WebPを **RS MultiCharacter Load Image** で開き、人物パイプをサンプラーに接続します。人物設定と共通のポジティブプロンプトは画像から読み込みます。画像の共通ネガティブはサンプラーに入力したネガティブと組み合わせます。**use_image_settings** を有効にするとシード・解像度・サンプリング・領域設定も復元します。プリセットや現在のノード設定を使う場合は無効にします。
 
 モデル・LoRA・CLIP・VAEは明示的に接続してください。メタデータから自動取得・読み込みは行いません。画像参照には元画像の再接続が必要です。これは文章とシードによる再生成で、マスクimg2imgはディテイラーが別途行います。NAI V4形式の人物キャプションは読み込めますが、NAIのサンプリング設定をローカルで再現する機能ではありません。[メタデータと復元範囲](docs/architecture.md)
 

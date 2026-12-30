@@ -1,13 +1,13 @@
 # Krea 2·MOSS에서 3D 포즈와 캐릭터 영역 함께 쓰기
 
-1.0.10 한글 버전 기준입니다. 3D 편집기에서 자세를 정한 다음, **학습된 포즈 어댑터로 자세를 유도하면서 번호별 프롬프트로 캐릭터를 배치**합니다. 정확한 손·접촉·관절 각도를 보장하는 기능은 아닙니다.
+이 예제는 1.0.10에서 사용한 구형 어댑터 연결을 보존합니다. 새 워크플로에서는 [3D 포즈 노드의 자동 연결](pose3d.md#experimental-pose-adapter-path)을 사용하세요. 3D 편집기에서 자세를 정한 다음, **학습된 포즈 어댑터로 자세를 유도하면서 번호별 프롬프트로 캐릭터를 배치**합니다. 정확한 손·접촉·관절 각도를 보장하는 기능은 아닙니다.
 
-## 1. PNG부터 불러오기
+## 1. 워크플로 불러오기
 
-확장을 업데이트하고 ComfyUI를 재시작한 뒤 브라우저도 새로고침하세요. 아래 링크의 **원본 PNG를 저장해 ComfyUI 캔버스에 드래그**하면 노드와 연결이 복원됩니다. 비교용 JPG에는 워크플로가 없습니다.
+확장을 업데이트하고 ComfyUI를 재시작한 뒤 브라우저도 새로고침하세요. 아래 링크의 **JSON을 저장해 ComfyUI 캔버스에 드래그**하면 노드와 연결이 복원됩니다. 비교용 JPG에는 워크플로가 없습니다.
 
-- [Krea 2 — 진·유라, 팔 들기](../examples/pose3d/genshin-krea2-pose.png)
-- [MOSS — 진·유라, 팔 들기](../examples/pose3d/genshin-moss-native-pose.png)
+- [Krea 2 — 진·유라, 팔 들기](../examples/pose3d/genshin-krea2-pose.json)
+- [MOSS — 진·유라, 팔 들기](../examples/pose3d/genshin-moss-native-pose.json)
 
 체크포인트·텍스트 인코더·VAE는 본인이 설치한 파일로 선택하세요. 어댑터는 베이스 모델을 대신하지 않습니다. Krea 2·MOSS를 지원하는 ComfyUI 코어가 필요하며, 실제 시험 코어는 `5cc4b87`입니다. 선택지에 해당 모델 계열이 없으면 코어부터 업데이트하세요.
 
@@ -65,13 +65,13 @@ Krea 약 229 MB, MOSS 약 313 MB의 전용 가중치는 **최초 실제 사용 �
 
 아래 열은 **3D 입력 → 시드 1 OFF → 시드 1 ON → 시드 2 ON**입니다.
 
-![Krea 2 팔 들기·앉기·마주 보기](../examples/pose3d/genshin-diverse/krea-page1.jpg)
+![Krea 2 팔 들기·앉기·마주 보기](https://raw.githubusercontent.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/ff28f9dd1fd746fc9f1dcac9ace6b7b75d4252cc/examples/pose3d/genshin-diverse/krea-page1.jpg)
 
-![MOSS 팔 들기·앉기·마주 보기](../examples/pose3d/genshin-diverse/moss-page1.jpg)
+![MOSS 팔 들기·앉기·마주 보기](https://raw.githubusercontent.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/ff28f9dd1fd746fc9f1dcac9ace6b7b75d4252cc/examples/pose3d/genshin-diverse/moss-page1.jpg)
 
 팔 들기·앉기 같은 큰 자세에는 두 모델 모두 반응했습니다. 손잡기·포옹 접촉점, 정확한 측면·관절 각도는 약합니다. MOSS 측면 앉기에서는 한 시드에 캐릭터와 포즈 역할이 뒤바뀌었습니다. 기존 스타일 LoRA 병용 시험의 추가 인물 문제도 해결됐다고 보장하지 않습니다.
 
-36건 실행 성공은 36건 자세 성공을 의미하지 않습니다. 이번 표본은 두 캐릭터·두 ON 시드이며, 복잡한 상호작용이나 더 많은 인원을 일반화할 수 없습니다. [전체 시험 조건과 관찰 결과](pose3d-genshin-diverse-validation.md)를 참고하세요.
+36건 실행 성공은 36건 자세 성공을 의미하지 않습니다. 이번 표본은 두 캐릭터·두 ON 시드이며, 복잡한 상호작용이나 더 많은 인원을 일반화할 수 없습니다. [전체 시험 조건과 관찰 결과](validation/pose3d-genshin-diverse-validation.md)를 참고하세요.
 
 ## 6. 함께 연결할 때 주의
 

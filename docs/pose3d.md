@@ -11,7 +11,7 @@ Arrange native skinned MHR bodies in a local 3D editor, then use their camera-pr
 
 The node outputs its mask preview and two MASK batches (full/visible), sorted by character number. The chosen mode only selects which masks enter the building pipe. `scene_info` lists the batch's character IDs. Scene JSON is stored in the node's workflow widget. Save/load scene buttons also allow an independent JSON backup.
 
-[Drop-in workflow PNG](../examples/pose3d/anima-building-pipe.png) · [Example requirements](../examples/pose3d/README.md)
+[Drop-in workflow JSON](../examples/pose3d/anima-building-pipe.json) · [Example requirements](../examples/pose3d/README.md)
 
 ## Experimental pose-adapter path
 
@@ -26,7 +26,7 @@ The old **RS 3D Pose Adapter** MODEL node stays registered and deprecated for ex
 
 New scenes use the bundled native MHR mesh, bind transforms, skin weights and procedural twist supports. Body, hand and finger controls deform the mesh. Scene format v2 is shared by the browser and CPU renderer; existing v1 ellipsoid scenes retain their original geometry and output. The renderer deliberately omits learned pose correctives and facial/body-shape inference.
 
-A successful output connection is not evidence of reliable pose following. The initial ellipsoid tests failed. Native anatomical renders subsequently induced seated and raised-arm poses in controlled Anima 2B tests; the integrated editor tests also show raised-arm transfer, but frontal two-person seating remains unreliable. Hand contact, exact joints, appearance and subject counts remain model-dependent. See the [component comparison](pose3d-validation.md) for paired seeds and failures.
+A successful output connection is not evidence of reliable pose following. The initial ellipsoid tests failed. Native anatomical renders subsequently induced seated and raised-arm poses in controlled Anima 2B tests; the integrated editor tests also show raised-arm transfer, but frontal two-person seating remains unreliable. Hand contact, exact joints, appearance and subject counts remain model-dependent. See the [component comparison](validation/pose3d-validation.md) for paired seeds and failures.
 
 Tested with [toyxyz/Anima_ControlNet-LLLite](https://huggingface.co/toyxyz/Anima_ControlNet-LLLite), `anima_3dpose_outline_7000.safetensors`, strength 1, full denoising interval. This adapter expects anatomical shaded renders with outlines rather than OpenPose sticks. A matching Anima 2B base and a recent native ComfyUI Anima LLLite implementation are required. With `pose_control=auto`, the sampler automatically verifies/downloads and loads these weights. Outline affects only the pose image, never silhouette ownership. No additional model loader is needed.
 
@@ -63,7 +63,7 @@ First actual use downloads a revision-pinned, SHA256-verified adapter into `mode
 
 Use the **standard RS sampler at full resolution**. To keep image references with 3D character masks, set `pose_control=masks_only` and use `regional` layout. Use the default `reference_frame` setting on each Image Reference node to select the Krea2 or MOSS reference backend. To use learned pose guidance, disable the image references. The tested checkpoints are Krea2 Turbo FP8 and MOSS SFT BF16. Other attention replacements and mismatched model families are rejected. These adapters guide the scene globally, while numbered character prompts and masks place each character. Exact identity, joints, hand contact and subject count can fail, particularly with style LoRAs.
 
-[Workflow PNGs](../examples/pose3d/README.md) · [Krea2/MOSS generation evidence](pose3d-krea-moss-validation.md).
+[3D workflows](../examples/pose3d/README.md) · [Krea2/MOSS generation evidence](validation/pose3d-krea-moss-validation.md).
 
 If required reference/download dependencies are absent, install the existing `requirements-reference.txt` in the ComfyUI Python environment. Adapter weights total about 229 MB for Krea2 and 313 MB for MOSS, downloaded separately.
 

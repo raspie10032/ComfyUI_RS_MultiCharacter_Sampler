@@ -1,0 +1,694 @@
+{
+  "last_node_id": 31,
+  "last_link_id": 12,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        20,
+        20
+      ],
+      "size": [
+        390,
+        280
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "krea2_turbo_fp8_scaled.safetensors",
+        "default"
+      ],
+      "widgets_values_named": {
+        "unet_name": "krea2_turbo_fp8_scaled.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    {
+      "id": 2,
+      "type": "CLIPLoader",
+      "pos": [
+        20,
+        220
+      ],
+      "size": [
+        390,
+        280
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            7
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen3vl_4b_fp8_scaled.safetensors",
+        "krea2",
+        "default"
+      ],
+      "widgets_values_named": {
+        "clip_name": "qwen3vl_4b_fp8_scaled.safetensors",
+        "type": "krea2",
+        "device": "default"
+      }
+    },
+    {
+      "id": 3,
+      "type": "VAELoader",
+      "pos": [
+        20,
+        420
+      ],
+      "size": [
+        390,
+        280
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            4,
+            8
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "qwen_image_vae.safetensors"
+      ],
+      "widgets_values_named": {
+        "vae_name": "qwen_image_vae.safetensors"
+      }
+    },
+    {
+      "id": 20,
+      "type": "RSMultiCharacterPose3D",
+      "pos": [
+        440,
+        20
+      ],
+      "size": [
+        390,
+        470
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "building_pipe",
+          "type": "RS_MC_BUILD_PIPE",
+          "links": [
+            1
+          ]
+        },
+        {
+          "name": "mask_preview",
+          "type": "IMAGE",
+          "links": null
+        },
+        {
+          "name": "full_masks",
+          "type": "MASK",
+          "links": null
+        },
+        {
+          "name": "visible_masks",
+          "type": "MASK",
+          "links": null
+        },
+        {
+          "name": "scene_info",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "pose_image",
+          "type": "IMAGE",
+          "links": null
+        },
+        {
+          "name": "scene_json",
+          "type": "STRING",
+          "links": [
+            5
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RSMultiCharacterPose3D"
+      },
+      "widgets_values": [
+        "{\"version\": 2, \"width\": 768, \"height\": 1024, \"mask_mode\": \"full\", \"camera\": {\"position\": [1.7, 1.25, 4.1], \"target\": [0.0, 0.85, 0.0], \"fov\": 38.0}, \"people\": [{\"id\": 1, \"position\": [-0.38, 0.0, 0.0], \"rotation\": [0.0, 0.0, 0.0], \"scale\": 1.0, \"bulk\": 1.0, \"joints\": {\"left_shoulder\": [73.1808261269637, 63.02046371734105, 96.30335909540733], \"left_elbow\": [9.746085152866986, 37.189601337103404, -5.362974009247326], \"right_shoulder\": [5.701623648928899, -30.796652039695918, -20.70351733941453], \"right_elbow\": [0.9020203333155552, -3.0309861422158897, -33.13930977533524]}}, {\"id\": 2, \"position\": [0.38, 0, 0], \"rotation\": [0.0, 0.0, 0.0], \"scale\": 1.0, \"bulk\": 1.0, \"joints\": {}}], \"outline\": true}"
+      ],
+      "widgets_values_named": {
+        "scene_json": "{\"version\": 2, \"width\": 768, \"height\": 1024, \"mask_mode\": \"full\", \"camera\": {\"position\": [1.7, 1.25, 4.1], \"target\": [0.0, 0.85, 0.0], \"fov\": 38.0}, \"people\": [{\"id\": 1, \"position\": [-0.38, 0.0, 0.0], \"rotation\": [0.0, 0.0, 0.0], \"scale\": 1.0, \"bulk\": 1.0, \"joints\": {\"left_shoulder\": [73.1808261269637, 63.02046371734105, 96.30335909540733], \"left_elbow\": [9.746085152866986, 37.189601337103404, -5.362974009247326], \"right_shoulder\": [5.701623648928899, -30.796652039695918, -20.70351733941453], \"right_elbow\": [0.9020203333155552, -3.0309861422158897, -33.13930977533524]}}, {\"id\": 2, \"position\": [0.38, 0, 0], \"rotation\": [0.0, 0.0, 0.0], \"scale\": 1.0, \"bulk\": 1.0, \"joints\": {}}], \"outline\": true}"
+      }
+    },
+    {
+      "id": 21,
+      "type": "RSMultiCharacterPrompt",
+      "pos": [
+        900,
+        20
+      ],
+      "size": [
+        390,
+        850
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "building_pipe",
+          "type": "RS_MC_BUILD_PIPE,RS_MC_CHARACTER_PIPE,NAI_CONTEXT",
+          "link": 1
+        },
+        {
+          "name": "character1",
+          "type": "STRING",
+          "link": 11
+        },
+        {
+          "name": "character2",
+          "type": "STRING",
+          "link": 12
+        }
+      ],
+      "outputs": [
+        {
+          "name": "building_pipe",
+          "type": "RS_MC_BUILD_PIPE",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RSMultiCharacterPrompt"
+      },
+      "widgets_values": [
+        2,
+        true,
+        "character",
+        true,
+        "character",
+        true,
+        "character",
+        true,
+        "character",
+        true,
+        "character",
+        true,
+        "character",
+        true,
+        "character",
+        true,
+        "character",
+        true,
+        "character",
+        true,
+        "character"
+      ],
+      "widgets_values_named": {
+        "character_count": 2,
+        "character1_enable": true,
+        "character1_kind": "character",
+        "character2_enable": true,
+        "character2_kind": "character",
+        "character3_enable": true,
+        "character3_kind": "character",
+        "character4_enable": true,
+        "character4_kind": "character",
+        "character5_enable": true,
+        "character5_kind": "character",
+        "character6_enable": true,
+        "character6_kind": "character",
+        "character7_enable": true,
+        "character7_kind": "character",
+        "character8_enable": true,
+        "character8_kind": "character",
+        "character9_enable": true,
+        "character9_kind": "character",
+        "character10_enable": true,
+        "character10_kind": "character"
+      }
+    },
+    {
+      "id": 22,
+      "type": "RSMultiCharacterFinalize",
+      "pos": [
+        1330,
+        20
+      ],
+      "size": [
+        390,
+        280
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "building_pipe",
+          "type": "RS_MC_BUILD_PIPE,RS_MC_CHARACTER_PIPE,NAI_CONTEXT",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "character_pipe",
+          "type": "RS_MC_CHARACTER_PIPE",
+          "links": [
+            9
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RSMultiCharacterFinalize"
+      },
+      "widgets_values": [],
+      "widgets_values_named": {}
+    },
+    {
+      "id": 23,
+      "type": "RS3DPoseAdapter",
+      "pos": [
+        1330,
+        350
+      ],
+      "size": [
+        390,
+        280
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 3
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 4
+        },
+        {
+          "name": "scene_json",
+          "type": "STRING",
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RS3DPoseAdapter"
+      },
+      "widgets_values": [
+        1.0,
+        0.0,
+        1.0
+      ],
+      "widgets_values_named": {
+        "strength": 1.0,
+        "start_percent": 0.0,
+        "end_percent": 1.0
+      }
+    },
+    {
+      "id": 24,
+      "type": "RSMultiCharacterSampler",
+      "pos": [
+        1750,
+        20
+      ],
+      "size": [
+        390,
+        850
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 6
+        },
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 7
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 8
+        },
+        {
+          "name": "character_pipe",
+          "type": "RS_MC_CHARACTER_PIPE,NAI_CONTEXT",
+          "link": 9
+        }
+      ],
+      "outputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            10
+          ]
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "links": null
+        },
+        {
+          "name": "character_pipe",
+          "type": "RS_MC_CHARACTER_PIPE",
+          "links": null
+        },
+        {
+          "name": "generation_info",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RSMultiCharacterSampler"
+      },
+      "widgets_values": [
+        "A full body editorial photograph of exactly two adult women in a light gray studio, natural skin and realistic fabric, soft lighting.",
+        "",
+        768,
+        1024,
+        421030,
+        "fixed",
+        10,
+        1.0,
+        "euler_ancestral",
+        "sgm_uniform",
+        false,
+        "PNG",
+        90,
+        "ComfyUI",
+        false,
+        0.04,
+        0.05,
+        0.1,
+        1.7,
+        0.9,
+        3,
+        0.2,
+        "regional",
+        3.5
+      ],
+      "widgets_values_named": {
+        "prompt": "A full body editorial photograph of exactly two adult women in a light gray studio, natural skin and realistic fabric, soft lighting.",
+        "negative_prompt": "",
+        "width": 768,
+        "height": 1024,
+        "seed": 421030,
+        "steps": 10,
+        "cfg": 1.0,
+        "sampler_name": "euler_ancestral",
+        "scheduler": "sgm_uniform",
+        "autosave": false,
+        "save_format": "PNG",
+        "webp_quality": 90,
+        "prompt_syntax": "ComfyUI",
+        "use_image_settings": false,
+        "region_feather": 0.04,
+        "initial_common_prior": 0.05,
+        "common_after_step3_boost": 0.1,
+        "initial_character_gain": 1.7,
+        "initial_spatial_separation": 0.9,
+        "boundary_hold_steps": 3,
+        "boundary_decrement": 0.2,
+        "layout_method": "regional",
+        "flux_guidance": 3.5
+      }
+    },
+    {
+      "id": 25,
+      "type": "SaveImage",
+      "pos": [
+        2220,
+        20
+      ],
+      "size": [
+        390,
+        280
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 10
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "krea-regional-pose"
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "krea-regional-pose"
+      }
+    },
+    {
+      "id": 30,
+      "type": "PrimitiveStringMultiline",
+      "title": "Character 1 prompt",
+      "pos": [
+        480,
+        760
+      ],
+      "size": [
+        390,
+        260
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            11
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveStringMultiline"
+      },
+      "widgets_values": [
+        "One adult woman with short black hair, a red casual jacket, white shirt, black trousers and white sneakers."
+      ],
+      "widgets_values_named": {
+        "value": "One adult woman with short black hair, a red casual jacket, white shirt, black trousers and white sneakers."
+      }
+    },
+    {
+      "id": 31,
+      "type": "PrimitiveStringMultiline",
+      "title": "Character 2 prompt",
+      "pos": [
+        480,
+        1060
+      ],
+      "size": [
+        390,
+        260
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveStringMultiline"
+      },
+      "widgets_values": [
+        "One adult woman with long blonde hair, a blue coat, yellow shirt, white trousers and black shoes."
+      ],
+      "widgets_values_named": {
+        "value": "One adult woman with long blonde hair, a blue coat, yellow shirt, white trousers and black shoes."
+      }
+    }
+  ],
+  "links": [
+    [
+      1,
+      20,
+      0,
+      21,
+      0,
+      "RS_MC_BUILD_PIPE"
+    ],
+    [
+      2,
+      21,
+      0,
+      22,
+      0,
+      "RS_MC_BUILD_PIPE"
+    ],
+    [
+      3,
+      1,
+      0,
+      23,
+      0,
+      "MODEL"
+    ],
+    [
+      4,
+      3,
+      0,
+      23,
+      1,
+      "VAE"
+    ],
+    [
+      5,
+      20,
+      6,
+      23,
+      2,
+      "STRING"
+    ],
+    [
+      6,
+      23,
+      0,
+      24,
+      0,
+      "MODEL"
+    ],
+    [
+      7,
+      2,
+      0,
+      24,
+      1,
+      "CLIP"
+    ],
+    [
+      8,
+      3,
+      0,
+      24,
+      2,
+      "VAE"
+    ],
+    [
+      9,
+      22,
+      0,
+      24,
+      3,
+      "RS_MC_CHARACTER_PIPE"
+    ],
+    [
+      10,
+      24,
+      0,
+      25,
+      0,
+      "IMAGE"
+    ],
+    [
+      11,
+      30,
+      0,
+      21,
+      1,
+      "STRING"
+    ],
+    [
+      12,
+      31,
+      0,
+      21,
+      2,
+      "STRING"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.55,
+      "offset": [
+        30,
+        40
+      ]
+    }
+  },
+  "version": 0.4
+}

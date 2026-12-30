@@ -6,7 +6,7 @@ The choice travels through the character pipe and is saved in PNG/WebP metadata.
 | Mode | Denoising |
 | --- | --- |
 | **Precision** (`precision`, default) | Evaluates each distinct model LoRA setting independently, then blends the predictions with the regional masks. |
-| **Normal** (`normal`) | Shares model layers for supported Anima and SDXL linear LoRAs, using fixed regional weights. See [the shared LoRA comparison](shared-lora-experiment.md). |
+| **Normal** (`normal`) | Shares model layers for supported Anima and SDXL linear LoRAs, using fixed regional weights. See [the shared LoRA comparison](validation/shared-lora-experiment.md). |
 | **Token** (`token`) | Shares model layers and weights adapter deltas with RS region masks and attention to character captions. |
 
 The Detailer continues to apply the matched character's adapter separately for each crop.
@@ -81,7 +81,7 @@ tested configurations. Token is a selectable mode and Precision is the default.
 Use **0.1.7 Zeta Fix or later** for Anima with dynamic VRAM. Version 0.1.6 could
 save the correct LoRA selections while applying them to an unused model instance.
 The fix resolves the actual inference layers for each call and retains the shared
-small-factor backend. [Controlled comparisons and scope](release-0.1.7.md).
+small-factor backend. [Controlled comparisons and scope](releases/release-0.1.7.md).
 
 In **RS Character LoRA** (or the legacy combined prompt node), each active character has `characterN_lora`,
 `characterN_lora_strength` (model), and `characterN_lora_clip_strength` (text encoder).
@@ -166,7 +166,7 @@ old metadata records the same LoRA settings, not a bit-identical legacy backend.
 The two rank-32 test LoRAs retain about 175 MiB of factor data instead of a potential
 6.56 GiB full merged-weight cache. That cache was already disabled in the old
 low-memory path; this is not a measured 6.56 GiB reduction in the current runtime.
-See [measured scope and limitations](regional-lora-bypass-validation.md).
+See [measured scope and limitations](validation/regional-lora-bypass-validation.md).
 
 ## Limits
 
@@ -211,7 +211,7 @@ Krea 2·Anima·MOSS·FLUX는 토큰 적용이 가장 빨랐고, SDXL은 일반 �
 토큰 14장이었습니다.
 기본 모델 계산을 공유하면 얼굴·의상·구도와 특징 섞임 정도가 달라질 수 있습니다.
 일부 FLUX 선형·양자화 어댑터는 기존 전용 Bypass 경로를 사용하고, 확장 형식과
-그 밖의 구성은 호환되는 기존 경로로 처리합니다. [모드별 시험과 한계](shared-lora-experiment.md).
+그 밖의 구성은 호환되는 기존 경로로 처리합니다. [모드별 시험과 한계](validation/shared-lora-experiment.md).
 
 ## 日本語
 
@@ -232,11 +232,11 @@ LoRA の組合せが増えるほど計算量も増えます。領域外への影
 精密に切り替え、ディテイラーは常に精密を使用します。共有方式では顔・服・構図や
 特徴の混ざり方が変わる場合があります。一部のFLUX線形・量子化アダプターは既存の
 専用Bypass経路を使用し、拡張形式などは対応する従来経路を使います。
-[モード別の試験と制限](shared-lora-experiment.md)。
+[モード別の試験と制限](validation/shared-lora-experiment.md)。
 
 ## Example and validation
 
 [Two-character Anima workflow](../examples/zeta/two-character-loras-anima.json)
 uses the same prompts, seed and LoRA strengths as the AB comparison. Select matching
 local model and LoRA filenames before running; the model files are not included.
-[Validation scope, measurements and limitations](regional-lora-validation.md).
+[Validation scope, measurements and limitations](validation/regional-lora-validation.md).

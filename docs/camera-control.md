@@ -23,8 +23,8 @@ The node downloads the selected weights on first use. For MOSS with a standard
 KSampler, connect the camera MODEL output to the sampler and its `prompt` output
 to positive CLIP Text Encode with the `moss_image` encoder. For the RS sampler,
 connect the camera MODEL and the finalized building pipe.
-[3D Orbit guide and wiring](release-1.1.7.md) ·
-[Anima v3 and workflow](release-1.1.10.md) ·
+[3D Orbit guide and wiring](releases/release-1.1.7.md) ·
+[Anima v3 and workflow](releases/release-1.1.10.md) ·
 [MOSS weights and validation](https://huggingface.co/raspie/RS-CAMERA-CONTROL-MOSS)
 
 `camera_and_lora`는 입력 MODEL에 따라 카메라 가중치를 선택합니다.

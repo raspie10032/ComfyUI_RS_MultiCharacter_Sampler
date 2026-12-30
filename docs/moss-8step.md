@@ -15,7 +15,7 @@ The sampler implementation and its default settings are unchanged in 0.1.4.
    your ComfyUI Python environment. Restart. `Load CLIP` must offer `moss_image`.
    Installing this extension alone cannot supply that architecture.
 2. Prepare the MOSS-Image SFT diffusion model, Qwen3.5 9B text encoder and Flux2
-   VAE. See [base-model sources and terms](krea-moss-validation.md).
+   VAE. See [base-model sources and terms](validation/krea-moss-validation.md).
 3. Download the tested [LoRA file at the pinned revision](https://huggingface.co/lodestones/MOSS-Image-SFT-8-steps-dmd/resolve/f95df83b5e90ae91ea412434b3f9b7f1c8c6314f/lora_latest.safetensors)
    into `ComfyUI/models/loras/`. Refresh the model list and select its actual name
    in **Load LoRA (Model Only)**. The saved examples use
@@ -60,7 +60,7 @@ Within each scene, prompt, seed, coordinates and regional controls were held
 constant; only steps, CFG and LoRA presence changed. The values below measure
 the sampling interval with CUDA synchronization, excluding model loading, text
 encoding, VAE decoding and saving. Each condition ran once, alongside other GPU
-work. [Measurements and prompt IDs](../examples/moss-8step/measurements.json).
+work. [Measurements and prompt IDs](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/blob/ff28f9dd1fd746fc9f1dcac9ace6b7b75d4252cc/examples/moss-8step/measurements.json).
 
 | Condition | Two characters | Four XY | Model evaluations |
 | --- | ---: | ---: | ---: |
@@ -72,9 +72,9 @@ work. [Measurements and prompt IDs](../examples/moss-8step/measurements.json).
 Each comparison below is ordered: base 50 steps, base 8 steps, LoRA CFG 3,
 LoRA CFG 1.
 
-![Two-character comparison](../examples/moss-8step/comparison-two.jpg)
+![Two-character comparison](https://raw.githubusercontent.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/ff28f9dd1fd746fc9f1dcac9ace6b7b75d4252cc/examples/moss-8step/comparison-two.jpg)
 
-![Four-character XY comparison](../examples/moss-8step/comparison-four-xy.jpg)
+![Four-character XY comparison](https://raw.githubusercontent.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/ff28f9dd1fd746fc9f1dcac9ace6b7b75d4252cc/examples/moss-8step/comparison-four-xy.jpg)
 
 The requested counts survived in these eight images. Compared with base 8-step
 generation, LoRA CFG 3 produced clearer faces and colors. In the four-character
@@ -87,7 +87,7 @@ The original instrumented runs recorded 252 LoRA patches across 168 model keys,
 a changed runtime weight sample, and restored routing forwards. Replaying the
 two-character CFG 3 case without instrumentation produced identical pixels.
 Those are the original 0.1.3 comparison results, not a new 0.1.4 benchmark. See
-[0.1.4 release validation](release-0.1.4.md) for the subsequent checks.
+[0.1.4 release validation](releases/release-0.1.4.md) for the subsequent checks.
 
 CFG 3 means 8 sampler steps but 16 model evaluations. CFG 1 matches the adapter
 author's eight-evaluation, no-CFG condition. The faster 50-to-8-step comparison

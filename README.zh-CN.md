@@ -4,35 +4,42 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [详细文档](docs/README.md) · [更新记录](CHANGELOG.md) · [发布版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [Thanks to everyone using my code](#thanks-to-everyone-using-my-code)
 
-**[1.5.3](docs/release-1.5.3.md)** SnapRef MOSS v4.1 · 独立调节角色与画风强度 · [SnapRef 图文指南](docs/snapref-mix.md)
+**[1.5.3](docs/releases/release-1.5.3.md)** SnapRef MOSS v4.1 · 独立调节角色与画风强度 · [SnapRef 图文指南](docs/snapref-mix.md)
 
-**[1.3.0](docs/release-1.3.0.md)** 使用 SLERP 或线性插值混合第二个种子的初始噪声。默认强度为 0。
+[工作流目录](examples/README.md) · [源码结构](src/README.md) · [实验资料](docs/README.md#validation-reports)
 
-**[1.2.9 Hangeul](docs/release-1.2.9.md)** 在配备 NVIDIA SM120 和 Triton 的环境中也可加速 MOSS Image BF16 生成。在现有工作流中启用 Model Boost 即可。
+<details>
+<summary>早期版本亮点 (1.1.31–1.3.0)</summary>
 
-**[1.2.8 Hangeul](docs/release-1.2.8.md)** 可加速最多 10 个槽位的 Anima 词元 LoRA，支持混合秩和 SnapRef。未启用参考图的旧工作流无需提供 SnapRef 图片。
+**[1.3.0](docs/releases/release-1.3.0.md)** 使用 SLERP 或线性插值混合第二个种子的初始噪声。默认强度为 0。
 
-**[1.2.7 Hangeul](docs/release-1.2.7.md)** 在 Anima Cosmos 的 CFG 共享检查失败后，如果同时计算两路条件的结果与原始输出逐位一致，仍可继续使用 Boost。支持的 LoRA 配置也可复用文本 K/V，包括 INT8 Fast 的 Stochastic 模式。
+**[1.2.9 Hangeul](docs/releases/release-1.2.9.md)** 在配备 NVIDIA SM120 和 Triton 的环境中也可加速 MOSS Image BF16 生成。在现有工作流中启用 Model Boost 即可。
 
-**[1.2.6 Hangeul](docs/release-1.2.6.md)** 启用 Comfy Kitchen INT8 注意力后，Anima Cosmos 的两路 CFG 输入完全相同时也能共享计算。此功能适用于 BF16 模型和受支持的 INT8 模型。Turbo 在 CFG 为 1 时本来就只计算一路。
+**[1.2.8 Hangeul](docs/releases/release-1.2.8.md)** 可加速最多 10 个槽位的 Anima 词元 LoRA，支持混合秩和 SnapRef。未启用参考图的旧工作流无需提供 SnapRef 图片。
 
-从 **[1.2.5 Hangeul](docs/release-1.2.5.md)** 开始，采样结束后，查看 ComfyUI 控制台中的 `[RS Anima Boost]` 一行，即可了解哪些加速功能实际生效，以及 Cosmos 跳过 CFG 计算共享的原因。
+**[1.2.7 Hangeul](docs/releases/release-1.2.7.md)** 在 Anima Cosmos 的 CFG 共享检查失败后，如果同时计算两路条件的结果与原始输出逐位一致，仍可继续使用 Boost。支持的 LoRA 配置也可复用文本 K/V，包括 INT8 Fast 的 Stochastic 模式。
 
-**[1.2.4 Hangeul](docs/release-1.2.4.md)** 在同时使用动态显存和标准 LoRA 时，如果两路 CFG 输入完全相同，Anima Cosmos 即使没有文本缓存也能共享计算。在 RTX 4070 Ti SUPER 上将正负提示词都留空，为 1278 × 1600 的漫画上色时，20 步采样耗时从 v1.2.3 的 33.82 秒降至 18.80 秒。
+**[1.2.6 Hangeul](docs/releases/release-1.2.6.md)** 启用 Comfy Kitchen INT8 注意力后，Anima Cosmos 的两路 CFG 输入完全相同时也能共享计算。此功能适用于 BF16 模型和受支持的 INT8 模型。Turbo 在 CFG 为 1 时本来就只计算一路。
 
-**[1.2.3 Hangeul](docs/release-1.2.3.md)** 针对 NVIDIA Ada GPU 优化了 Anima 的 BF16 运算。在 RTX 4070 Ti SUPER 上启用动态显存和上色 LoRA，使用空提示词或短提示词时，Anima Turbo 的处理速度比 v1.2.2 提高了 4.4% 至 5.5%。
+从 **[1.2.5 Hangeul](docs/releases/release-1.2.5.md)** 开始，采样结束后，查看 ComfyUI 控制台中的 `[RS Anima Boost]` 一行，即可了解哪些加速功能实际生效，以及 Cosmos 跳过 CFG 计算共享的原因。
 
-**[1.2.2 Hangeul](docs/release-1.2.2.md)** 支持在 KSampler 和两种 RS 采样器中使用 [Anima Cosmos 参考](docs/anima-cosmos.md) 为漫画上色。模型加速可在两个 CFG 输入相同时减少重复计算。此版本还优化了 SnapRef、Role K/V 和 Reference Frame。
+**[1.2.4 Hangeul](docs/releases/release-1.2.4.md)** 在同时使用动态显存和标准 LoRA 时，如果两路 CFG 输入完全相同，Anima Cosmos 即使没有文本缓存也能共享计算。在 RTX 4070 Ti SUPER 上将正负提示词都留空，为 1278 × 1600 的漫画上色时，20 步采样耗时从 v1.2.3 的 33.82 秒降至 18.80 秒。
 
-**[1.2.1 Hangeul](docs/release-1.2.1.md)** 移除了遮挡右下角工具栏的 RS Workspace 固定按钮。现在可以右键点击画布空白处打开工作区。
+**[1.2.3 Hangeul](docs/releases/release-1.2.3.md)** 针对 NVIDIA Ada GPU 优化了 Anima 的 BF16 运算。在 RTX 4070 Ti SUPER 上启用动态显存和上色 LoRA，使用空提示词或短提示词时，Anima Turbo 的处理速度比 v1.2.2 提高了 4.4% 至 5.5%。
 
-**[1.2.0 Hangeul](docs/release-1.2.0.md)** 新增 [RS 通用压缩流式加载](docs/compression.md)。将支持的模型无损压缩为 `.comp.safetensors`，再使用 RS 节点加载。[Krea 2 INT8 示例](examples/compression/krea2-int8-2048.json)
+**[1.2.2 Hangeul](docs/releases/release-1.2.2.md)** 支持在 KSampler 和两种 RS 采样器中使用 [Anima Cosmos 参考](docs/anima-cosmos.md) 为漫画上色。模型加速可在两个 CFG 输入相同时减少重复计算。此版本还优化了 SnapRef、Role K/V 和 Reference Frame。
 
-**[1.1.33 Hangeul](docs/release-1.1.33.md)** 支持在 Anima 中同时使用模型加速和兼容的内置 Kitchen INT8、SOL 选择节点。提供 13 组可对比加速开关效果的工作流，其中包括两种可选的五区域配置。
+**[1.2.1 Hangeul](docs/releases/release-1.2.1.md)** 移除了遮挡右下角工具栏的 RS Workspace 固定按钮。现在可以右键点击画布空白处打开工作区。
 
-**[1.1.32 Hangeul](docs/release-1.1.32.md)** 为 MOSS FITQ 增加了 KSampler 加速，并实验性地优化了 MiniMax H3 的调制运算。发布页提供 4 款 FITQ 模型的实测结果和 7 个工作流。使用 FITQ 模型需另行安装 [ComfyUI-FITQ](https://github.com/IHaBiS02/ComfyUI-FITQ)。
+**[1.2.0 Hangeul](docs/releases/release-1.2.0.md)** 新增 [RS 通用压缩流式加载](docs/compression.md)。将支持的模型无损压缩为 `.comp.safetensors`，再使用 RS 节点加载。[Krea 2 INT8 示例](examples/compression/krea2-int8-2048.json)
 
-**[1.1.31 Hangeul](docs/release-1.1.31.md)** 为 KSampler 新增 **RS Universal Model Boost**，并为 RS 采样器添加区域缓存。Anima 支持 [SnapRef v3](docs/image-reference.md#snapref-v3) 双人模式和适配器自动下载。
+**[1.1.33 Hangeul](docs/releases/release-1.1.33.md)** 支持在 Anima 中同时使用模型加速和兼容的内置 Kitchen INT8、SOL 选择节点。提供 13 组可对比加速开关效果的工作流，其中包括两种可选的五区域配置。
+
+**[1.1.32 Hangeul](docs/releases/release-1.1.32.md)** 为 MOSS FITQ 增加了 KSampler 加速，并实验性地优化了 MiniMax H3 的调制运算。发布页提供 4 款 FITQ 模型的实测结果和 7 个工作流。使用 FITQ 模型需另行安装 [ComfyUI-FITQ](https://github.com/IHaBiS02/ComfyUI-FITQ)。
+
+**[1.1.31 Hangeul](docs/releases/release-1.1.31.md)** 为 KSampler 新增 **RS Universal Model Boost**，并为 RS 采样器添加区域缓存。Anima 支持 [SnapRef v3](docs/image-reference.md#snapref-v3) 双人模式和适配器自动下载。
+
+</details>
 
 ## 下载工作流
 
@@ -55,7 +62,7 @@ RS Workspace 会跟随 ComfyUI 的语言设置。菜单、遮罩编辑工具和�
 
 ## 主要功能
 
-![未使用 LoRA 的 Anima 双角色示例](examples/two-characters-result.png)
+![未使用 LoRA 的 Anima 双角色示例](https://raw.githubusercontent.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/ff28f9dd1fd746fc9f1dcac9ace6b7b75d4252cc/examples/two-characters-result.png)
 
 **采样。** 使用 ComfyUI 的采样器和调度器。在渐进分辨率节点中将 `start_scale` 设为低于 1.0，即可从较小尺寸开始，在采样时用 Lanczos 放大。较低的起始比例可能缩短耗时，也可能改变细节或构图。 [渐进分辨率用法](docs/progressive-resolution.md)
 
@@ -106,7 +113,7 @@ git clone https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler.git
 
 ## 从示例工作流开始
 
-加载[模块化 Anima 双角色工作流](examples/modular/two-characters-anima.json)，或使用下方对应模型的示例。普通 JSON 用于界面导入，文件名以 `-api.json` 结尾的文件用于 API。也可将原始[工作流 PNG](examples/two-characters-workflow.png) 拖入画布。
+加载[模块化 Anima 双角色工作流](examples/modular/two-characters-anima.json)，或使用下方对应模型的示例。普通 JSON 用于界面导入，文件名以 `-api.json` 结尾的文件用于 API。也可将原始[工作流 PNG](https://raw.githubusercontent.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/ff28f9dd1fd746fc9f1dcac9ace6b7b75d4252cc/examples/two-characters-workflow.png) 拖入画布。
 
 1. 在加载器中选择已安装的 **MODEL、CLIP、VAE**。Anima 示例的 Load CLIP 类型保持为 `stable_diffusion`。
 2. 将 STRING 文本节点连接到 **RS 角色提示词**，每行填写对应角色的外观和动作。公共场景、风格、总人数写在采样器的公共提示词中，排除项写在公共负向提示词中。
@@ -127,13 +134,13 @@ git clone https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler.git
 | 模型系列 | 工作流 | 起始设置与范围 |
 | --- | --- | --- |
 | **Anima** | [双角色](examples/modular/two-characters-anima.json) | 主要示例；使用匹配的编码器和 Qwen Image VAE。默认 Euler ancestral / SGM uniform。 |
-| **SDXL / Illustrious** | [双角色](examples/two-characters-sdxl.json) · [角色 LoRA](examples/character-lora/illustrious.json) | Load Checkpoint 提供 MODEL/CLIP/VAE。基础示例：30 步、CFG 5.5、Euler ancestral / normal。[已测试衍生模型与限制](docs/sdxl-validation.md) |
-| **FLUX.1 / 2 / 3** | [各模型工作流](examples/flux) | 包括 Dev、Schnell、Klein 等变体。[变体矩阵与验证](docs/flux-validation.md) |
-| **Krea 2 Turbo** | [双角色](examples/two-characters-krea2.json) · [角色 LoRA](examples/character-lora/krea2.json) | 8 步、CFG 1、Euler / simple；Qwen3-VL 4B（`krea2`）+ Qwen Image VAE。CFG 1 时公共负向不生效。 |
-| **MOSS-Image SFT** | [基础](examples/two-characters-moss.json) · [8 步 LoRA](examples/moss-8step/two-cfg3.json) | 基础：50 步、CFG 3、Euler / simple；Qwen3.5 9B（`moss_image`）+ Flux2 VAE。[8 步配置](docs/moss-8step.md) 需另接加速 LoRA。 |
-| **SD1.5 · 实验性，不稳定** | [双角色](examples/two-characters-sd15.json) | 已验证运行，人数和外观分离不稳定。[试验与限制](docs/sd15-validation.md) |
+| **SDXL / Illustrious** | [双角色](examples/basic/two-characters-sdxl.json) · [角色 LoRA](examples/character-lora/illustrious.json) | Load Checkpoint 提供 MODEL/CLIP/VAE。基础示例：30 步、CFG 5.5、Euler ancestral / normal。[已测试衍生模型与限制](docs/validation/sdxl-validation.md) |
+| **FLUX.1 / 2 / 3** | [各模型工作流](examples/flux) | 包括 Dev、Schnell、Klein 等变体。[变体矩阵与验证](docs/validation/flux-validation.md) |
+| **Krea 2 Turbo** | [双角色](examples/basic/two-characters-krea2.json) · [角色 LoRA](examples/character-lora/krea2.json) | 8 步、CFG 1、Euler / simple；Qwen3-VL 4B（`krea2`）+ Qwen Image VAE。CFG 1 时公共负向不生效。 |
+| **MOSS-Image SFT** | [基础](examples/basic/two-characters-moss.json) · [8 步 LoRA](examples/moss-8step/two-cfg3.json) | 基础：50 步、CFG 3、Euler / simple；Qwen3.5 9B（`moss_image`）+ Flux2 VAE。[8 步配置](docs/moss-8step.md) 需另接加速 LoRA。 |
+| **SD1.5 · 实验性，不稳定** | [双角色](examples/basic/two-characters-sd15.json) | 已验证运行，人数和外观分离不稳定。[试验与限制](docs/validation/sd15-validation.md) |
 
-Krea 2 和 MOSS 的区域支持为实验性。MOSS 使用 ComfyUI 普通 CFG，不包含官方管线中负向分支跳过第 22 层的逻辑。[模型文件与验证](docs/krea-moss-validation.md)
+Krea 2 和 MOSS 的区域支持为实验性。MOSS 使用 ComfyUI 普通 CFG，不包含官方管线中负向分支跳过第 22 层的逻辑。[模型文件与验证](docs/validation/krea-moss-validation.md)
 
 ## 角色 LoRA 与适配器
 
@@ -148,7 +155,7 @@ Krea 2 和 MOSS 的区域支持为实验性。MOSS 使用 ComfyUI 普通 CFG，�
 
 **原生量化：**在支持的模型系列中保留 FP8／INT8 压缩权重，使用所连接加载器的运算应用角色 LoRA。可用内核和画质取决于量化模型、ComfyUI 和 GPU。[格式、验证范围与限制](docs/quantization-compatibility.md)
 
-**T-LoRA、GLoKr、其他自定义张量及改变形状的补丁不在此适配器路径的支持范围内。** 模型/CLIP 限制和数值检查见[适配器格式指南](docs/adapter-formats.md)。另见 [LoRA 配置](docs/regional-lora.md)、[模式比较](docs/shared-lora-experiment.md)和[角色 LoRA 测试矩阵](docs/character-lora-matrix-20261021.md)。
+**T-LoRA、GLoKr、其他自定义张量及改变形状的补丁不在此适配器路径的支持范围内。** 模型/CLIP 限制和数值检查见[适配器格式指南](docs/adapter-formats.md)。另见 [LoRA 配置](docs/regional-lora.md)、[模式比较](docs/validation/shared-lora-experiment.md)和[角色 LoRA 测试矩阵](docs/validation/character-lora-matrix-20261021.md)。
 
 ## 模型加速
 
@@ -160,7 +167,7 @@ Krea 2 和 MOSS 的区域支持为实验性。MOSS 使用 ComfyUI 普通 CFG，�
 
 **NVIDIA 通用内核**需要 64 位 Linux 或 Windows、CUDA 版 PyTorch 和原生支持 BF16 的 NVIDIA GPU（SM 8.0 及以上）。RS 优先使用针对当前 GPU 优化的预编译内核。没有匹配的内核时，支持 PTX 8.7 的驱动可即时编译内置的 PTX。无需另装 Triton 或 CUDA Toolkit。
 
-内核不可用或逐位一致性检查失败时，仅该项运算回退到常规实现。实机测试仅覆盖 Linux 上的 RTX 4070 Ti SUPER 和 RTX 5060 Ti。[Anima 在 Linux 上的测速结果](docs/release-1.1.22.md)
+内核不可用或逐位一致性检查失败时，仅该项运算回退到常规实现。实机测试仅覆盖 Linux 上的 RTX 4070 Ti SUPER 和 RTX 5060 Ti。[Anima 在 Linux 上的测速结果](docs/releases/release-1.1.22.md)
 
 对于 BF16 Anima 2B，RS 可加速 AdaLN，并在图像 token 数为 1,536–16,384 时尝试加速区域自注意力。符合条件的 Token LoRA 还会融合图像 Q/K/V、输出投影和 FFN 投影，并用 CUDA Graph 计算提示词得分。投影融合支持一个正向 CFG 行以及最多两个秩为 32 的加性 LoRA。`generation_info` 会记录实际运行的内核。
 
@@ -174,11 +181,11 @@ Krea 2 和 MOSS 的区域支持为实验性。MOSS 使用 ComfyUI 普通 CFG，�
 
 **RS OpenPose 自动遮罩**从骨架构建大致的人物遮罩，不向模型输入骨架本身。可选部位名称引导默认关闭，支持 Anima/SDXL。**RS 角色重叠控制**可在 Anima/SDXL 和实验性 SD1.5 中延后非重叠区域的分离衰减。均不保证准确关节与接触。[姿势输入、预览与限制](docs/openpose-mask-guides.md) · [姿势示例](examples/openpose)
 
-局部修复可加载[生成＋细节修复工作流](examples/two-characters-detailer-anima.json)。向 **RS 多角色细节修复**连接图像、角色管线、相同 MODEL/CLIP/VAE，以及 **RS 检测组合加载器**和 **RS 角色标签模型加载器**。建议从面部 SEGM、WD ViT v3、重绘强度 **0.25** 开始。标签模型只选择原有角色提示词，不追加推断标签。请检查输出的角色分配报告。[执行检查与限制](docs/detailer-validation.md)
+局部修复可加载[生成＋细节修复工作流](examples/detailer/two-characters-detailer-anima.json)。向 **RS 多角色细节修复**连接图像、角色管线、相同 MODEL/CLIP/VAE，以及 **RS 检测组合加载器**和 **RS 角色标签模型加载器**。建议从面部 SEGM、WD ViT v3、重绘强度 **0.25** 开始。标签模型只选择原有角色提示词，不追加推断标签。请检查输出的角色分配报告。[执行检查与限制](docs/validation/detailer-validation.md)
 
 ## 恢复生成设置
 
-在 **RS 多角色图像加载器**中打开原始 PNG/WebP，将其角色管线连接到采样器。图像内提示词和角色会覆盖公共提示词输入。开启 **use_image_settings** 可同时恢复种子、尺寸及采样/区域参数；使用预设或当前控件时请关闭。
+在 **RS 多角色图像加载器**中打开原始 PNG/WebP，将其角色管线连接到采样器。角色设置和公共正向提示词来自图像。采样器将图像的公共负向提示词与采样器中输入的负向提示词合并。开启 **use_image_settings** 可同时恢复种子、尺寸及采样/区域参数；使用预设或当前控件时请关闭。
 
 模型、LoRA、CLIP、VAE 需显式连接；元数据不会自动下载或加载文件。参考图需重新连接。这是基于文本与种子的重新生成；细节修复另行执行遮罩 img2img。可导入 NAI V4 风格角色描述，但无法在本地复现其采样设置。[元数据与恢复范围](docs/architecture.md)
 

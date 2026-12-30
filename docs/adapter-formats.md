@@ -2,7 +2,7 @@
 
 This patch fixes ordinary MOSS Q/K/V slice LoRA on packed INT8/FP8 checkpoints and
 extends regional execution to the following static adapters. Package and runtime
-versions are both 1.0.2. See the [release notes](release-1.0.2.md).
+versions are both 1.0.2. See the [release notes](releases/release-1.0.2.md).
 
 GGUF support was subsequently added through ComfyUI-GGUF's native layer
 operations. See [GGUF compatibility](gguf-compatibility.md) for setup, measured

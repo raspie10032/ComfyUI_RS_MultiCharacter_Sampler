@@ -1,0 +1,152 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "moss_image_sft_bf16.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
+      "type": "moss_image",
+      "device": "default"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae.safetensors"
+    }
+  },
+  "20": {
+    "class_type": "RSMultiCharacterPose3D",
+    "inputs": {
+      "scene_json": "{\"version\": 2, \"width\": 768, \"height\": 1024, \"mask_mode\": \"full\", \"camera\": {\"position\": [1.7, 1.25, 4.1], \"target\": [0.0, 0.85, 0.0], \"fov\": 38.0}, \"people\": [{\"id\": 1, \"position\": [-0.38, 0.0, 0.0], \"rotation\": [0.0, 0.0, 0.0], \"scale\": 1.0, \"bulk\": 1.0, \"joints\": {\"left_shoulder\": [73.1808261269637, 63.02046371734105, 96.30335909540733], \"left_elbow\": [9.746085152866986, 37.189601337103404, -5.362974009247326], \"right_shoulder\": [5.701623648928899, -30.796652039695918, -20.70351733941453], \"right_elbow\": [0.9020203333155552, -3.0309861422158897, -33.13930977533524]}}, {\"id\": 2, \"position\": [0.38, 0, 0], \"rotation\": [0.0, 0.0, 0.0], \"scale\": 1.0, \"bulk\": 1.0, \"joints\": {}}], \"outline\": true}"
+    }
+  },
+  "21": {
+    "class_type": "RSMultiCharacterPrompt",
+    "inputs": {
+      "character_count": 2,
+      "character1_enable": true,
+      "character1_kind": "character",
+      "character2_enable": true,
+      "character2_kind": "character",
+      "character3_enable": true,
+      "character3_kind": "character",
+      "character4_enable": true,
+      "character4_kind": "character",
+      "character5_enable": true,
+      "character5_kind": "character",
+      "character6_enable": true,
+      "character6_kind": "character",
+      "character7_enable": true,
+      "character7_kind": "character",
+      "character8_enable": true,
+      "character8_kind": "character",
+      "character9_enable": true,
+      "character9_kind": "character",
+      "character10_enable": true,
+      "character10_kind": "character",
+      "building_pipe": [
+        "20",
+        0
+      ],
+      "character1": [
+        "30",
+        0
+      ],
+      "character2": [
+        "31",
+        0
+      ]
+    }
+  },
+  "22": {
+    "class_type": "RSMultiCharacterFinalize",
+    "inputs": {
+      "building_pipe": [
+        "21",
+        0
+      ]
+    }
+  },
+  "23": {
+    "class_type": "RS3DPoseAdapter",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "scene_json": [
+        "20",
+        6
+      ],
+      "strength": 1.0,
+      "start_percent": 0.0,
+      "end_percent": 0.5
+    }
+  },
+  "24": {
+    "class_type": "RSMultiCharacterSampler",
+    "inputs": {
+      "prompt": "A full body editorial photograph of exactly two adult women in a light gray studio, natural skin and realistic fabric, soft lighting.",
+      "negative_prompt": "",
+      "width": 768,
+      "height": 1024,
+      "seed": 421030,
+      "steps": 50,
+      "cfg": 4.0,
+      "sampler_name": "euler_ancestral",
+      "scheduler": "sgm_uniform",
+      "autosave": false,
+      "save_format": "PNG",
+      "webp_quality": 90,
+      "model": [
+        "23",
+        0
+      ],
+      "clip": [
+        "2",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "character_pipe": [
+        "22",
+        0
+      ],
+      "layout_method": "regional"
+    }
+  },
+  "25": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "24",
+        0
+      ],
+      "filename_prefix": "moss-regional-pose"
+    }
+  },
+  "30": {
+    "class_type": "PrimitiveStringMultiline",
+    "inputs": {
+      "value": "One adult woman with short black hair, a red casual jacket, white shirt, black trousers and white sneakers."
+    }
+  },
+  "31": {
+    "class_type": "PrimitiveStringMultiline",
+    "inputs": {
+      "value": "One adult woman with long blonde hair, a blue coat, yellow shirt, white trousers and black shoes."
+    }
+  }
+}

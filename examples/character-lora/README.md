@@ -7,4 +7,4 @@ Drag a UI JSON into ComfyUI, choose installed model/CLIP/VAE files and a compati
 
 Both use model LoRA strength 1 and CLIP 0 on character 1. Character 2 has no LoRA. Swap the LoRA slot to compare the other side. The examples use the compatible legacy prompt node; the current character builder can provide the same character pipe.
 
-[Actual generation checks and limits](../../docs/character-lora-matrix-20261021.md). Sampling presets change sampling/region controls only; select canvas size and LoRA separately.
+[Actual generation checks and limits](../../docs/validation/character-lora-matrix-20261021.md). Sampling presets change sampling/region controls only; select canvas size and LoRA separately.

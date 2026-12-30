@@ -1,5 +1,7 @@
 # Architecture and metadata
 
+[Python source map](../src/README.md) · [Workflow index](../examples/README.md)
+
 ## Runtime
 
 `RSMultiCharacterPrompts` validates up to 10 active character texts and XY centers and outputs an immutable `RS_MC_CHARACTER_PIPE`. Hidden, disabled and blank slots are excluded. Empty input is an error. Duplicate centers receive deterministic horizontal offsets; original and effective coordinates are recorded separately.
@@ -29,7 +31,7 @@ Character value gain starts at 1.7, holds through the early 40%, smoothly return
 
 SDXL base-family U-Nets use ComfyUI's clone-local `attn1` / `attn2` replacement callbacks, not Anima's adapter. Each character is encoded independently with the checkpoint's dual CLIP. Character token sequences are concatenated only for the native attention K/V projection. Positive queries then read common tokens plus their own region's character tokens; the negative branch reads only native negative tokens. Unequal text lengths are supported. Resolution-aware ownership is recalculated for each U-Net token grid, including odd downsampled sizes.
 
-The common prompt's pooled CLIP-G embedding remains the native global ADM input, with requested size/crop information. Character pooled embeddings are not averaged into this vector because it has no spatial axis. Consequently, a zero common attention prior does not disable all common-prompt influence on SDXL. This design preserves native SDXL conditioning, but does not enforce exact counts or eliminate panel artifacts. The SDXL example uses milder initial strengths than Anima; see [live validation](sdxl-validation.md).
+The common prompt's pooled CLIP-G embedding remains the native global ADM input, with requested size/crop information. Character pooled embeddings are not averaged into this vector because it has no spatial axis. Consequently, a zero common attention prior does not disable all common-prompt influence on SDXL. This design preserves native SDXL conditioning, but does not enforce exact counts or eliminate panel artifacts. The SDXL example uses milder initial strengths than Anima; see [live validation](validation/sdxl-validation.md).
 
 Callbacks are installed only on a cloned ModelPatcher; sampling/forward state and per-forward bias caches are cleared even after errors. Input model attention patches are rejected before installation. Only four-channel SDXL base-family U-Nets are accepted; Refiner and inpainting variants are excluded. The attention patch does not add ControlNet. ComfyUI handles the negative masks outside the patch.
 
@@ -41,7 +43,7 @@ Krea 2 orders text before image tokens; MOSS orders image tokens before text. MO
 
 The native ComfyUI optimized-attention override and model wrappers are installed on a cloned patcher. The negative branch uses native text, rotary positions and attention. Branch state is restored after each forward and cleared after sampling, including failures. Unsupported masks/references and existing attention overrides are rejected explicitly. Common weight and boundary release follow actual sampling steps; character gain follows sampling progress. Two to 100 steps are accepted, with existing 30-step defaults unchanged.
 
-Model files, examples and exact live-validation coverage are in [Krea 2 / MOSS validation](krea-moss-validation.md). This is T2I support, not reference-image editing or a guarantee of exact counts or identity.
+Model files, examples and exact live-validation coverage are in [Krea 2 / MOSS validation](validation/krea-moss-validation.md). This is T2I support, not reference-image editing or a guarantee of exact counts or identity.
 
 ## Image metadata version 1
 
@@ -105,7 +107,7 @@ Imported character negatives follow the same mask rules as those in a connected 
 
 ### Detector file checks
 
-The RS loader checks the selected catalog file's size and SHA-256 before calling Impact Subpack. The [catalog](../detection_model_catalog.json) lists the current file for each name. Older hashes in `accepted_installed` apply only to existing copies of that name. Downloads must match the current entry.
+The RS loader checks the selected catalog file's size and SHA-256 before calling Impact Subpack. The [catalog](../src/detailer/detection_model_catalog.json) lists the current file for each name. Older hashes in `accepted_installed` apply only to existing copies of that name. Downloads must match the current entry.
 
 If you see `DETECTION_MODEL_MISMATCH`, check the path in the error, including any additional ComfyUI model directories. RS stops and leaves the file in place. Move the conflicting file out of the search path and queue again to fetch the catalog version.
 

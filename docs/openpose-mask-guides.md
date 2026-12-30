@@ -41,4 +41,4 @@ The Detailer also preserves the current part regions, their strengths and intera
 
 These controls do not guarantee exact joint angles, correct hand contact, character identity or anatomy. The SDXL 20 OFF / 20 ON comparison did **not** demonstrate improved high-five pose accuracy; names can change clothing and appearance. Part-name guidance therefore defaults OFF. Keep using character prompts and suitable model-specific settings.
 
-See [PNG input validation](openpose-png-validation.md) and [release validation](release-1.0.0.md) for the actual tested paths. A basic pose example is in [examples/openpose](../examples/openpose).
+See [PNG input validation](validation/openpose-png-validation.md) and [release validation](releases/release-1.0.0.md) for the actual tested paths. A basic pose example is in [examples/openpose](../examples/openpose).

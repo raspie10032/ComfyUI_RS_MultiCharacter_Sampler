@@ -1,6 +1,6 @@
 # RS Universal Compression Streaming
 
-[한국어](compression.ko.md) · [1.2.0 measurements](release-1.2.0.md)
+[한국어](compression.ko.md) · [1.2.0 measurements](releases/release-1.2.0.md)
 
 Use these nodes to reduce storage and weight transfers when a diffusion model competes with other work for GPU memory. Compression preserves the input weight bits, including those of an already quantized model. Decoding costs GPU time. Models that already fit may run slower. ComfyUI can still offload weights, text encoders and VAEs.
 
@@ -32,7 +32,7 @@ A source named `example.safetensors` produces `example.comp.safetensors`. The ou
 
 **CPU** is the default converter for supported diffusion models. It checks decoded groups against the source and retains other tensors. Inference uses NVIDIA CUDA, PyTorch and Triton in the ComfyUI Python environment. If Triton is missing, install a build compatible with that environment before using this path. The loader also reads existing compatible `.rs-packed.safetensors` files.
 
-**CUDA delta** uses bundled PTX on a single NVIDIA SM80 or newer with a CUDA 13 PTX capable driver. It supports selected native integer diffusion models, with one packet per I8 matrix up to 256 MiB. Every integer matrix must belong to the supported groups. This path verifies the reconstructed source file hash at load. The loader keeps integer matrices compressed until their Linear operation and uses ComfyUI memory management. Manual cache controls on the diffusion loader only affect CPU-packed files. Text encoder and VAE converters always use CUDA delta. Their loaders restore the full component once and hand it to ComfyUI, so plan for its ordinary runtime memory. Compatible legacy `.rsdelta1` files are readable. Krea 2 scalar INT8 uses a BF16 Linear path with FP32 scaling, matching the reference experiment. Other supported layouts use native ComfyUI operators. See [tested scope](release-1.2.0.md).
+**CUDA delta** uses bundled PTX on a single NVIDIA SM80 or newer with a CUDA 13 PTX capable driver. It supports selected native integer diffusion models, with one packet per I8 matrix up to 256 MiB. Every integer matrix must belong to the supported groups. This path verifies the reconstructed source file hash at load. The loader keeps integer matrices compressed until their Linear operation and uses ComfyUI memory management. Manual cache controls on the diffusion loader only affect CPU-packed files. Text encoder and VAE converters always use CUDA delta. Their loaders restore the full component once and hand it to ComfyUI, so plan for its ordinary runtime memory. Compatible legacy `.rsdelta1` files are readable. Krea 2 scalar INT8 uses a BF16 Linear path with FP32 scaling, matching the reference experiment. Other supported layouts use native ComfyUI operators. See [tested scope](releases/release-1.2.0.md).
 
 | Diffusion family | Layout checks |
 | --- | --- |

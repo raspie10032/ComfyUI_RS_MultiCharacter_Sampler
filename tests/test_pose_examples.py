@@ -1,18 +1,17 @@
-"""Ensure distributed pose PNGs preserve prompts in the editable workflow."""
+"""Ensure distributed pose JSON files preserve prompts in the editable workflow."""
 import json
 from pathlib import Path
 import unittest
-from PIL import Image
 
 
 class PoseExampleWorkflowTests(unittest.TestCase):
     def test_character_strings_are_connected_and_preserved(self):
         root = Path(__file__).resolve().parents[1] / "examples" / "pose3d"
-        for name in ("krea2-pose", "moss-native-pose", "moss-regional-pose",
+        for name in ("anima-building-pipe", "anima-native-pose", "krea2-pose", "moss-native-pose", "moss-regional-pose",
                      "genshin-krea2-pose", "genshin-moss-native-pose"):
-            with self.subTest(example=name), Image.open(root / (name + ".png")) as image:
-                workflow = json.loads(image.info["workflow"])
-                api = json.loads(image.info["prompt"])
+            with self.subTest(example=name):
+                workflow = json.loads((root / (name + ".json")).read_text(encoding="utf-8"))
+                api = json.loads((root / (name + "-api.json")).read_text(encoding="utf-8"))
                 nodes = {node["id"]: node for node in workflow["nodes"]}
                 links = {link[0]: link for link in workflow["links"]}
                 prompt = next(node for node in nodes.values()

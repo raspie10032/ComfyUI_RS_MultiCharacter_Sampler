@@ -1,11 +1,11 @@
 # Anima Cosmos Reference
 
 For a black-and-white page and a coloring LoRA, start with the
-[KSampler workflow](../examples/universal-boost-ksampler-anima-cosmos.json)
-([API](../examples/universal-boost-ksampler-anima-cosmos-api.json)).
+[KSampler workflow](../examples/boost/universal-boost-ksampler-anima-cosmos.json)
+([API](../examples/boost/universal-boost-ksampler-anima-cosmos-api.json)).
 For separate color prompts on the left and right, use the
-[RS regional workflow](../examples/anima-cosmos-regional.json)
-([API](../examples/anima-cosmos-regional-api.json)).
+[RS regional workflow](../examples/cosmos/anima-cosmos-regional.json)
+([API](../examples/cosmos/anima-cosmos-regional-api.json)).
 Both use ComfyUI core and RS nodes. Select your Anima model, matching text
 encoder and VAE, a page in place of `page.png`, and your installed
 [coloring LoRA](https://civitai.red/models/2685547/manga-doujinshi-colorizer-anima-edit-lora).
@@ -48,7 +48,7 @@ For Anima Turbo v1.2 BF16, select the Turbo model in the KSampler example and
 try 4 steps, CFG 1, `er_sde` and `simple`. Leave Model Boost after the Cosmos
 node. At CFG 1, compatible Ada GPUs can accelerate feed-forward layers and
 short prompts even with one conditioning input. See the
-[RTX 4070 Ti SUPER measurements](release-1.2.3.md).
+[RTX 4070 Ti SUPER measurements](releases/release-1.2.3.md).
 
 ## When Boost can share CFG work
 
@@ -87,7 +87,7 @@ To compare results, use the same GPU and attention backend for both runs.
 With supported low-VRAM LoRAs, Boost can reuse text K/V across steps
 while the text, LoRA settings and resident weights stay the same. INT8 Fast
 Stochastic allows this reuse even though CFG sharing stays off. Dynamic
-LoRA patches skip both. See the [measurements](release-1.2.7.md).
+LoRA patches skip both. See the [measurements](releases/release-1.2.7.md).
 
 ## Reading the console
 
@@ -170,7 +170,7 @@ CFG 공유가 검증에 실패한 블록은 두 조건을 모두 계산한 Boost
 대조합니다. 비트 단위로 일치하면 다음 호출부터 두 조건을 계산하면서 가속을 유지합니다.
 지원하는 저메모리 LoRA의 텍스트와 가중치 상태가 유지되면 텍스트 K/V를 재사용합니다.
 INT8 Fast의 Stochastic 모드에서도 재사용할 수 있습니다. Dynamic 모드에서는
-두 기능을 모두 건너뜁니다. [측정 결과](release-1.2.7.md)를 참고하세요.
+두 기능을 모두 건너뜁니다. [측정 결과](releases/release-1.2.7.md)를 참고하세요.
 
 ## 콘솔에서 가속 여부 확인하기
 

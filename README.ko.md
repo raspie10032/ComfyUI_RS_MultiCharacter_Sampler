@@ -4,40 +4,47 @@ ComfyUI에서 캐릭터별 프롬프트·LoRA·영역을 지정해 샘플러 하
 
 [English](README.md) · [日本語](README.ja.md) · [문서 모음](docs/README.md) · [변경 기록](CHANGELOG.md) · [릴리스](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Thanks to everyone using my code](#thanks-to-everyone-using-my-code)
 
-**[1.5.3](docs/release-1.5.3.md)** SnapRef MOSS v4.1 · 인물·화풍 강도 독립 조절 · [SnapRef 이미지 비교와 사용법](docs/snapref-mix.md)
+**[1.5.3](docs/releases/release-1.5.3.md)** SnapRef MOSS v4.1 · 인물·화풍 강도 독립 조절 · [SnapRef 이미지 비교와 사용법](docs/snapref-mix.md)
 
-**[1.3.0](docs/release-1.3.0.md)** 두 번째 시드의 초기 노이즈를 SLERP 또는 선형 보간으로 섞을 수 있습니다. 기본 변형 강도는 0입니다.
+[워크플로 모음](examples/README.md) · [소스 구조](src/README.md) · [실험 자료](docs/README.md#validation-reports)
 
-**[1.2.9 한글](docs/release-1.2.9.md)**에서는 NVIDIA SM120과 Triton을 사용하는 환경에서 MOSS Image BF16 생성도 가속합니다. 기존 워크플로우에서 모델 부스트를 켜세요.
+<details>
+<summary>이전 버전 주요 변경점 (1.1.31–1.3.0)</summary>
 
-**[1.2.8 한글](docs/release-1.2.8.md)**에서는 Anima 토큰 LoRA를 최대 10개 슬롯까지 가속합니다. 서로 다른 랭크와 SnapRef를 함께 쓸 수 있으며, 참조를 사용하지 않는 기존 워크플로우도 이미지 없이 실행됩니다.
+**[1.3.0](docs/releases/release-1.3.0.md)** 두 번째 시드의 초기 노이즈를 SLERP 또는 선형 보간으로 섞을 수 있습니다. 기본 변형 강도는 0입니다.
 
-**[1.2.7 한글](docs/release-1.2.7.md)**에서는 Anima Cosmos가 CFG 공유 검증에 실패해도 두 조건을 함께 계산한 결과가 원본과 비트 단위로 일치하면 Boost를 유지합니다. INT8 Fast Stochastic 등 지원하는 LoRA 환경에서 텍스트 K/V도 다시 사용할 수 있습니다.
+**[1.2.9 한글](docs/releases/release-1.2.9.md)**에서는 NVIDIA SM120과 Triton을 사용하는 환경에서 MOSS Image BF16 생성도 가속합니다. 기존 워크플로우에서 모델 부스트를 켜세요.
 
-**[1.2.6 한글](docs/release-1.2.6.md)**에서는 Comfy Kitchen INT8 어텐션을 켠 상태에서도 Anima Cosmos의 두 CFG 입력이 같으면 중복 계산을 줄일 수 있습니다. BF16 모델과 지원 대상 INT8 모델에 적용됩니다. Turbo는 CFG 1에서 이미 한쪽만 계산합니다.
+**[1.2.8 한글](docs/releases/release-1.2.8.md)**에서는 Anima 토큰 LoRA를 최대 10개 슬롯까지 가속합니다. 서로 다른 랭크와 SnapRef를 함께 쓸 수 있으며, 참조를 사용하지 않는 기존 워크플로우도 이미지 없이 실행됩니다.
 
-**[1.2.5 한글](docs/release-1.2.5.md)**부터 샘플링이 끝나면 ComfyUI 콘솔의 `[RS Anima Boost]` 한 줄에서 실제로 사용한 가속 기능과 Cosmos가 CFG 계산을 공유하지 못한 이유를 확인할 수 있습니다.
+**[1.2.7 한글](docs/releases/release-1.2.7.md)**에서는 Anima Cosmos가 CFG 공유 검증에 실패해도 두 조건을 함께 계산한 결과가 원본과 비트 단위로 일치하면 Boost를 유지합니다. INT8 Fast Stochastic 등 지원하는 LoRA 환경에서 텍스트 K/V도 다시 사용할 수 있습니다.
 
-**[1.2.4 한글](docs/release-1.2.4.md)**에서는 동적 VRAM과 표준 LoRA를 함께 쓸 때도 Anima Cosmos의 두 CFG 입력이 같으면 텍스트 캐시 없이 중복 계산을 줄일 수 있습니다. RTX 4070 Ti SUPER에서 양쪽 프롬프트를 비우고 1278 × 1600 원고를 채색했을 때 20스텝 샘플링 시간이 v1.2.3의 33.82초에서 18.80초로 줄었습니다.
+**[1.2.6 한글](docs/releases/release-1.2.6.md)**에서는 Comfy Kitchen INT8 어텐션을 켠 상태에서도 Anima Cosmos의 두 CFG 입력이 같으면 중복 계산을 줄일 수 있습니다. BF16 모델과 지원 대상 INT8 모델에 적용됩니다. Turbo는 CFG 1에서 이미 한쪽만 계산합니다.
 
-**[1.2.3 한글](docs/release-1.2.3.md)**에서는 NVIDIA Ada GPU의 BF16 Anima 연산을 최적화했습니다. RTX 4070 Ti SUPER에서 동적 VRAM과 채색 LoRA를 켜고 빈 프롬프트나 짧은 문장으로 테스트했을 때 Anima Turbo가 v1.2.2보다 4.4~5.5% 빨라졌습니다.
+**[1.2.5 한글](docs/releases/release-1.2.5.md)**부터 샘플링이 끝나면 ComfyUI 콘솔의 `[RS Anima Boost]` 한 줄에서 실제로 사용한 가속 기능과 Cosmos가 CFG 계산을 공유하지 못한 이유를 확인할 수 있습니다.
 
-**[1.2.2 한글](docs/release-1.2.2.md)**에서는 KSampler와 두 RS 샘플러에서 [Anima Cosmos 참조](docs/anima-cosmos.md#만화-채색-연결법)로 원고를 채색할 수 있습니다. 모델 부스트는 CFG 두 입력이 같을 때 중복 계산을 줄입니다. SnapRef, Role K/V, Reference Frame 처리도 개선했습니다.
+**[1.2.4 한글](docs/releases/release-1.2.4.md)**에서는 동적 VRAM과 표준 LoRA를 함께 쓸 때도 Anima Cosmos의 두 CFG 입력이 같으면 텍스트 캐시 없이 중복 계산을 줄일 수 있습니다. RTX 4070 Ti SUPER에서 양쪽 프롬프트를 비우고 1278 × 1600 원고를 채색했을 때 20스텝 샘플링 시간이 v1.2.3의 33.82초에서 18.80초로 줄었습니다.
 
-**[1.2.1 한글](docs/release-1.2.1.md)**에서 오른쪽 아래 도구 모음을 가리던 고정 버튼을 없앴습니다. 이제 **캔버스 빈 곳 우클릭 → RS 모델 작업 공간 (시험판)**으로 열 수 있습니다.
+**[1.2.3 한글](docs/releases/release-1.2.3.md)**에서는 NVIDIA Ada GPU의 BF16 Anima 연산을 최적화했습니다. RTX 4070 Ti SUPER에서 동적 VRAM과 채색 LoRA를 켜고 빈 프롬프트나 짧은 문장으로 테스트했을 때 Anima Turbo가 v1.2.2보다 4.4~5.5% 빨라졌습니다.
 
-**[1.2.0 한글](docs/release-1.2.0.md)**에서는 [RS 범용 압축 스트리밍](docs/compression.ko.md)을 추가했습니다. 지원하는 모델을 `.comp.safetensors`로 무손실 압축한 뒤 전용 로더로 불러옵니다. [Krea 2 INT8 예제](examples/compression/krea2-int8-2048.json)에서 본체와 텍스트 인코더, VAE를 함께 연결할 수 있습니다.
+**[1.2.2 한글](docs/releases/release-1.2.2.md)**에서는 KSampler와 두 RS 샘플러에서 [Anima Cosmos 참조](docs/anima-cosmos.md#만화-채색-연결법)로 원고를 채색할 수 있습니다. 모델 부스트는 CFG 두 입력이 같을 때 중복 계산을 줄입니다. SnapRef, Role K/V, Reference Frame 처리도 개선했습니다.
 
-**[1.1.33 한글](docs/release-1.1.33.md)**에서는 Anima에서 ComfyUI 내장 Kitchen INT8·SOL 선택 노드와 모델 부스트를 함께 쓸 수 있습니다. 부스트를 켜고 끈 결과를 비교할 수 있도록 5슬롯 전용 설정 2종을 포함해 예제 13쌍을 제공합니다.
+**[1.2.1 한글](docs/releases/release-1.2.1.md)**에서 오른쪽 아래 도구 모음을 가리던 고정 버튼을 없앴습니다. 이제 **캔버스 빈 곳 우클릭 → RS 모델 작업 공간 (시험판)**으로 열 수 있습니다.
 
-**[1.1.32 한글](docs/release-1.1.32.md)**에서는 MOSS FITQ에 일반 KSampler 부스트를 적용하고 MiniMax H3 변조 연산을 실험적으로 지원합니다. 릴리스에 FITQ 모델 4종 실측값과 예제 워크플로 7종이 있습니다. FITQ 모델을 쓰려면 [ComfyUI-FITQ](https://github.com/IHaBiS02/ComfyUI-FITQ)를 별도로 설치하세요.
+**[1.2.0 한글](docs/releases/release-1.2.0.md)**에서는 [RS 범용 압축 스트리밍](docs/compression.ko.md)을 추가했습니다. 지원하는 모델을 `.comp.safetensors`로 무손실 압축한 뒤 전용 로더로 불러옵니다. [Krea 2 INT8 예제](examples/compression/krea2-int8-2048.json)에서 본체와 텍스트 인코더, VAE를 함께 연결할 수 있습니다.
 
-**[1.1.31 한글](docs/release-1.1.31.md)**에서 KSampler용 **RS 공통 모델 부스트**와 RS 샘플러용 영역 캐시를 추가했습니다. Anima에서는 [SnapRef v3](docs/image-reference.md#snapref-v3)의 2인 모드와 어댑터 자동 다운로드를 지원합니다.
+**[1.1.33 한글](docs/releases/release-1.1.33.md)**에서는 Anima에서 ComfyUI 내장 Kitchen INT8·SOL 선택 노드와 모델 부스트를 함께 쓸 수 있습니다. 부스트를 켜고 끈 결과를 비교할 수 있도록 5슬롯 전용 설정 2종을 포함해 예제 13쌍을 제공합니다.
+
+**[1.1.32 한글](docs/releases/release-1.1.32.md)**에서는 MOSS FITQ에 일반 KSampler 부스트를 적용하고 MiniMax H3 변조 연산을 실험적으로 지원합니다. 릴리스에 FITQ 모델 4종 실측값과 예제 워크플로 7종이 있습니다. FITQ 모델을 쓰려면 [ComfyUI-FITQ](https://github.com/IHaBiS02/ComfyUI-FITQ)를 별도로 설치하세요.
+
+**[1.1.31 한글](docs/releases/release-1.1.31.md)**에서 KSampler용 **RS 공통 모델 부스트**와 RS 샘플러용 영역 캐시를 추가했습니다. Anima에서는 [SnapRef v3](docs/image-reference.md#snapref-v3)의 2인 모드와 어댑터 자동 다운로드를 지원합니다.
+
+</details>
 
 ## 워크플로 다운로드
 
 - **2인 기본 예제.** 공통 장면과 캐릭터 둘의 프롬프트를 입력하고 위치를 조절합니다. [Anima 워크플로 JSON](examples/modular/two-characters-anima.json) · [설정 방법](#예제로-시작하기)
-- **Anima 2B 한글 글자.** 한글과 영문을 별도 텍스트 상자에 넣습니다. 켜진 한글 상자에는 베타 팩을 쓰며, 첫 실행에서 팩을 내려받습니다. [BBox 워크플로 JSON](https://huggingface.co/raspie/RS-Anima-Korean-Text/resolve/main/RS-Anima-Korean-Text-BBox.json) · [설정 방법](docs/release-1.1.17.md#한국어)
+- **Anima 2B 한글 글자.** 한글과 영문을 별도 텍스트 상자에 넣습니다. 켜진 한글 상자에는 베타 팩을 쓰며, 첫 실행에서 팩을 내려받습니다. [BBox 워크플로 JSON](https://huggingface.co/raspie/RS-Anima-Korean-Text/resolve/main/RS-Anima-Korean-Text-BBox.json) · [설정 방법](docs/releases/release-1.1.17.md#한국어)
 - **5인 올인원.** RS TIPO Native로 프롬프트를 구성하고, 선택한 캐릭터별 LoRA와 3D 포즈를 RS 점진적 해상도 샘플러 하나에 전달합니다. 기본 예제는 Anima 2B와 LLLite로 다섯 명이 원을 이루고 바닥 카메라를 내려다보는 장면입니다. [한국어 워크플로 JSON](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases/download/v1.1.16/RS-All-in-One-Anima-5.json) · [영문 그림 가이드·워크플로 JSON·PNG ZIP](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases/download/v1.1.16/RS-All-in-One-Anima-5-EN.zip)
 
 5인 예제에는 Anima LLLite를 지원하는 ComfyUI, RS MultiCharacter Sampler 1.1.16, RS TIPO Native 0.2.15와 와일드카드용 Impact Pack이 필요합니다. ZIP을 풀고 `guide.html`을 열면 모델 설정과 기능별 화면을 볼 수 있습니다. [RS TIPO Native](https://github.com/raspie10032/ComfyUI_RS_TIPO_Native/releases/tag/v0.2.15) · [ComfyUI-Impact-Pack](https://github.com/ltdrdata/ComfyUI-Impact-Pack)
@@ -62,7 +69,7 @@ RS Workspace의 메뉴와 마스크 편집 도구, 상태 메시지는 ComfyUI �
 
 ## 주요 기능
 
-![LoRA 없이 생성한 Anima 2인 예제](examples/two-characters-result.png)
+![LoRA 없이 생성한 Anima 2인 예제](https://raw.githubusercontent.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/ff28f9dd1fd746fc9f1dcac9ace6b7b75d4252cc/examples/two-characters-result.png)
 
 **샘플링.** ComfyUI의 샘플러와 스케줄러를 사용합니다. 점진적 해상도 노드에서 `start_scale`을 1.0보다 낮추면 작은 해상도에서 시작해 샘플링 중 Lanczos로 확대합니다. 시작 배율을 낮추면 시간을 줄일 수 있고 디테일이나 구도가 달라질 수 있습니다. [점진적 해상도 사용법](docs/progressive-resolution.md)
 
@@ -113,7 +120,7 @@ Python **3.11 이상**과 Torch·NumPy·Pillow가 필요합니다. ComfyUI 자�
 
 ## 예제로 시작하기
 
-[역할별 Anima 2인 워크플로](examples/modular/two-characters-anima.json)를 불러오거나 아래 표에서 모델에 맞는 예제를 고르세요. UI에서는 일반 JSON을 사용하며 `-api.json` 파일은 API용입니다. [워크플로 원본 PNG](examples/two-characters-workflow.png)를 캔버스로 끌어다 놓아도 됩니다.
+[역할별 Anima 2인 워크플로](examples/modular/two-characters-anima.json)를 불러오거나 아래 표에서 모델에 맞는 예제를 고르세요. UI에서는 일반 JSON을 사용하며 `-api.json` 파일은 API용입니다. [워크플로 원본 PNG](https://raw.githubusercontent.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/ff28f9dd1fd746fc9f1dcac9ace6b7b75d4252cc/examples/two-characters-workflow.png)를 캔버스로 끌어다 놓아도 됩니다.
 
 1. 로더에서 설치된 **MODEL·CLIP·VAE**를 선택합니다. Anima 예제의 Load CLIP 타입은 `stable_diffusion`입니다.
 2. STRING 문장 노드를 **RS 캐릭터 프롬프트**의 번호별 입력에 연결하고 각자의 외형·행동을 씁니다. 샘플러의 공통 프롬프트에는 전체 인원·장면·화풍을, 공통 네거티브에는 제외할 내용을 적습니다.
@@ -134,13 +141,13 @@ Python **3.11 이상**과 Torch·NumPy·Pillow가 필요합니다. ComfyUI 자�
 | 모델 계열 | 워크플로 | 시작 설정·범위 |
 | --- | --- | --- |
 | **Anima** | [2인 예제](examples/modular/two-characters-anima.json) | 기본 예제. 맞는 인코더와 Qwen Image VAE를 연결합니다. 기본 샘플러는 Euler ancestral / SGM uniform입니다. |
-| **SDXL / Illustrious** | [2인 예제](examples/two-characters-sdxl.json) · [캐릭터 LoRA](examples/character-lora/illustrious.json) | Load Checkpoint에서 MODEL·CLIP·VAE를 받습니다. 기본 예제는 30스텝·CFG 5.5·Euler ancestral / normal입니다. [시험한 파생 모델과 한계](docs/sdxl-validation.md) |
-| **FLUX.1 / 2 / 3** | [모델별 예제](examples/flux) | Dev·Schnell·Klein 변형을 포함합니다. [시험 조합과 검증](docs/flux-validation.md) |
-| **Krea 2 Turbo** | [2인 예제](examples/two-characters-krea2.json) · [캐릭터 LoRA](examples/character-lora/krea2.json) | 8스텝·CFG 1·Euler / simple. Qwen3-VL 4B(`krea2`) + Qwen Image VAE. CFG 1에서는 공통 네거티브가 적용되지 않습니다. |
-| **MOSS-Image SFT** | [기본](examples/two-characters-moss.json) · [8스텝 LoRA](examples/moss-8step/two-cfg3.json) | 기본은 50스텝·CFG 3·Euler / simple. Qwen3.5 9B(`moss_image`) + Flux2 VAE. [8스텝 설정](docs/moss-8step.md)은 별도 가속 LoRA가 필요합니다. |
-| **SD1.5 · 실험적·불안정** | [2인 예제](examples/two-characters-sd15.json) | 실행은 확인했으나 인원수·외형 분리가 불안정합니다. [시험과 한계](docs/sd15-validation.md) |
+| **SDXL / Illustrious** | [2인 예제](examples/basic/two-characters-sdxl.json) · [캐릭터 LoRA](examples/character-lora/illustrious.json) | Load Checkpoint에서 MODEL·CLIP·VAE를 받습니다. 기본 예제는 30스텝·CFG 5.5·Euler ancestral / normal입니다. [시험한 파생 모델과 한계](docs/validation/sdxl-validation.md) |
+| **FLUX.1 / 2 / 3** | [모델별 예제](examples/flux) | Dev·Schnell·Klein 변형을 포함합니다. [시험 조합과 검증](docs/validation/flux-validation.md) |
+| **Krea 2 Turbo** | [2인 예제](examples/basic/two-characters-krea2.json) · [캐릭터 LoRA](examples/character-lora/krea2.json) | 8스텝·CFG 1·Euler / simple. Qwen3-VL 4B(`krea2`) + Qwen Image VAE. CFG 1에서는 공통 네거티브가 적용되지 않습니다. |
+| **MOSS-Image SFT** | [기본](examples/basic/two-characters-moss.json) · [8스텝 LoRA](examples/moss-8step/two-cfg3.json) | 기본은 50스텝·CFG 3·Euler / simple. Qwen3.5 9B(`moss_image`) + Flux2 VAE. [8스텝 설정](docs/moss-8step.md)은 별도 가속 LoRA가 필요합니다. |
+| **SD1.5 · 실험적·불안정** | [2인 예제](examples/basic/two-characters-sd15.json) | 실행은 확인했으나 인원수·외형 분리가 불안정합니다. [시험과 한계](docs/validation/sd15-validation.md) |
 
-Krea 2·MOSS의 영역 생성은 실험 지원입니다. MOSS는 일반 ComfyUI CFG를 쓰며 공식 파이프라인의 네거티브 분기 22번 레이어 생략을 적용하지 않습니다. [모델 파일·시험 범위](docs/krea-moss-validation.md)
+Krea 2·MOSS의 영역 생성은 실험 지원입니다. MOSS는 일반 ComfyUI CFG를 쓰며 공식 파이프라인의 네거티브 분기 22번 레이어 생략을 적용하지 않습니다. [모델 파일·시험 범위](docs/validation/krea-moss-validation.md)
 
 ## 캐릭터 LoRA와 어댑터
 
@@ -155,7 +162,7 @@ Krea 2·MOSS의 영역 생성은 실험 지원입니다. MOSS는 일반 ComfyUI 
 
 **네이티브 양자화:** 지원 모델 계열의 FP8·INT8 압축 가중치를 유지하면서 연결한 로더의 연산으로 캐릭터별 LoRA를 적용합니다. 사용 가능한 커널과 화질은 양자화 배포본·ComfyUI·GPU에 따라 달라집니다. [형식·검증 범위·제약](docs/quantization-compatibility.md)
 
-**T-LoRA·GLoKr·그 밖의 사용자 정의 텐서·레이어 크기를 바꾸는 패치는 이번 어댑터 경로의 지원 범위 밖입니다.** 모델·CLIP 제한과 수치 검증은 [어댑터 형식 안내](docs/adapter-formats.md)를 참고하세요. [LoRA 사용법](docs/regional-lora.md) · [모드 비교](docs/shared-lora-experiment.md) · [캐릭터 LoRA 시험 조합](docs/character-lora-matrix-20261021.md)
+**T-LoRA·GLoKr·그 밖의 사용자 정의 텐서·레이어 크기를 바꾸는 패치는 이번 어댑터 경로의 지원 범위 밖입니다.** 모델·CLIP 제한과 수치 검증은 [어댑터 형식 안내](docs/adapter-formats.md)를 참고하세요. [LoRA 사용법](docs/regional-lora.md) · [모드 비교](docs/validation/shared-lora-experiment.md) · [캐릭터 LoRA 시험 조합](docs/validation/character-lora-matrix-20261021.md)
 
 ## 모델 부스트
 
@@ -163,14 +170,14 @@ Krea 2·MOSS의 영역 생성은 실험 지원입니다. MOSS는 일반 ComfyUI 
 
 **RS 공통 모델 부스트**(RS Universal Model Boost)는 모델에서 사용할 수 있는 공통 최적화와 모델별 전용 커널을 함께 선택합니다. 사용하는 샘플러에 맞춰 한 가지 방법으로 켭니다.
 
-[Anima 일반 KSampler 예제](examples/universal-boost-ksampler-anima.json) · [API JSON](examples/universal-boost-ksampler-anima-api.json)
+[Anima 일반 KSampler 예제](examples/boost/universal-boost-ksampler-anima.json) · [API JSON](examples/boost/universal-boost-ksampler-anima-api.json)
 
 | 모델 | 워크플로 | API | 스텝 | CFG |
 |---|---|---|---:|---:|
-| FLUX.2 Klein 4B | [JSON](examples/universal-boost-ksampler-flux2-klein-4b.json) | [JSON](examples/universal-boost-ksampler-flux2-klein-4b-api.json) | 4 | 1 |
-| FLUX.3 Klein | [JSON](examples/universal-boost-ksampler-flux3-klein.json) | [JSON](examples/universal-boost-ksampler-flux3-klein-api.json) | 16 | 1 |
-| MOSS Image Base INT8 | [JSON](examples/universal-boost-ksampler-moss-image-base-int8.json) | [JSON](examples/universal-boost-ksampler-moss-image-base-int8-api.json) | 50 | 3 |
-| Krea 2 Genesis V2 | [JSON](examples/universal-boost-ksampler-krea2-genesis-v2.json) | [JSON](examples/universal-boost-ksampler-krea2-genesis-v2-api.json) | 8 | 1 |
+| FLUX.2 Klein 4B | [JSON](examples/boost/universal-boost-ksampler-flux2-klein-4b.json) | [JSON](examples/boost/universal-boost-ksampler-flux2-klein-4b-api.json) | 4 | 1 |
+| FLUX.3 Klein | [JSON](examples/boost/universal-boost-ksampler-flux3-klein.json) | [JSON](examples/boost/universal-boost-ksampler-flux3-klein-api.json) | 16 | 1 |
+| MOSS Image Base INT8 | [JSON](examples/boost/universal-boost-ksampler-moss-image-base-int8.json) | [JSON](examples/boost/universal-boost-ksampler-moss-image-base-int8-api.json) | 50 | 3 |
+| Krea 2 Genesis V2 | [JSON](examples/boost/universal-boost-ksampler-krea2-genesis-v2.json) | [JSON](examples/boost/universal-boost-ksampler-krea2-genesis-v2-api.json) | 8 | 1 |
 
 위 네 예제는 1024×1024와 Euler/simple을 사용합니다. 일반 KSampler에서는 공통 프롬프트 한 개를 사용합니다. 캐릭터별 영역을 지정하려면 RS 샘플러를 사용하세요. 설치한 모델과 파일명이 다르면 로더에서 다시 선택하세요.
 
@@ -197,7 +204,7 @@ Anima 예제는 Anima 2B, 768×768, 10스텝, CFG 4, Euler와 `simple` 스케줄
 
 공통 커널 묶음을 컴파일하려면 **PTX 8.7**을 지원하는 드라이버가 필요합니다. 드라이버가 커널을 컴파일하지 못하거나 비트 비교에서 차이가 나면 해당 연산에 다른 호환 커널을 시도하거나 기본 계산으로 돌아갑니다. 처음 실행할 때는 컴파일과 결과 검증에 시간이 더 걸릴 수 있습니다. ComfyUI를 시작하기 전에 설정하는 환경 변수 `RS_BOOST_PORTABLE=1`은 전용 커널이 있는 GPU에서도 PTX 경로를 시험하는 내부 개발·진단용입니다. 평소에는 설정하지 않아도 됩니다.
 
-**실기 검증**은 Linux에서 RTX 4070 Ti SUPER와 RTX 5060 Ti로 진행했습니다. 다른 GPU와 Windows에서의 GPU 실행은 아직 검증하지 않았습니다. [기존 Anima 실측](docs/release-1.1.22.md)에는 ComfyUI 0.46.0, PyTorch 2.14.0+cu130, 드라이버 620.70.06을 사용했습니다. 속도는 GPU·드라이버·워크플로에 따라 달라집니다.
+**실기 검증**은 Linux에서 RTX 4070 Ti SUPER와 RTX 5060 Ti로 진행했습니다. 다른 GPU와 Windows에서의 GPU 실행은 아직 검증하지 않았습니다. [기존 Anima 실측](docs/releases/release-1.1.22.md)에는 ComfyUI 0.46.0, PyTorch 2.14.0+cu130, 드라이버 620.70.06을 사용했습니다. 속도는 GPU·드라이버·워크플로에 따라 달라집니다.
 
 ### 공통 최적화
 
@@ -229,7 +236,7 @@ RS 샘플러의 `generation_info`에서 `routing_audit`를 확인하세요. `uni
 
 **Anima의 SM 12.0 전용 커널**은 Q·K 투영에 RMSNorm과 RoPE를, FFN 투영에 GELU 또는 잔차 갱신을 합칩니다. 마스크가 없는 512토큰 텍스트 어텐션도 가속합니다. 고정 크기 투영 커널은 이미지 토큰 1,849·2,809·4,096개와 CFG 배치 1·2를 지원합니다. 1,849~16,384개 범위의 다른 토큰 수에서는 실제 길이로 FFN 커널을 실행하고 마지막 타일에 남은 토큰도 처리합니다. 일반 KSampler에서 호환 BF16 Anima에 `RS 공통 모델 부스트`를 연결하면 해당 경로를 자동으로 선택합니다. PTX 경로에서는 이 전용 커널을 사용하지 않습니다.
 
-**Krea 2**는 호환되는 ComfyUI 구현에서 영역별 샘플링 커널을 사용합니다. BF16 활성값에서는 FP8 투영 입력을 재사용하고 RMSNorm·RoPE·활성화 융합 커널을 적용할 수 있습니다. FP16 활성값과 ComfyUI PyTorch SDPA를 쓰고 영역 마스크가 기존 64 MiB 캐시 한도를 넘으면, 기본 경로와 출력 비트를 비교한 뒤 영역별로 마스크 한 행을 공유하고 그룹 K·V를 사용할 수 있습니다. **모델 부스트**를 켜고 `generation_info`의 `routing_audit.krea_boost`를 확인하세요. 활성 참조·포즈 제어와 미지원 훅은 기본 경로를 사용합니다. [FP16 사용 조건과 실측](docs/release-1.1.27.md) · [FP8 scaled 실측](docs/release-1.1.25.md)
+**Krea 2**는 호환되는 ComfyUI 구현에서 영역별 샘플링 커널을 사용합니다. BF16 활성값에서는 FP8 투영 입력을 재사용하고 RMSNorm·RoPE·활성화 융합 커널을 적용할 수 있습니다. FP16 활성값과 ComfyUI PyTorch SDPA를 쓰고 영역 마스크가 기존 64 MiB 캐시 한도를 넘으면, 기본 경로와 출력 비트를 비교한 뒤 영역별로 마스크 한 행을 공유하고 그룹 K·V를 사용할 수 있습니다. **모델 부스트**를 켜고 `generation_info`의 `routing_audit.krea_boost`를 확인하세요. 활성 참조·포즈 제어와 미지원 훅은 기본 경로를 사용합니다. [FP16 사용 조건과 실측](docs/releases/release-1.1.27.md) · [FP8 scaled 실측](docs/releases/release-1.1.25.md)
 
 **MOSS-Image**는 RS 영역별 샘플링에서 마스크가 있는 어텐션과 ConvRot 투영에 내장 커널을 사용하고, 잔차 갱신에는 comfy-kitchen의 융합 연산을 사용합니다. 마스크가 없는 어텐션용 커널은 SM 12.0 전용입니다. MOSS Image INT8 ConvRot에서는 BF16 활성값과 ComfyUI의 PyTorch SDPA를 사용하세요. Linux 검증 환경은 ComfyUI 0.46.0과 comfy-kitchen 0.2.41입니다. RS Workspace에서 **RS 영역별 배치 사용**과 **모델 부스트**를 켜면 일반·프로그레시브 샘플링에서 첫 비트 비교를 통과한 커널이 적용됩니다. 커널을 사용할 수 없어도 압축 마스크는 쓸 수 있습니다. 일반 이미지 참조나 포즈 제어를 사용하면 MOSS 영역별 전용 커널이 꺼집니다. SnapRef Moss PRE1은 캐릭터 LoRA와 포즈 제어가 없을 때 호환되는 영역 연산을 사용할 수 있습니다. 네이티브 배치에서는 호환되는 ConvRot 투영 커널을 사용할 수 있습니다. 실제 실행은 `generation_info`의 `routing_audit.moss_boost`에서 확인할 수 있습니다.
 
@@ -247,11 +254,11 @@ Anima만 사용하는 일반 KSampler에서는 기존 `RS Anima Boost` 노드로
 
 **RS OpenPose 마스크(실험적)**는 대략적인 인물 영역을 만듭니다. 뼈대 자체를 모델에 넣지는 않습니다. 부위 이름 유도는 기본 OFF이며 Anima·SDXL에서 지원합니다. **RS 캐릭터 상호작용**의 추가 분리 유지는 Anima·SDXL·실험적 SD1.5에서 겹치지 않는 영역에 적용됩니다. 정확한 관절·접촉은 보장하지 않습니다. [입력·미리보기·한계](docs/openpose-mask-guides.md) · [포즈 예제](examples/openpose)
 
-부분 보정은 [생성 + 디테일러 예제](examples/two-characters-detailer-anima.json)로 시작하세요. 이미지·캐릭터 파이프·동일한 MODEL/CLIP/VAE를 **RS MultiCharacter Detailer**에 연결하고 **RS Detection Combine Loader**·**RS Character Tagger Loader**를 추가합니다. 얼굴 SEGM·WD ViT v3·디노이즈 **0.25**부터 시작하세요. 태거는 원래 캐릭터 문장을 선택하며 추론한 태그를 보정 문장에 덧붙이지 않습니다. 결과의 캐릭터 매칭 보고서를 확인하세요. [실행 검증과 한계](docs/detailer-validation.md)
+부분 보정은 [생성 + 디테일러 예제](examples/detailer/two-characters-detailer-anima.json)로 시작하세요. 이미지·캐릭터 파이프·동일한 MODEL/CLIP/VAE를 **RS MultiCharacter Detailer**에 연결하고 **RS Detection Combine Loader**·**RS Character Tagger Loader**를 추가합니다. 얼굴 SEGM·WD ViT v3·디노이즈 **0.25**부터 시작하세요. 태거는 원래 캐릭터 문장을 선택하며 추론한 태그를 보정 문장에 덧붙이지 않습니다. 결과의 캐릭터 매칭 보고서를 확인하세요. [실행 검증과 한계](docs/validation/detailer-validation.md)
 
 ## 이미지에서 생성 정보 복원
 
-원본 PNG/WebP를 **RS MultiCharacter Load Image**에서 열고 캐릭터 파이프를 샘플러에 연결합니다. 이미지의 문장·캐릭터 설정이 공통 문장 입력을 대체합니다. **use_image_settings**를 켜면 시드·해상도·샘플링·영역 설정도 복원합니다. 프리셋이나 현재 노드 설정을 쓰려면 끄세요.
+원본 PNG/WebP를 **RS MultiCharacter Load Image**에서 열고 캐릭터 파이프를 샘플러에 연결합니다. 캐릭터 설정과 공통 포지티브는 이미지에서 가져옵니다. 이미지의 공통 네거티브는 샘플러에 입력한 네거티브와 합쳐집니다. **use_image_settings**를 켜면 시드·해상도·샘플링·영역 설정도 복원합니다. 프리셋이나 현재 노드 설정을 쓰려면 끄세요.
 
 모델·LoRA·CLIP·VAE는 직접 연결해야 하며 메타데이터로 자동 설치·로딩하지 않습니다. 이미지 참조는 원본 이미지를 다시 연결해야 합니다. 문장과 시드로 다시 생성하는 기능이며 마스크 img2img는 디테일러에서 별도로 수행합니다. NAI V4 캐릭터 캡션을 가져올 수 있지만 NAI 샘플링 설정을 로컬에 그대로 재현하지는 않습니다. [메타데이터·복원 범위](docs/architecture.md)
 
