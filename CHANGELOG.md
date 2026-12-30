@@ -6,6 +6,7 @@ versions and downloadable assets, see [GitHub Releases](https://github.com/raspi
 
 | Version | Main change | Details |
 | --- | --- | --- |
+| **1.5.4** | Check YOLO detector files before loading, verify catalog and SnapRef model hashes and reorganize sources and examples. | [Detector checks and compatibility](docs/releases/release-1.5.4.md) |
 | **1.5.3** | Independent character and style strengths for SnapRef MOSS v4. | [Controls and migration](docs/releases/release-1.5.3.md) |
 | **1.5.2** | Fuse MOSS MXFP8 scale restoration and BF16 conversion on Blackwell. | [Sampling benchmarks](docs/releases/release-1.5.2.md) |
 | **1.5.1** | Fix Blackwell MXFP8 Full and FFN during SnapRef MOSS generation and reserve VRAM for reference banks. | [Setup and measurements](docs/releases/release-1.5.1.md) |

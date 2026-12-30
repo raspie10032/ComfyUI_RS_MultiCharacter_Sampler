@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Verify installed catalog detectors and fetch missing ones on execution."""
+"""Check detector bytes before Impact loads them. Only fetch missing catalog files."""
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
+import stat
 import tempfile
 import threading
 from urllib.request import urlopen
 
+from .detector_pt import LIMIT, scan_detector
 from .errors import user_error
 from .runtime_control import check_interrupted, is_interruption
 
@@ -16,9 +19,12 @@ DEFAULT_FILENAME = "Anzhc Face seg 640 v2 y8n.pt"
 DEFAULT_SEGM = "segm/" + DEFAULT_FILENAME
 CATALOG = json.loads((Path(__file__).with_name("detection_model_catalog.json")).read_text(encoding="utf-8"))
 _download_lock = threading.Lock()
+# Protected by _download_lock. Keep only successful content hashes, never file paths or weights.
+_scanned = {}
+_SCAN_CACHE_SIZE = 64
 
 
-class _InstalledDetectorError(RuntimeError):
+class _DetectorFileError(RuntimeError):
     pass
 
 
@@ -28,37 +34,60 @@ def _installed_path(folder_paths, name, category, filename):
             or folder_paths.get_full_path(category, filename))
 
 
-def _check_installed(path, spec):
+def _check_detector(path, spec, *, downloaded=False):
     # Older releases are allowed only for this filename, never for downloads.
-    versions = (spec, *spec.get("accepted_installed", ()))
+    versions = [spec] if spec else []
+    if spec and not downloaded:
+        versions.extend(spec.get("accepted_installed", ()))
     try:
-        with path.open("rb") as stream:
-            size = os.fstat(stream.fileno()).st_size
+        flags = getattr(os, "O_NONBLOCK", 0)
+        with open(path, "rb", opener=lambda name, mode: os.open(name, mode | flags)) as stream:
+            info = os.fstat(stream.fileno())
+            size = info.st_size
+            if not stat.S_ISREG(info.st_mode) or not 0 < size <= LIMIT:
+                raise OSError("Expected a regular detector file up to 512 MiB")
             expected = {v["sha256"] for v in versions if v["size"] == size}
-            if expected:
-                digest = hashlib.sha256()
-                while chunk := stream.read(1024 * 1024):
+            digest = hashlib.sha256()
+            snapshot = io.BytesIO()
+            if expected or spec is None:
+                while chunk := stream.read(min(1024 * 1024, size + 1 - snapshot.tell())):
                     check_interrupted()
+                    snapshot.write(chunk)
                     digest.update(chunk)
-                if digest.hexdigest() in expected:
-                    return path
     except OSError as error:
-        raise user_error("DETECTION_MODEL_READ", _InstalledDetectorError,
-                         f"Cannot check the installed detector at {path}. {error}") from error
-    raise user_error("DETECTION_MODEL_MISMATCH", _InstalledDetectorError,
-                     f"Installed detector failed size/SHA-256 verification: {path}. "
-                     "The file was left in place. Move it aside and queue again to download the catalog version.")
+        raise user_error("DETECTION_MODEL_READ", _DetectorFileError,
+                         f"Cannot check the detector at {path}. {error}") from error
+    sha = digest.hexdigest()
+    if snapshot.tell() != size or (spec is not None and sha not in expected):
+        if downloaded:
+            raise ValueError("Model download verification failed (size/SHA-256)")
+        raise user_error("DETECTION_MODEL_MISMATCH", _DetectorFileError,
+                         f"Detector changed or failed size/SHA-256 verification: {path}. "
+                         "The file was left in place. Check the path and obtain a trusted copy.")
+    if sha not in _scanned:
+        try:
+            scan_detector(snapshot.getvalue())
+        except Exception as error:
+            if is_interruption(error):
+                raise
+            raise user_error("DETECTION_MODEL_SCAN", _DetectorFileError,
+                             f"Static detector check failed for {path.name}: {error}. "
+                             "Loading stopped. Check the model source and format.") from error
+        if len(_scanned) >= _SCAN_CACHE_SIZE:
+            del _scanned[next(iter(_scanned))]
+        _scanned[sha] = None
+    check_interrupted()
+    return path
 
 
 def ensure_detection_model(name, progress):
-    if name not in CATALOG:
-        return None  # User-installed models are resolved by Impact Subpack.
+    spec = CATALOG.get(name)
+    if spec is None and not name.lower().endswith((".pt", ".pth")):
+        return None
     import folder_paths
 
-    spec = CATALOG[name]
     kind, filename = name.split("/", 1)
     category = "ultralytics_" + kind
-    expected_size = spec["size"]
 
     while not _download_lock.acquire(timeout=0.1):
         check_interrupted()
@@ -67,16 +96,20 @@ def ensure_detection_model(name, progress):
         check_interrupted()
         existing = _installed_path(folder_paths, name, category, filename)
         if existing is not None:
-            return _check_installed(Path(existing), spec)
+            return _check_detector(Path(existing), spec)
+        if spec is None:
+            raise user_error("DETECTION_MODEL_READ", _DetectorFileError,
+                             f"Cannot locate {name} for static inspection. Refresh the model list.")
+        expected_size = spec["size"]
         roots = folder_paths.get_folder_paths(category)
         if not roots:
             raise RuntimeError("Install ComfyUI-Impact-Subpack and restart ComfyUI. / Impact-Subpack 설치 후 다시 시작해 주세요.")
         target = Path(roots[0]) / filename
         if target.is_file():
-            return _check_installed(target, spec)
+            return _check_detector(target, spec)
         target.parent.mkdir(parents=True, exist_ok=True)
         progress.report(f"Downloading {filename}: 0% (0 / {expected_size / 1024**2:.1f} MiB)", force=True)
-        digest, received = hashlib.sha256(), 0
+        received = 0
         with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".rs-mc-detector-", suffix=".part", delete=False) as output:
             temporary = Path(output.name)
             with urlopen(spec["url"], timeout=30) as response:
@@ -89,15 +122,15 @@ def ensure_detection_model(name, progress):
                     if received > expected_size:
                         raise ValueError("Unexpected model file size")
                     output.write(chunk)
-                    digest.update(chunk)
                     progress.report(f"Downloading {filename}: {received / expected_size:.0%} ({received / 1024**2:.1f} / {expected_size / 1024**2:.1f} MiB)", min(received / expected_size, 0.999))
         check_interrupted()
-        if received != expected_size or digest.hexdigest() != spec["sha256"]:
-            raise ValueError("Model download verification failed (size/SHA-256)")
+        if received != expected_size:
+            raise ValueError("Unexpected model file size")
+        _check_detector(temporary, spec, downloaded=True)
         # Another installer may have populated a higher-priority path while we downloaded.
         existing = _installed_path(folder_paths, name, category, filename)
         if existing or target.is_file():
-            return _check_installed(Path(existing) if existing else target, spec)
+            return _check_detector(Path(existing) if existing else target, spec)
         os.replace(temporary, target)
         temporary = None
         # Invalidate ComfyUI's file listing after installing the complete file.
@@ -105,7 +138,7 @@ def ensure_detection_model(name, progress):
             folder_paths.filename_list_cache.pop(category, None)
         progress.report(f"Downloaded: {filename}", 1, force=True)
         return target
-    except _InstalledDetectorError:
+    except _DetectorFileError:
         raise
     except Exception as error:
         if is_interruption(error):

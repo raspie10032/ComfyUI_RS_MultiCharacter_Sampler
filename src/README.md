@@ -10,7 +10,7 @@ Start in [the ComfyUI entry point](../__init__.py) to look up a node by its save
 | [Sampling](sampling/) | [Engine](sampling/engine.py), [progressive resolution](sampling/progressive.py), regional routing and model families |
 | [LoRA](lora/) | [Regional adapters](lora/regional_lora.py), shared adapters, token routing and GGUF compatibility |
 | [References](reference/) | [Image reference nodes](reference/image_reference.py), [SnapRef controls](reference/snapref_controls.py), [adapter catalog](reference/reference_assets.json) |
-| [Detailer](detailer/) | [Detailing](detailer/detailer.py), [detector loader](detailer/detector_bundle.py), [catalog](detailer/detection_model_catalog.json) and taggers |
+| [Detailer](detailer/) | [Detailing](detailer/detailer.py), [detector loader](detailer/detector_bundle.py), [catalog](detailer/detection_model_catalog.json), [PT checks](detailer/detector_pt.py) and taggers |
 | [Pose](pose/) | [3D masks](pose/pose3d_node.py), [OpenPose](pose/pose_nodes.py), [pose library](pose/pose_library.py) |
 | [Camera](camera/) | [Camera controls](camera/camera_control.py), view captions and region projection |
 | [Boost](boost/) | [Universal Boost](boost/universal_boost.py), model optimizations and CUDA bundles |

@@ -4,15 +4,19 @@ import hashlib
 import importlib
 import io
 import os
+import pickle
+import zipfile
 from pathlib import Path
 import sys
 import tempfile
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 package = Path(__file__).resolve().parents[1].name
+pt = importlib.import_module(package + ".detector_pt")
+risk = importlib.import_module(package + ".detector_pt_scan")
 det = importlib.import_module(package + ".detection_models")
 bundle = importlib.import_module(package + ".detector_bundle")
 matting = importlib.import_module(package + ".snapref_matting")
@@ -20,6 +24,88 @@ matting = importlib.import_module(package + ".snapref_matting")
 
 def fingerprint(data):
     return dict(size=len(data), sha256=hashlib.sha256(data).hexdigest())
+
+
+
+def archive(metadata, *extra):
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as z:
+        z.writestr("test/data.pkl", metadata)
+        z.writestr("test/version", b"3\n")
+        for name, data in extra:
+            z.writestr("test/" + name, data)
+    return stream.getvalue()
+
+
+def detector(activation="nn.SiLU()"):
+    """Tiny synthetic torch archive. Do not import any detector implementation."""
+    import torch
+    modules = {name: ModuleType(name) for name in ("ultralytics", "ultralytics.nn", "ultralytics.nn.tasks")}
+    tasks = modules["ultralytics.nn.tasks"]
+    modules["ultralytics"].nn = modules["ultralytics.nn"]
+    modules["ultralytics.nn"].tasks = tasks
+    tasks.DetectionModel = type("DetectionModel", (), {"__module__": tasks.__name__})
+    model = tasks.DetectionModel()
+    model._parameters = {"weight": torch.ones(2, dtype=torch.float32)}
+    model._buffers, model._modules = {}, {}
+    model.yaml = {"activation": activation}
+    out = io.BytesIO()
+    with patch.dict(sys.modules, modules):
+        torch.save({"model": model}, out, pickle_protocol=2)
+    return out.getvalue()
+
+
+class StaticScanTests(unittest.TestCase):
+    def test_minimal_model_scanned_without_unpickling(self):
+        import torch
+        data = detector()
+        with patch.object(torch, "load") as load, patch.object(pickle, "loads") as loads, \
+             patch.object(pickle, "load") as read, patch.object(pickle, "Unpickler") as unpickler:
+            pt.scan_detector(data)
+            for loader in (load, loads, read, unpickler):
+                loader.assert_not_called()
+
+    def test_inert_references_and_unknown_identifiers(self):
+        import subprocess
+        import torch
+        from urllib.request import urlopen
+        for ref, code in ((subprocess.run, "process"), (urlopen, "network"), (getattr, "unverified_getattr"),
+                          (torch.load, "nested_loader"), (compile, "dynamic_code"), (len, "unknown_global")):
+            with self.subTest(code=code), self.assertRaisesRegex(pt.Refused, code):
+                pt.scan_detector(archive(pickle.dumps(ref, protocol=4)))
+
+    def test_extra_records_and_conflicting_headers(self):
+        data = pickle.dumps({}, protocol=2)
+        changed = bytearray(archive(data))
+        changed[6] ^= 8
+        for raw, code in ((archive(data + data), "trailing_pickle_data"),
+                          (archive(data, ("test.py", b"")), "executable_member"),
+                          (archive(data, ("other.pkl", data)), "additional_pickle"),
+                          (archive(data, ("../file", b"")), "unsafe_path"),
+                          (bytes(changed), "conflicting_header"), (archive(data)[:-4], "invalid_zip")):
+            with self.subTest(code=code), self.assertRaisesRegex(pt.Refused, code):
+                pt.scan_detector(raw)
+
+    def test_unknown_activation_incomplete_scan_and_non_detector(self):
+        with self.assertRaisesRegex(pt.Refused, "unrecognized_activation"):
+            pt.scan_detector(detector("UnknownLayer"))
+        with patch.object(risk, "MAX_OPS", 5), self.assertRaisesRegex(pt.Refused, "pickle_limit"):
+            pt.scan_detector(detector())
+        with self.assertRaisesRegex(pt.Refused, "unsupported model"):
+            pt.scan_detector(archive(pickle.dumps({}, protocol=2)))
+
+    def test_tensor_lengths_and_crc(self):
+        data = detector()
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            metadata = z.read("archive/data.pkl")
+            tensor = z.read("archive/data/0")
+        with self.assertRaisesRegex(pt.Refused, "truncated storage"):
+            pt.scan_detector(archive(metadata, ("data/0", tensor[:-1])))
+        with self.assertRaisesRegex(pt.Refused, "unreferenced"):
+            pt.scan_detector(archive(metadata, ("data/0", tensor), ("data/1", b"")))
+        damaged = archive(metadata, ("data/0", tensor)).replace(tensor, b"!" * len(tensor), 1)
+        with self.assertRaisesRegex(pt.Refused, "invalid"):
+            pt.scan_detector(damaged)
 
 
 class DetectorTests(unittest.TestCase):
@@ -32,10 +118,13 @@ class DetectorTests(unittest.TestCase):
                                      get_folder_paths=lambda category: [str(self.root)],
                                      filename_list_cache={"ultralytics": [], "ultralytics_segm": []})
         self.download = Mock(side_effect=AssertionError("Unexpected network access"))
+        self.scan = Mock()
         self.progress = Mock()
         spec = dict(**fingerprint(b"current"), url="mock", accepted_installed=[fingerprint(b"earlier")])
         for override in (patch.dict(sys.modules, {"folder_paths": self.paths}),
                          patch.dict(det.CATALOG, {det.DEFAULT_SEGM: spec}),
+                         patch.object(det, "_scanned", {}),
+                         patch.object(det, "scan_detector", self.scan),
                          patch.object(det, "urlopen", self.download)):
             override.start()
             self.addCleanup(override.stop)
@@ -107,10 +196,56 @@ class DetectorTests(unittest.TestCase):
             self.resolve()
         self.download.assert_not_called()
 
-    def test_custom_model_stays_with_provider(self):
-        self.assertIsNone(det.ensure_detection_model("bbox/user.pt", self.progress))
-        self.paths.get_full_path.assert_not_called()
+    def test_custom_pt_and_pth_must_pass_and_are_never_downloaded(self):
+        self.scan.side_effect = pt.scan_detector
+        self.target.write_bytes(detector())
+        self.paths.get_full_path.return_value = str(self.target)
+        for name in ("bbox/user.pt", "segm/nested/user.PTH"):
+            self.assertEqual(det.ensure_detection_model(name, self.progress), self.target)
+        self.scan.assert_called_once_with(self.target.read_bytes())
+        self.target.write_bytes(b"?" * self.target.stat().st_size)
+        for _ in range(2):
+            with self.assertRaisesRegex(RuntimeError, "DETECTION_MODEL_SCAN"):
+                det.ensure_detection_model("bbox/user.pt", self.progress)
+        self.assertEqual(self.scan.call_count, 3)
+        self.paths.get_full_path.return_value = None
+        with self.assertRaisesRegex(RuntimeError, "DETECTION_MODEL_READ"):
+            det.ensure_detection_model("bbox/user.pt", self.progress)
+        self.assertIsNone(det.ensure_detection_model("bbox/user.onnx", self.progress))
         self.download.assert_not_called()
+
+    def test_catalog_match_cannot_override_scan_or_install_failed_download(self):
+        # A reference alone is enough to refuse. No call or arguments in this fixture.
+        data = archive(pickle.dumps(io.open, protocol=4))
+        det.CATALOG[det.DEFAULT_SEGM] = dict(**fingerprint(data), url="mock")
+        self.scan.side_effect = pt.scan_detector
+        self.download.side_effect = [io.BytesIO(data)]
+        with self.assertRaisesRegex(RuntimeError, "DETECTION_MODEL_SCAN.*filesystem"):
+            self.resolve()
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.target.write_bytes(data)
+        loader = Mock()
+        with patch.object(bundle, "provider", return_value=lambda: loader), \
+             patch.object(bundle, "available_models", return_value=([det.DEFAULT_SEGM], [])):
+            with self.assertRaisesRegex(RuntimeError, "DETECTION_MODEL_SCAN.*filesystem"):
+                bundle.RSMultiCharacterDetectionLoader().load()
+        loader.doit.assert_not_called()
+        self.assertEqual(self.target.read_bytes(), data)
+        self.assertFalse(det._scanned)
+
+    def test_digest_is_rechecked_per_name_even_when_scan_is_cached(self):
+        self.target.write_bytes(b"current")
+        self.paths.get_full_path.return_value = str(self.target)
+        self.assertEqual(self.resolve(), self.target)
+        self.assertEqual(self.resolve(), self.target)
+        self.scan.assert_called_once_with(b"current")
+        with patch.dict(det.CATALOG, {"bbox/second.pt": fingerprint(b"another")}):
+            with self.assertRaisesRegex(RuntimeError, "DETECTION_MODEL_MISMATCH"):
+                det.ensure_detection_model("bbox/second.pt", self.progress)
+        self.target.write_bytes(b"earlier")
+        self.assertEqual(self.resolve(), self.target)
+        self.scan.assert_called_with(b"earlier")
+        self.assertEqual(self.scan.call_count, 2)
 
     def test_only_current_download_is_installed(self):
         for data in (b"earlier", b"partial payload", b"cut"):

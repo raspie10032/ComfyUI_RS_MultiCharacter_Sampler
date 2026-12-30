@@ -111,7 +111,11 @@ With standard Impact Subpack, the RS loader checks the selected catalog file's s
 
 If you see `DETECTION_MODEL_MISMATCH`, check the path in the error, including any additional ComfyUI model directories. RS stops and leaves the file in place. Move the conflicting file out of the search path and queue again to fetch the catalog version.
 
-This check covers catalog SEGM and BBOX detectors, including the eye selector. Custom names and SAM are outside its scope. Impact reopens the model by name, so the model folders must stay trusted and stable during loading. A hash match identifies a known file. It does not scan the contents for malware or disable pickle loading.
+The [static scanner](../src/detailer/detector_pt_scan.py) and [YOLO structure validator](../src/detailer/detector_pt.py) inspect the same bytes used for the digest. They check selected SEGM, BBOX and eye `.pt` and `.pth` files, including custom names. Only the catalog has trusted digests. The process caches successful static checks by content digest, up to 64 entries. The loader rereads and hashes the selected file on each resolution. Downloads are checked while still in a temporary file.
+
+`DETECTION_MODEL_SCAN` stops loading on suspicious indicators, invalid data, unsupported objects or an incomplete scan. The validator accepts a subset of uncompressed PyTorch ZIP checkpoints up to 512 MiB, with up to 8 MiB of pickle metadata and 500,000 instructions. Unknown models can fail even if benign. See [troubleshooting](releases/release-1.5.4.md#if-a-model-stops-loading).
+
+Static inspection never unpickles a checkpoint. Standard Impact subsequently reopens the model by name and can unpickle it. Use trusted models, restrict write access and keep model folders stable during loading. These checks cannot guarantee safety or inspect learned model behavior. SAM, direct use of other nodes and preloaded detector bundles are outside this check.
 
 With an optional RS PT Safe provider, saved names identify local safetensors exports. The loader requires an export SHA-256 from the provider's `verified_entry(name)`. The provider verifies those bytes during loading. Failed lookups and loads stop without downloading or opening a PT file. This repository does not install that provider or include converted models.
 

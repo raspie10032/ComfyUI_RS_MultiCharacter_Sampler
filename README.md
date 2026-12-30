@@ -4,6 +4,8 @@ Regional prompting for ComfyUI. Give each character a prompt, an optional LoRA, 
 
 [한국어](README.ko.md) · [日本語](README.ja.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Thanks to everyone using my code](#thanks-to-everyone-using-my-code)
 
+**[1.5.4](docs/releases/release-1.5.4.md)** Static checks for YOLO `.pt` and `.pth` detectors before loading · SHA-256 verification for catalog files
+
 **[1.5.3](docs/releases/release-1.5.3.md)** SnapRef MOSS v4.1 · Independent character and style strengths · [Illustrated SnapRef guide](docs/snapref-mix.md)
 
 [Workflows](examples/README.md) · [Source map](src/README.md) · [Experiments](docs/README.md#validation-reports)

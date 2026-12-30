@@ -4,6 +4,8 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [詳細文件](docs/README.md) · [更新記錄](CHANGELOG.md) · [釋出版本](https://github.com/raspie10032/ComfyUI_RS_MultiCharacter_Sampler/releases) · [Thanks to everyone using my code](#thanks-to-everyone-using-my-code)
 
+**[1.5.4](docs/releases/release-1.5.4.md)** 載入 YOLO 偵測模型（`.pt`、`.pth`）前進行靜態檢查 · 核對目錄中模型的 SHA-256
+
 **[1.5.3](docs/releases/release-1.5.3.md)** SnapRef MOSS v4.1 · 獨立調整角色與畫風強度 · [SnapRef 圖文指南](docs/snapref-mix.md)
 
 [工作流程目錄](examples/README.md) · [原始碼結構](src/README.md) · [實驗資料](docs/README.md#validation-reports)
